@@ -3,6 +3,10 @@
 A question here is cheaper than a rework after review.
 
 1. Read `ai-sdlc/project.md`: decisions (apply them, don't re-ask), PENDING items (touching one ⇒ stop and ask), guardrails, known traps.
+   Then run `bash ai-sdlc/bin/sdlc rules <paths you expect to touch>` and read only the files it lists:
+   `confirmed` = binding (architecture, conventions, golden files) · `draft` = a hint, check it against the golden files before relying on it ·
+   nothing listed ⇒ imitate the code around you. Before writing a new file of some kind, open its golden file and mirror its structure.
+   If the code you must follow contradicts a confirmed rule, stop and ask — don't pick a side.
 2. Read the **real code** of the area: entry points, the service/data layer, the schema, the client API wrapper. Do not conclude from README/CLAUDE.md.
 3. Label each component you will touch:
    - **Source-state:** NEW · UPDATE (exists, incomplete) · FIX (exists, wrong) · ENHANCE (non-functional) · REFACTOR · REMOVE · SKIP (already right). Every label except NEW needs `file:line`.

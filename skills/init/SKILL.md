@@ -28,9 +28,12 @@ Everything this writes is **local**: never commit it, never edit the team's `.gi
      propose adding it to `claudeMdExcludes` and listing it in `SDLC_WATCH_FILES` — only with the user's OK.
 4. **Keep it out of git:** for every path the detect output marks `NO` under ignored-by-git, append it to `.git/info/exclude`.
 5. **History for the adapter:** `git init` inside `ai-sdlc/` (local only, no remote) and commit the initial state.
-6. **Baseline:** `bash ai-sdlc/bin/sdlc doctor`, then on a clean tree measure each app's typecheck/test numbers and write
+6. **Rules (architecture / conventions per app):** follow `${CLAUDE_SKILL_DIR}/references/rules-scan.md` — scaffold
+   `ai-sdlc/rules/` with `bash ai-sdlc/bin/sdlc rules scaffold`, scan the code, write drafts, ask the user about conflicts.
+   Never mark anything `confirmed`.
+7. **Baseline:** `bash ai-sdlc/bin/sdlc doctor`, then on a clean tree measure each app's typecheck/test numbers and write
    `ai-sdlc/baseline.env` (`BASELINE_TYPECHECK_<app>`, `BASELINE_TEST_FAILED_<app>`, `BASELINE_TEST_PASSED_<app>`) — real numbers, never wishes.
    Red G0 first? Fix the environment before measuring.
-7. **Git hooks** (ask first — it changes the user's `git commit`): `bash ai-sdlc/bin/sdlc install-git-hooks`.
-8. Report: files written, baseline numbers, what the user should decide next. Remind: enable the plugin for this repo with
+8. **Git hooks** (ask first — it changes the user's `git commit`): `bash ai-sdlc/bin/sdlc install-git-hooks`.
+9. Report: files written, baseline numbers, rules status (`sdlc rules status`) and which drafts need the user's review, what to decide next. Remind: enable the plugin for this repo with
    `claude plugin install ai-sdlc@ai-sdlc-custom --scope local` if not done.

@@ -12,6 +12,15 @@ esac
 case "$FILE" in "$ROOT"/*) REL="${FILE#"$ROOT"/}" ;; /*) exit 0 ;; *) REL="$FILE" ;; esac
 [ "$SDLC_ACTIVE" = 1 ] || exit 0
 
+case "$REL" in
+  ai-sdlc/rules/*.md)
+    NEW="$(jget tool_input.new_string)$(jget tool_input.content)$(jget tool_input.edits)"
+    if printf '%s' "$NEW" | grep -qE 'status:[[:space:]]*confirmed'; then
+      CUR=""; [ -f "$FILE" ] && CUR="$(awk 'NR==1&&$0!="---"{exit} NR>1&&$0=="---"{exit} /^status:/{print $2; exit}' "$FILE")"
+      [ "$CUR" = confirmed ] || deny "Only the user marks rule files confirmed. Leave status as draft; the user runs: ! bash ai-sdlc/bin/sdlc rules confirm <file>."
+    fi ;;
+esac
+
 if [ "$REL" = "${SDLC_BASELINE_FILE:-ai-sdlc/baseline.env}" ] && [ "${SDLC_ALLOW_BASELINE_EDIT:-0}" != 1 ]; then
   deny "baseline.env is ratchet-only: run 'bash ai-sdlc/bin/sdlc gate --full --update-baseline' (it never loosens). Raising a baseline needs the user's OK."
 fi

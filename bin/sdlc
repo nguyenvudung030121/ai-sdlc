@@ -6,6 +6,10 @@
 #   checklists                list checklist names
 #   checklists-for-diff       checklist names relevant to the current diff (SDLC_CHECKLIST_MAP)
 #   diff [git-diff-args]      diff of this branch vs base (committed + working tree), e.g. diff --stat
+#   rules [path ...]          rule files relevant to the given paths (default: current diff), with status
+#   rules status              status of every file in ai-sdlc/rules/
+#   rules scaffold            create ai-sdlc/rules/ from templates for every app in SDLC_APPS (never overwrites)
+#   rules confirm <file|app|all>   mark rule files as confirmed (HUMAN ONLY — hooks block agents)
 #   install-git-hooks         pre-commit (--fast) + pre-push (--prepush)
 #   doctor                    sanity-check config, commands and hooks
 set -uo pipefail
@@ -15,6 +19,13 @@ ROOT="$(git rev-parse --show-toplevel 2>/dev/null)" || { echo "not inside a git 
 CONFIG="$ROOT/${SDLC_CONFIG:-ai-sdlc/sdlc.config.sh}"
 # shellcheck source=/dev/null
 [ -f "$CONFIG" ] && { set -a; . "$CONFIG"; set +a; }
+
+changed_files() {
+  local base; base="$(git -C "$ROOT" merge-base HEAD "${SDLC_BASE_BRANCH:-main}" 2>/dev/null || true)"
+  { [ -n "$base" ] && git -C "$ROOT" diff --name-only "$base"...HEAD; git -C "$ROOT" diff --name-only; git -C "$ROOT" diff --cached --name-only; git -C "$ROOT" ls-files --others --exclude-standard; } 2>/dev/null | sort -u
+}
+rule_status() { awk 'NR==1&&$0!="---"{exit} NR>1&&$0=="---"{exit} /^status:/{print $2; exit}' "$1" 2>/dev/null; }
+app_dir() { eval "local d=\${APP_$1_DIR:-$1}"; printf '%s' "$d"; }
 
 cmd="${1:-}"; shift || true
 case "$cmd" in
@@ -48,6 +59,58 @@ case "$cmd" in
       printf '%s\n' "$files" | grep -qE "$re" && out="$out $names"
     done <<< "${SDLC_CHECKLIST_MAP:-}"
     printf '%s\n' $out | sort -u | tr '\n' ' '; echo ;;
+  rules)
+    RDIR="$ROOT/ai-sdlc/rules"
+    sub="${1:-}"
+    if [ "$sub" = scaffold ]; then
+      T="$CORE/templates/rules"; PN="$(basename "$ROOT")"; mkdir -p "$RDIR"
+      put() { # <template> <dest> <app>
+        [ -f "$2" ] && { echo "keep    ${2#"$ROOT"/}"; return; }
+        mkdir -p "$(dirname "$2")"; sed -e "s/__APP__/$3/g" -e "s/__PROJECT_NAME__/$PN/g" "$1" > "$2"; echo "created ${2#"$ROOT"/}"
+      }
+      put "$T/index.md" "$RDIR/index.md" ""
+      [ "$(printf '%s\n' ${SDLC_APPS:-} | grep -c .)" -ge 2 ] && put "$T/shared.md" "$RDIR/shared.md" ""
+      for app in ${SDLC_APPS:-}; do for f in architecture conventions golden-files testing; do put "$T/app/$f.md" "$RDIR/$app/$f.md" "$app"; done; done
+      exit 0
+    fi
+    [ -d "$RDIR" ] || { echo "no ai-sdlc/rules/ — run: bash ai-sdlc/bin/sdlc rules scaffold (or /ai-sdlc:init)"; exit 0; }
+    case "$sub" in
+      status)
+        find "$RDIR" -name '*.md' | sort | while IFS= read -r f; do printf '%-9s %s\n' "$(rule_status "$f")" "${f#"$ROOT"/}"; done ;;
+      confirm)
+        t="${2:?file path, app id, or 'all'}"; list=""
+        if [ "$t" = all ]; then list="$(find "$RDIR" -name '*.md')"
+        elif [ -f "$ROOT/$t" ]; then list="$ROOT/$t"
+        elif [ -d "$RDIR/$t" ]; then list="$(find "$RDIR/$t" -name '*.md')"
+        elif [ -f "$RDIR/$t" ]; then list="$RDIR/$t"
+        else echo "not found: $t"; exit 1; fi
+        printf '%s\n' "$list" | while IFS= read -r f; do
+          [ -z "$f" ] && continue
+          st="$(rule_status "$f")"
+          if [ "$st" = empty ] || [ -z "$st" ]; then echo "skip (empty/no status): ${f#"$ROOT"/}"; continue; fi
+          sed -i.bak -e '1,8s/^status:.*/status: confirmed/' "$f" && rm -f "$f.bak" && echo "confirmed: ${f#"$ROOT"/}"
+        done ;;
+      *)
+        if [ "$#" -gt 0 ]; then paths="$(printf '%s\n' "$@")"; else paths="$(changed_files)"; fi
+        [ -z "$paths" ] && { echo "(no paths — nothing to match; pass paths or make a change)"; exit 0; }
+        touched=""; n=0
+        for app in ${SDLC_APPS:-}; do
+          d="$(app_dir "$app")"
+          if [ "$d" = "." ] || printf '%s\n' "$paths" | grep -qE "^(\./)?$d(/|$)"; then touched="$touched $app"; n=$((n+1)); fi
+        done
+        out=""
+        for f in "$RDIR/index.md" $( [ "$n" -ge 2 ] && echo "$RDIR/shared.md" ) $(for a in $touched; do find "$RDIR/$a" -name '*.md' 2>/dev/null | sort; done); do
+          [ -f "$f" ] || continue
+          st="$(rule_status "$f")"; [ "$st" = empty ] || [ -z "$st" ] && continue
+          out="$out
+${f#"$ROOT"/}  [$st]"
+        done
+        echo "apps touched:${touched:- none}"
+        if [ -z "$out" ]; then echo "(no filled rule files for these apps — rely on the code around you; see project.md)"; else
+          printf '%s\n' "$out" | sed '/^$/d'
+          echo "confirmed = binding · draft = hint, verify against golden files · empty files are ignored"
+        fi ;;
+    esac ;;
   install-git-hooks)
     hd="$(git -C "$ROOT" rev-parse --git-path hooks)"; mkdir -p "$ROOT/$hd" 2>/dev/null || mkdir -p "$hd"
     case "$hd" in /*) ;; *) hd="$ROOT/$hd" ;; esac
@@ -68,7 +131,10 @@ EOF
     for app in ${SDLC_APPS:-}; do
       for f in DIR PACKS LINT TYPECHECK TEST TEST_PARSER; do eval "v=\${APP_${app}_$f:-}"; printf '  %-10s %-12s %s\n' "$app" "$f" "${v:-—}"; done
     done
+    if [ -d "$ROOT/ai-sdlc/rules" ]; then
+      echo "rules:   $(find "$ROOT/ai-sdlc/rules" -name '*.md' | while IFS= read -r f; do rule_status "$f"; done | sort | uniq -c | awk '{printf "%s %s · ", $1, $2}')(sdlc rules status)"
+    else echo "rules:   none (ai-sdlc/rules/ missing)"; fi
     for h in pre-commit pre-push; do p="$(git -C "$ROOT" rev-parse --git-path "hooks/$h")"; case "$p" in /*) ;; *) p="$ROOT/$p";; esac; [ -x "$p" ] && echo "git hook $h: installed" || echo "git hook $h: missing (bash ai-sdlc/bin/sdlc install-git-hooks)"; done ;;
-  ""|-h|--help|help) sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//' ;;
+  ""|-h|--help|help) sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//' ;;
   *) echo "unknown command: $cmd"; exit 1 ;;
 esac

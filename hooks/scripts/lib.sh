@@ -33,3 +33,17 @@ add_context() { # <event> <text>
   E="$1" T="$2" emit '{"hookSpecificOutput":{"hookEventName":os.environ["E"],"additionalContext":os.environ["T"]}}'
 }
 mtime() { stat -f %m "$1" 2>/dev/null || stat -c %Y "$1" 2>/dev/null || echo 0; }
+
+# Re-evaluate project context for the repo a command really runs in (`cd <dir> && …`, `git -C <dir>`).
+# Outside any ai-sdlc project the branch/project rules switch off; universal safety rules still apply.
+retarget() {
+  local d="$1" r=""
+  while [ -n "$d" ] && [ "$d" != "/" ]; do [ -f "$d/ai-sdlc/sdlc.config.sh" ] && { r="$d"; break; }; d="$(dirname "$d")"; done
+  [ "$r" = "$ROOT" ] && return 0
+  ROOT="$r"; SDLC_ACTIVE=0; BRANCH=""; SDLC_PROTECTED_BRANCHES=""; SDLC_DENY_BASH=""; STATE_DIR=""
+  if [ -n "$r" ]; then
+    # shellcheck source=/dev/null
+    . "$r/ai-sdlc/sdlc.config.sh"; SDLC_ACTIVE=1
+    BRANCH="$(git -C "$r" rev-parse --abbrev-ref HEAD 2>/dev/null || true)"; STATE_DIR="$r/ai-sdlc/.state"
+  fi
+}

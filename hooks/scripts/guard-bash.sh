@@ -7,13 +7,23 @@ m()  { printf '%s' "$c" | grep -qE -- "$1"; }
 mi() { printf '%s' "$c" | grep -qiE -- "$1"; }
 S='[[:space:]]'; E='([[:space:]]|$)'
 
+# Which repo does this command actually run in?
+tdir="$(printf '%s' "$c" | sed -nE 's/^[[:space:]]*cd[[:space:]]+("([^"]+)"|\x27([^\x27]+)\x27|([^[:space:];&|]+))[[:space:]]*(&&|;).*/\2\3\4/p' | head -1)"
+[ -z "$tdir" ] && tdir="$(printf '%s' "$c" | grep -oE 'git[[:space:]]+-C[[:space:]]+[^[:space:]]+' | head -1 | awk '{print $3}')"
+if [ -n "$tdir" ]; then
+  case "$tdir" in "~"*) tdir="$HOME${tdir#\~}" ;; /*) ;; *) tdir="$CWD/$tdir" ;; esac
+  [ -d "$tdir" ] && retarget "$(cd "$tdir" && pwd)"
+fi
+
 # ── gate bypass & history rewriting ──────────────────────────────────────────
 m "(^|$S)--no-verify$E" && deny "--no-verify bypasses the gate. Fix what the gate reports; only the user may bypass (SKIP_SDLC_GATE=1)."
 m "git$S+push($S[^;&|]*)?$S(-f|--force)$E" && deny "Force push is blocked. If the user explicitly asked, use --force-with-lease on your own feature branch."
-for b in ${SDLC_PROTECTED_BRANCHES:-main master}; do
-  m "git$S+push$S[^;&|]*[[:space:]:+]$b$E" && deny "Pushing to protected branch '$b' is blocked — changes reach '$b' through a PR."
-done
-if [ -n "$BRANCH" ] && is_protected "$BRANCH"; then
+if [ "$SDLC_ACTIVE" = 1 ]; then
+  for b in ${SDLC_PROTECTED_BRANCHES:-main master}; do
+    m "git$S+push$S[^;&|]*[[:space:]:+]$b$E" && deny "Pushing to protected branch '$b' is blocked — changes reach '$b' through a PR."
+  done
+fi
+if [ "$SDLC_ACTIVE" = 1 ] && [ -n "$BRANCH" ] && is_protected "$BRANCH"; then
   m "git$S+push($E|$S)" && ! m "${SDLC_BRANCH_PREFIX:-feat/}" && deny "You are on protected branch '$BRANCH'; pushing it is blocked. Work on ${SDLC_BRANCH_PREFIX:-feat/}<slug>."
   m "git$S+(merge|rebase|cherry-pick)$S" && deny "Merging/rebasing into protected branch '$BRANCH' is a PR step, not a local one."
 fi
@@ -21,6 +31,10 @@ m "git$S+reset$S+[^;&|]*--hard" && deny "git reset --hard discards work. Ask the
 m "git$S+(checkout|restore)$S+(--[a-z-]+$S+)*(--$S+)?\.$E" && deny "This discards all uncommitted changes. Ask the user to run it if intended."
 m "git$S+clean$S+-[a-zA-Z]*f" && deny "git clean -f deletes untracked files. Ask the user to run it if intended."
 m "git$S+stash$S+(drop|clear)" && deny "Dropping stashes loses work. Ask the user."
+
+# ── rules: only the user promotes drafts to confirmed ───────────────────────────
+m "sdlc[^;&|]*[[:space:]]rules[[:space:]]+confirm" && deny "Only the user confirms rule files. Tell them to run it themselves (in Claude Code: ! bash ai-sdlc/bin/sdlc rules confirm <app|file|all>)."
+m "sed[^;&|]*status:[[:space:]]*confirmed" && m "ai-sdlc/rules" && deny "Do not edit rule status by shell; only the user confirms rule files."
 
 # ── filesystem / database destruction ────────────────────────────────────────
 m "rm$S+(-[a-zA-Z]*[rR][a-zA-Z]*$S+)*(-[a-zA-Z]*$S+)*(/|/\*|~/?|\\\$HOME/?|\./?|\.\./?|\*|\.git/?)$E" && deny "Refusing a recursive delete of a root/home/repo-level path."

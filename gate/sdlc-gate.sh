@@ -2,7 +2,7 @@
 # AI-SDLC gate engine. Project behaviour comes from ai-sdlc/sdlc.config.sh; numbers from ai-sdlc/baseline.env.
 # Usage: sdlc-gate.sh [--fast|--prepush|--full] [--quiet] [--update-baseline]
 #   --fast     pre-commit : G0 G1 G2 G3 G6 G8
-#   --prepush  before push: + G4 G7
+#   --prepush  before push: + G4 G7 G9
 #   --full     before PR  : + G5            (default)
 #   --quiet    print only FAIL/WARN lines and the summary
 #   --update-baseline  ratchet baseline.env toward measured values (never loosens it)
@@ -258,6 +258,24 @@ else
     if [ -n "$HIT" ]; then warn "G7: diff touches UNKNOWN area(s):$HIT ⇒ audit MOCK/REAL and update $DS in this change"
     else ok "G7: no UNKNOWN area touched"; fi
   fi
+fi
+
+# ── G9 RULES DRIFT ─────────────────────────────────────────────────────────────
+if [ "$MODE" = "--fast" ]; then skip "G9: runs in --prepush/--full"
+elif [ ! -d ai-sdlc/rules ]; then skip "G9: no ai-sdlc/rules/"
+else
+  hdr "G9 RULES — golden files named in rules must still exist"
+  MISSING=""; CHECKED=0
+  while IFS= read -r gf; do
+    st="$(awk 'NR==1&&$0!="---"{exit} NR>1&&$0=="---"{exit} /^status:/{print $2; exit}' "$gf")"
+    [ "$st" = confirmed ] || [ "$st" = draft ] || continue
+    for tok in $(grep -oE '`[^`]+`' "$gf" | tr -d '`' | grep -E '/' | grep -vE '^<|[[:space:]*<>]' || true); do
+      CHECKED=$((CHECKED+1)); [ -e "$tok" ] || MISSING="$MISSING ${gf#ai-sdlc/rules/}:$tok"
+    done
+  done <<< "$(find ai-sdlc/rules -name 'golden-files.md' | sort)"
+  if [ -n "$MISSING" ]; then warn "G9: golden file path(s) no longer exist:$MISSING ⇒ update ai-sdlc/rules (the user re-confirms)"
+  elif [ "$CHECKED" -eq 0 ]; then skip "G9: no filled golden-files.md yet"
+  else ok "G9: $CHECKED golden file path(s) exist"; fi
 fi
 
 # ── summary ────────────────────────────────────────────────────────────────────

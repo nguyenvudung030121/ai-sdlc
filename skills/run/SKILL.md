@@ -7,7 +7,7 @@ argument-hint: "<what to do> | <TASK-ID> | resume"
 # AI-SDLC router
 
 Load only the reference for the step you are on (`references/…` paths are under `${CLAUDE_SKILL_DIR}/`). Project specifics live in the project, not here:
-`ai-sdlc/project.md` (decisions, guardrails, traps — read at INTAKE) · `ai-sdlc/sdlc.config.sh` (commands, flags) ·
+`ai-sdlc/project.md` (decisions, guardrails, traps — read at INTAKE) · `ai-sdlc/rules/` (how this project's code is built: architecture, conventions, golden files per app — `sdlc rules` lists what applies) · `ai-sdlc/sdlc.config.sh` (commands, flags) ·
 `ai-sdlc/data-state.md` (only if `SDLC_DATA_STATE=on`). Tool shim: `bash ai-sdlc/bin/sdlc <gate|checklist|bb|doctor>`.
 
 ## Pipeline
@@ -27,7 +27,7 @@ the session model — the user controls cost with `/model` or `CLAUDE_CODE_SUBAG
 
 ## Context pack (what you hand a subagent — so it does not re-read everything)
 
-Task/subtask file path · ACs · the project.md sections that apply (by heading) · data-state of the area · test tag ·
+Task/subtask file path · ACs · the project.md sections that apply (by heading) · the rule files `sdlc rules` listed (paths, not contents) · data-state of the area · test tag ·
 relevant checklist names (`sdlc checklists-for-diff`) · what NOT to touch.
 
 ## Invariants

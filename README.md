@@ -27,7 +27,7 @@ plan (intake) → test (RED) → implement (GREEN/EDGE) → verify (gate) → in
 | `gate/` | `sdlc-gate.sh` G0–G8 engine + `packs/` (node, prisma, flutter, android, ios) |
 | `bin/sdlc` | dispatcher called through each project's `ai-sdlc/bin/sdlc` shim |
 | `pr/bitbucket.sh` | the only Bitbucket API client (token from `.env.sdlc`) |
-| `templates/` | project adapter + task folder templates |
+| `templates/` | project adapter, task folder and `rules/` templates |
 | `evals/` | behaviour scenarios to re-run after changing skills/hooks |
 
 ## Install (per project, local scope)
@@ -43,13 +43,20 @@ Then in the project run `/ai-sdlc:init`. It writes (all git-ignored / `.git/info
 `claude plugin marketplace update ai-sdlc-custom && claude plugin update ai-sdlc@ai-sdlc-custom` (Claude Code runs
 plugins from a versioned cache). Gate/bin changes take effect immediately — projects call `SDLC_CORE` directly.
 
+## Project rules (architecture, conventions, golden files)
+Each project gets `ai-sdlc/rules/` (scaffolded and filled by `/ai-sdlc:init`, or by hand): `index.md`, `shared.md` (when 2+ apps),
+and per app `architecture.md`, `conventions.md`, `golden-files.md`, `testing.md`. Facts with paths, ≤ ~1.5 KB each.
+`status:` in the front matter — `empty` (ignored) · `draft` (agent-scanned hint) · `confirmed` (binding; only the user sets it with
+`! bash ai-sdlc/bin/sdlc rules confirm <app|file|all>`). Agents run `sdlc rules <paths>` to read just what applies to the code they touch.
+Decisions, guardrails and traps stay in `ai-sdlc/project.md`.
+
 ## Hook switches
 `SDLC_HOOKS=off` disables all hooks; `SDLC_HOOK_<BASH|EDIT|POSTLINT|SESSION|COMPACT|STOPGATE>=off` disables one
 (set in `.claude/settings.local.json` → `env`). Git hooks: `SKIP_SDLC_GATE=1 git commit …` (humans only).
 
 ## Gates
 G0 env · G1 trace tag · G2 secrets · G3 lint (changed files) · G4 typecheck ratchet · G5 test ratchet ·
-G6 protected branch · G7 data-state drift · G8 migrations. Modes: `--fast` (pre-commit) · `--prepush` · `--full`.
+G6 protected branch · G7 data-state drift · G8 migrations · G9 golden files still exist. Modes: `--fast` (pre-commit) · `--prepush` · `--full`.
 Exit 2 = blind gate (nothing verified).
 
 ## Adding a stack

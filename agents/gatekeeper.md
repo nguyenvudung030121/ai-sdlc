@@ -17,6 +17,8 @@ Bots reviewing PRs later do not know this project's guardrails — if you miss a
 - `bash ai-sdlc/bin/sdlc diff --stat`, then `bash ai-sdlc/bin/sdlc diff -- <path>` per file you need to read (branch vs base, incl. working tree).
 - `bash ai-sdlc/bin/sdlc checklists-for-diff` → for each name: `bash ai-sdlc/bin/sdlc checklist <name>`. Apply only those.
 - `ai-sdlc/project.md` — the "Guardrails" and "Decisions" sections (PENDING items included).
+- `bash ai-sdlc/bin/sdlc rules` → read the listed rule files. **Only `confirmed` rules can BLOCK** (new code in the wrong layer, wrong place,
+  a second library for a job the project already has one for, ignoring the golden file's structure). `draft` deviations are INFO at most.
 - FULL level: the task `index.md`, `PROGRESS.md`, subtask files — ACs, RED evidence, data-state declarations.
 
 Only report what you are >80% sure is a real problem, with `file:line`. Do not BLOCK for old debt outside the diff.

@@ -14,6 +14,11 @@ else
   add "[ai-sdlc] Branch: $BRANCH"
 fi
 
+if [ -d "$ROOT/ai-sdlc/rules" ]; then
+  sm="$(find "$ROOT/ai-sdlc/rules" -name '*.md' | while IFS= read -r f; do awk 'NR==1&&$0!="---"{exit} NR>1&&$0=="---"{exit} /^status:/{print $2; exit}' "$f"; done | sort | uniq -c | awk '{printf "%s %s, ", $1, $2}')"
+  add "[ai-sdlc] Rules: ${sm%, } — before coding run: bash ai-sdlc/bin/sdlc rules <paths>"
+fi
+
 # G0 quick check: reuse the gate packs, collect only failures.
 G0=""
 ok() { :; }; skip() { :; }; warn() { G0="$G0 · $*"; }; bad() { G0="$G0 · $*"; }

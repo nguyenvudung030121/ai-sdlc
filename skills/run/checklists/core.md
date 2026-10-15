@@ -8,6 +8,7 @@ BLOCK if:
 - A PENDING project decision is touched without the user's answer.
 - Data-state (if on): UI looks real while still mock with no notice; UNKNOWN area touched without updating `ai-sdlc/data-state.md`.
 - Project guardrails in `ai-sdlc/project.md` violated.
+- Code departs from a **`confirmed`** rule in `ai-sdlc/rules/` (wrong layer/location, second library for an existing job, ignores the golden file's structure). `draft` rules never BLOCK.
 
 Flag:
 - Out-of-scope issues noticed but not recorded as follow-ups.

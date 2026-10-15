@@ -24,10 +24,11 @@ load_token() {
 }
 load_repo() {
   WS="${BITBUCKET_WORKSPACE:-}"; SLUG="${BITBUCKET_REPO_SLUG:-}"
-  if [ -z "$WS" ] || [ -z "$SLUG" ]; then
-    local path; path="$(git remote get-url origin 2>/dev/null | sed -e 's#^.*bitbucket\.org[:/]##' -e 's#\.git$##')"
-    WS="${WS:-${path%%/*}}"; SLUG="${SLUG:-${path##*/}}"
+  local path; path="$(git remote get-url origin 2>/dev/null | sed -e 's#^.*bitbucket\.org[:/]##' -e 's#\.git$##')"
+  if [ -n "$WS" ] && [ -n "$SLUG" ] && [ -n "$path" ] && [ "$WS/$SLUG" != "$path" ]; then
+    printf '⚠️  BITBUCKET_WORKSPACE/REPO_SLUG = %s but git remote = %s — pin the right one in ai-sdlc/sdlc.config.sh\n' "$WS/$SLUG" "$path" >&2
   fi
+  WS="${WS:-${path%%/*}}"; SLUG="${SLUG:-${path##*/}}"
   [ -n "$WS" ] && [ -n "$SLUG" ] || die "cannot derive workspace/repo from git remote — set BITBUCKET_WORKSPACE/BITBUCKET_REPO_SLUG"
   BASE="$API/repositories/$WS/$SLUG"
 }

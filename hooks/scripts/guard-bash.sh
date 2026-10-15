@@ -33,8 +33,8 @@ m "git$S+clean$S+-[a-zA-Z]*f" && deny "git clean -f deletes untracked files. Ask
 m "git$S+stash$S+(drop|clear)" && deny "Dropping stashes loses work. Ask the user."
 
 # ── rules: only the user promotes drafts to confirmed ───────────────────────────
-m "sdlc[^;&|]*[[:space:]]rules[[:space:]]+confirm" && deny "Only the user confirms rule files. Tell them to run it themselves (in Claude Code: ! bash ai-sdlc/bin/sdlc rules confirm <app|file|all>)."
-m "sed[^;&|]*status:[[:space:]]*confirmed" && m "ai-sdlc/rules" && deny "Do not edit rule status by shell; only the user confirms rule files."
+m "sdlc[^;&|]*[[:space:]](rules|specs)[[:space:]]+confirm" && deny "Only the user confirms rule/spec files. Tell them to run it themselves (in Claude Code: ! bash ai-sdlc/bin/sdlc <rules|specs> confirm <name|all>)."
+m "sed[^;&|]*status:[[:space:]]*confirmed" && m "ai-sdlc/(rules|specs)" && deny "Do not edit status by shell; only the user confirms rule/spec files."
 
 # ── filesystem / database destruction ────────────────────────────────────────
 m "rm$S+(-[a-zA-Z]*[rR][a-zA-Z]*$S+)*(-[a-zA-Z]*$S+)*(/|/\*|~/?|\\\$HOME/?|\./?|\.\./?|\*|\.git/?)$E" && deny "Refusing a recursive delete of a root/home/repo-level path."

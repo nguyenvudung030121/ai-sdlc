@@ -17,4 +17,5 @@ A surface is one deployable app (`SDLC_APPS` in config), plus `e2e` when cross-a
 Rules:
 - MICRO that turns out to touch logic ⇒ upgrade to LIGHT, add tests.
 - Unsure between two levels ⇒ ask one question stating what each choice costs.
+- MICRO skips RECORD; LIGHT/FULL record what they learned (`references/record-specs.md`).
 - FULL: update `PROGRESS.md` **before** each step change so a crashed session can resume.

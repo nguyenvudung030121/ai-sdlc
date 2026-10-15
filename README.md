@@ -27,7 +27,7 @@ plan (intake) → test (RED) → implement (GREEN/EDGE) → verify (gate) → in
 | `gate/` | `sdlc-gate.sh` G0–G8 engine + `packs/` (node, prisma, flutter, android, ios) |
 | `bin/sdlc` | dispatcher called through each project's `ai-sdlc/bin/sdlc` shim |
 | `pr/bitbucket.sh` | the only Bitbucket API client (token from `.env.sdlc`) |
-| `templates/` | project adapter, task folder and `rules/` templates |
+| `templates/` | project adapter, task folder, `rules/` and `specs/` templates |
 | `evals/` | behaviour scenarios to re-run after changing skills/hooks |
 
 ## Install (per project, local scope)
@@ -49,6 +49,12 @@ and per app `architecture.md`, `conventions.md`, `golden-files.md`, `testing.md`
 `status:` in the front matter — `empty` (ignored) · `draft` (agent-scanned hint) · `confirmed` (binding; only the user sets it with
 `! bash ai-sdlc/bin/sdlc rules confirm <app|file|all>`). Agents run `sdlc rules <paths>` to read just what applies to the code they touch.
 Decisions, guardrails and traps stay in `ai-sdlc/project.md`.
+
+## Behavior specs (what the product does)
+`ai-sdlc/specs/<module>.md`, created on demand with `sdlc specs new <module> <path-prefix>…` and filled while working from three sources only:
+what the user said, what the code does, what a task decided. One line per fact with a source tag; unsure items go under *Open questions*.
+Agents find the relevant specs by touched path (`sdlc specs <paths>`), record at step 5 (RECORD), and the user confirms with
+`! bash ai-sdlc/bin/sdlc specs confirm <module|all>`. Rules (`ai-sdlc/rules/`) say how the code is built; specs say what it should do.
 
 ## Hook switches
 `SDLC_HOOKS=off` disables all hooks; `SDLC_HOOK_<BASH|EDIT|POSTLINT|SESSION|COMPACT|STOPGATE>=off` disables one

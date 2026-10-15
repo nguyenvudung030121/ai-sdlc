@@ -31,6 +31,7 @@ Everything this writes is **local**: never commit it, never edit the team's `.gi
 6. **Rules (architecture / conventions per app):** follow `${CLAUDE_SKILL_DIR}/references/rules-scan.md` — scaffold
    `ai-sdlc/rules/` with `bash ai-sdlc/bin/sdlc rules scaffold`, scan the code, write drafts, ask the user about conflicts.
    Never mark anything `confirmed`.
+   Also `bash ai-sdlc/bin/sdlc specs scaffold` (an empty specs index only — specs are recorded lazily while working, never scanned up front).
 7. **Baseline:** `bash ai-sdlc/bin/sdlc doctor`, then on a clean tree measure each app's typecheck/test numbers and write
    `ai-sdlc/baseline.env` (`BASELINE_TYPECHECK_<app>`, `BASELINE_TEST_FAILED_<app>`, `BASELINE_TEST_PASSED_<app>`) — real numbers, never wishes.
    Red G0 first? Fix the environment before measuring.

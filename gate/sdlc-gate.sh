@@ -262,9 +262,9 @@ fi
 
 # ── G9 RULES DRIFT ─────────────────────────────────────────────────────────────
 if [ "$MODE" = "--fast" ]; then skip "G9: runs in --prepush/--full"
-elif [ ! -d ai-sdlc/rules ]; then skip "G9: no ai-sdlc/rules/"
+elif [ ! -d ai-sdlc/rules ] && [ ! -d ai-sdlc/specs ]; then skip "G9: no ai-sdlc/rules/ or specs/"
 else
-  hdr "G9 RULES — golden files named in rules must still exist"
+  hdr "G9 RULES/SPECS — golden files and spec paths must still exist"
   MISSING=""; CHECKED=0
   while IFS= read -r gf; do
     st="$(awk 'NR==1&&$0!="---"{exit} NR>1&&$0=="---"{exit} /^status:/{print $2; exit}' "$gf")"
@@ -272,10 +272,18 @@ else
     for tok in $(grep -oE '`[^`]+`' "$gf" | tr -d '`' | grep -E '/' | grep -vE '^<|[[:space:]*<>]' || true); do
       CHECKED=$((CHECKED+1)); [ -e "$tok" ] || MISSING="$MISSING ${gf#ai-sdlc/rules/}:$tok"
     done
-  done <<< "$(find ai-sdlc/rules -name 'golden-files.md' | sort)"
-  if [ -n "$MISSING" ]; then warn "G9: golden file path(s) no longer exist:$MISSING ⇒ update ai-sdlc/rules (the user re-confirms)"
-  elif [ "$CHECKED" -eq 0 ]; then skip "G9: no filled golden-files.md yet"
-  else ok "G9: $CHECKED golden file path(s) exist"; fi
+  done <<< "$( [ -d ai-sdlc/rules ] && find ai-sdlc/rules -name 'golden-files.md' | sort)"
+  while IFS= read -r sf; do
+    [ -z "$sf" ] && continue
+    st="$(awk 'NR==1&&$0!="---"{exit} NR>1&&$0=="---"{exit} /^status:/{print $2; exit}' "$sf")"
+    [ "$st" = confirmed ] || [ "$st" = draft ] || continue
+    for pre in $(awk 'NR==1&&$0!="---"{exit} NR>1&&$0=="---"{exit} /^paths:/{sub(/^paths:[ \t]*/,""); print; exit}' "$sf"); do
+      CHECKED=$((CHECKED+1)); [ -e "$pre" ] || MISSING="$MISSING ${sf#ai-sdlc/specs/}:$pre"
+    done
+  done <<< "$( [ -d ai-sdlc/specs ] && find ai-sdlc/specs -name '*.md' ! -name index.md | sort)"
+  if [ -n "$MISSING" ]; then warn "G9: path(s) no longer exist:$MISSING ⇒ update ai-sdlc/rules or specs (the user re-confirms)"
+  elif [ "$CHECKED" -eq 0 ]; then skip "G9: no filled golden-files.md / spec paths yet"
+  else ok "G9: $CHECKED rules/specs path(s) exist"; fi
 fi
 
 # ── summary ────────────────────────────────────────────────────────────────────

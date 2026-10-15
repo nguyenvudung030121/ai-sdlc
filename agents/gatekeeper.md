@@ -19,6 +19,8 @@ Bots reviewing PRs later do not know this project's guardrails — if you miss a
 - `ai-sdlc/project.md` — the "Guardrails" and "Decisions" sections (PENDING items included).
 - `bash ai-sdlc/bin/sdlc rules` → read the listed rule files. **Only `confirmed` rules can BLOCK** (new code in the wrong layer, wrong place,
   a second library for a job the project already has one for, ignoring the golden file's structure). `draft` deviations are INFO at most.
+- `bash ai-sdlc/bin/sdlc specs` → read the listed specs. **Only `confirmed` specs can BLOCK** (behavior contradicting a rule the user confirmed). Check the change recorded what it learned:
+  user-stated rules or changed behavior missing from the specs ⇒ INFO (not a block); a recorded line with no source tag ⇒ INFO.
 - FULL level: the task `index.md`, `PROGRESS.md`, subtask files — ACs, RED evidence, data-state declarations.
 
 Only report what you are >80% sure is a real problem, with `file:line`. Do not BLOCK for old debt outside the diff.

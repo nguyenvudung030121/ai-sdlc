@@ -10,6 +10,9 @@
 #   rules status              status of every file in ai-sdlc/rules/
 #   rules scaffold            create ai-sdlc/rules/ from templates for every app in SDLC_APPS (never overwrites)
 #   rules confirm <file|app|all>   mark rule files as confirmed (HUMAN ONLY — hooks block agents)
+#   specs [path ...]          behavior specs covering the given paths (default: current diff), with status
+#   specs new <module> <path-prefix>...   create a draft spec for a module from the template
+#   specs status | scaffold | confirm <file|all>   (confirm is HUMAN ONLY)
 #   install-git-hooks         pre-commit (--fast) + pre-push (--prepush)
 #   doctor                    sanity-check config, commands and hooks
 set -uo pipefail
@@ -111,6 +114,55 @@ ${f#"$ROOT"/}  [$st]"
           echo "confirmed = binding · draft = hint, verify against golden files · empty files are ignored"
         fi ;;
     esac ;;
+  specs)
+    SDIR="$ROOT/ai-sdlc/specs"; sub="${1:-}"
+    fm_paths() { awk 'NR==1&&$0!="---"{exit} NR>1&&$0=="---"{exit} /^paths:/{sub(/^paths:[ \t]*/,""); print; exit}' "$1"; }
+    case "$sub" in
+      scaffold)
+        mkdir -p "$SDIR"
+        if [ -f "$SDIR/index.md" ]; then echo "keep    ai-sdlc/specs/index.md"
+        else sed -e "s/__PROJECT_NAME__/$(basename "$ROOT")/g" "$CORE/templates/specs/index.md" > "$SDIR/index.md"; echo "created ai-sdlc/specs/index.md"; fi ;;
+      new)
+        name="${2:?module name}"; shift 2
+        [ "$#" -ge 1 ] || { echo "usage: specs new <module> <path-prefix> [<path-prefix>...]"; exit 1; }
+        case "$name" in */*|*..*|"") echo "bad module name"; exit 1 ;; esac
+        mkdir -p "$SDIR"; f="$SDIR/$name.md"
+        [ -f "$f" ] && { echo "exists: ai-sdlc/specs/$name.md (extend it)"; exit 0; }
+        pre=""; for p in "$@"; do pre="$pre ${p%/}"; done
+        sed -e "s|__MODULE__|$name|g" -e "s|__PATHS__|${pre# }|" -e "s|__DATE__|$(date +%Y-%m-%d)|" "$CORE/templates/specs/module.md" > "$f"
+        echo "created ai-sdlc/specs/$name.md  (draft; covers:${pre})" ;;
+      status)
+        [ -d "$SDIR" ] || { echo "no ai-sdlc/specs/"; exit 0; }
+        find "$SDIR" -name '*.md' | sort | while IFS= read -r f; do printf '%-9s %s\n' "$(rule_status "$f")" "${f#"$ROOT"/}"; done ;;
+      confirm)
+        t="${2:?file path, module name, or 'all'}"; list=""
+        if [ "$t" = all ]; then list="$(find "$SDIR" -name '*.md' ! -name index.md)"
+        elif [ -f "$ROOT/$t" ]; then list="$ROOT/$t"
+        elif [ -f "$SDIR/$t.md" ]; then list="$SDIR/$t.md"
+        else echo "not found: $t"; exit 1; fi
+        printf '%s\n' "$list" | while IFS= read -r f; do
+          [ -z "$f" ] && continue
+          st="$(rule_status "$f")"
+          if [ "$st" = empty ] || [ -z "$st" ]; then echo "skip (empty/no status): ${f#"$ROOT"/}"; continue; fi
+          sed -i.bak -e '1,8s/^status:.*/status: confirmed/' "$f" && rm -f "$f.bak" && echo "confirmed: ${f#"$ROOT"/}"
+        done ;;
+      *)
+        [ -d "$SDIR" ] || { echo "no ai-sdlc/specs/ — run: bash ai-sdlc/bin/sdlc specs scaffold"; exit 0; }
+        if [ "$#" -gt 0 ]; then paths="$(printf '%s\n' "$@")"; else paths="$(changed_files)"; fi
+        [ -z "$paths" ] && { echo "(no paths — pass paths or make a change)"; exit 0; }
+        found=0
+        for f in $(find "$SDIR" -name '*.md' ! -name index.md | sort); do
+          st="$(rule_status "$f")"; [ "$st" = empty ] || [ -z "$st" ] && continue
+          hit=0
+          for p in $(fm_paths "$f"); do
+            p="${p%/}"
+            printf '%s\n' "$paths" | sed 's|^\./||' | awk -v p="$p" '($0==p || index($0,p"/")==1){f=1} END{exit !f}' && { hit=1; break; }
+          done
+          [ "$hit" = 1 ] && { echo "${f#"$ROOT"/}  [$st]  covers: $(fm_paths "$f")"; found=1; }
+        done
+        if [ "$found" = 0 ]; then echo "(no spec covers these paths yet — read the code, and record what you learn: bash ai-sdlc/bin/sdlc specs new <module> <path-prefix>)"
+        else echo "confirmed = binding · draft = hint, verify against the code · user's current instruction always wins"; fi ;;
+    esac ;;
   install-git-hooks)
     hd="$(git -C "$ROOT" rev-parse --git-path hooks)"; mkdir -p "$ROOT/$hd" 2>/dev/null || mkdir -p "$hd"
     case "$hd" in /*) ;; *) hd="$ROOT/$hd" ;; esac
@@ -134,7 +186,10 @@ EOF
     if [ -d "$ROOT/ai-sdlc/rules" ]; then
       echo "rules:   $(find "$ROOT/ai-sdlc/rules" -name '*.md' | while IFS= read -r f; do rule_status "$f"; done | sort | uniq -c | awk '{printf "%s %s · ", $1, $2}')(sdlc rules status)"
     else echo "rules:   none (ai-sdlc/rules/ missing)"; fi
+    if [ -d "$ROOT/ai-sdlc/specs" ]; then
+      echo "specs:   $(find "$ROOT/ai-sdlc/specs" -name '*.md' ! -name index.md | while IFS= read -r f; do rule_status "$f"; done | sort | uniq -c | awk '{printf "%s %s · ", $1, $2}')(sdlc specs status)"
+    else echo "specs:   none (sdlc specs scaffold)"; fi
     for h in pre-commit pre-push; do p="$(git -C "$ROOT" rev-parse --git-path "hooks/$h")"; case "$p" in /*) ;; *) p="$ROOT/$p";; esac; [ -x "$p" ] && echo "git hook $h: installed" || echo "git hook $h: missing (bash ai-sdlc/bin/sdlc install-git-hooks)"; done ;;
-  ""|-h|--help|help) sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//' ;;
+  ""|-h|--help|help) sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//' ;;
   *) echo "unknown command: $cmd"; exit 1 ;;
 esac

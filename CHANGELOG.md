@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.0 — 2026-10-15
+Behavior specs, recorded lazily.
+- `ai-sdlc/specs/<module>.md` (+ `index.md`): what the product does per module — `WHEN/THEN` and `RULE` lines, each with a source tag
+  (`[user date]` · `[code path]` · `[task id]`), plus Open questions. Front matter: `status`, `paths` (code prefixes it covers), `updated`.
+- `sdlc specs [paths]`, `specs new <module> <prefix>…`, `specs status|scaffold|confirm` (confirm is human-only, same guards as rules).
+- New pipeline step 5 RECORD (LIGHT/FULL): save what the user told you, rules found in code and behavior the task changed, as draft. Not scanned up front.
+- Authority order when sources disagree: user's instruction > confirmed spec > code today > draft spec.
+- Gatekeeper: only confirmed specs can block; missing/unsourced records are INFO. G9 also checks spec `paths:` still exist. SessionStart prints a specs line.
+
 ## 0.2.0 — 2026-10-15
 Per-project architecture/rules profile.
 - `ai-sdlc/rules/` folder per project: `index.md`, `shared.md` (2+ apps), and per app `architecture` / `conventions` / `golden-files` / `testing`.

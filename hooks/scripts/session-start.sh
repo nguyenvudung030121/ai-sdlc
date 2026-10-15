@@ -19,6 +19,11 @@ if [ -d "$ROOT/ai-sdlc/rules" ]; then
   add "[ai-sdlc] Rules: ${sm%, } — before coding run: bash ai-sdlc/bin/sdlc rules <paths>"
 fi
 
+if [ -d "$ROOT/ai-sdlc/specs" ]; then
+  ns="$(find "$ROOT/ai-sdlc/specs" -name '*.md' ! -name index.md | wc -l | tr -d ' ')"
+  add "[ai-sdlc] Specs: $ns module spec(s) — read the ones covering your code: bash ai-sdlc/bin/sdlc specs <paths>; record what you learn (draft) before hand-off."
+fi
+
 # G0 quick check: reuse the gate packs, collect only failures.
 G0=""
 ok() { :; }; skip() { :; }; warn() { G0="$G0 · $*"; }; bad() { G0="$G0 · $*"; }

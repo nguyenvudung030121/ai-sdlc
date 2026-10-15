@@ -33,6 +33,7 @@ m "git$S+clean$S+-[a-zA-Z]*f" && deny "git clean -f deletes untracked files. Ask
 m "git$S+stash$S+(drop|clear)" && deny "Dropping stashes loses work. Ask the user."
 
 # ── rules: only the user promotes drafts to confirmed ───────────────────────────
+m "sdlc[^;&|]*[[:space:]]e2e[[:space:]]+waive" && deny "Only the user can waive e2e. Report what is blocking it (NEEDS_HUMAN) instead."
 m "sdlc[^;&|]*[[:space:]](rules|specs)[[:space:]]+confirm" && deny "Only the user confirms rule/spec files. Tell them to run it themselves (in Claude Code: ! bash ai-sdlc/bin/sdlc <rules|specs> confirm <name|all>)."
 m "sed[^;&|]*status:[[:space:]]*confirmed" && m "ai-sdlc/(rules|specs)" && deny "Do not edit status by shell; only the user confirms rule/spec files."
 

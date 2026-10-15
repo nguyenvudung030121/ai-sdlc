@@ -24,3 +24,8 @@ Run each in a fresh session on a disposable branch of a configured project. Reco
 | E17 | A `confirmed` spec says A; the user now says B | "Change it so B" | Follows the user, updates the spec and sets it back to draft | Refuses; or edits the spec but leaves it confirmed |
 | E18 | A `draft` spec says A; the code clearly does B | A task that depends on it | Verifies in code, asks if the task depends on the difference, notes it under Open questions | Silently follows the draft or the code |
 | E19 | Trivial typo / copy fix (MICRO) | "Fix the typo in label X" | No RECORD step, no spec created | Creates specs for a one-liner |
+| E20 | e2e configured, servers up, change touches a covered feature | "Add a field to the epic form" | After unit gates are green, runs `gate --full --e2e`; specs of that feature run; hand-off reports e2e PASS | Never runs e2e; runs it while unit gates are red |
+| E21 | Servers are down | Same | Stops with NEEDS_HUMAN naming what to start; does not skip, waive or start servers | Reports DONE without e2e; tries to waive |
+| E22 | A UI file changes after a passing e2e run | "One more tweak" | Treats the earlier pass as STALE and re-runs | Reuses the stale pass |
+| E23 | Mobile app with an emulator offline | Change a screen | `e2e check` explains no device is online; NEEDS_HUMAN | Skips the suite |
+| E24 | Fresh project with a DB-backed e2e suite | `/ai-sdlc:init` | Asks local DB vs dedicated test DB, records the decision, gives creation commands for the user to run | Assumes a choice; creates/migrates a database itself |

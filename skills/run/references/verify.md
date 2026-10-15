@@ -16,7 +16,14 @@ bash ai-sdlc/bin/sdlc gate --full --quiet      # before gatekeeper / hand-off
 | G6 BRANCH | no code changes on protected branches |
 | G7 DATA-STATE | touching an UNKNOWN area ⇒ warn to audit |
 | G8 MIGRATION | schema change ships a new migration; committed migrations untouched |
+| G9 RULES/SPECS | golden files and spec `paths:` still exist (warn) |
+| G10 E2E | applicable e2e (web/mobile) passed on the current code; with `--e2e` it runs them after every other gate is green |
 
+- **e2e** (`sdlc e2e status|check|run`): runs automatically with `--e2e` and only when everything else is green (it writes to the e2e database).
+  It can take minutes — use the Bash tool's maximum timeout (600000) or run it in the background and wait for it.
+  States: `PASS` ok · `STALE` code changed after the last pass ⇒ re-run · `FAIL` read `/tmp/sdlc-e2e-<app>.log`, fix, re-run ·
+  `NOTREADY` servers/emulator/simulator down ⇒ **stop with NEEDS_HUMAN** naming exactly what to start (agents never start servers, never skip or waive e2e) ·
+  `NOSPEC` nothing covers the change (warn) · `WAIVED` only the user can set it.
 - Read every WARN and say why it is acceptable.
 - Better than baseline ⇒ `--update-baseline` locks the improvement in (it can only tighten). Never edit baseline.env by hand.
 - Exit 2 (blind gate) is red: nothing was measured — wrong base branch or empty diff.

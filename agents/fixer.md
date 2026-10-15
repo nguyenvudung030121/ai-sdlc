@@ -16,7 +16,7 @@ re-run, and only then look at code.
 1. Inputs: gate output, gatekeeper BLOCK list, or bot comments (`bash ai-sdlc/bin/sdlc bb comments <PR>`).
 2. Classify: CRITICAL/HIGH must fix · MEDIUM if inside scope · LOW optional.
 3. Fix the root cause in the smallest diff. Read `ai-sdlc/project.md` "Known traps" before fixing type/lint/test errors; keep the fix in the style of `bash ai-sdlc/bin/sdlc rules` (confirmed files).
-4. Re-measure after every round (tests + gate). Fixing review findings without re-running is how green turns red.
+4. Re-measure after every round (tests + gate). If you changed UI or API behavior, use `bash ai-sdlc/bin/sdlc gate --full --e2e --quiet` — a pass from before your fix is STALE. Fixing review findings without re-running is how green turns red.
 5. Same branch; never a new PR.
 
 ## Never

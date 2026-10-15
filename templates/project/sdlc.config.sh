@@ -37,6 +37,17 @@ APP_app_TEST_RE='\.(spec|test)\.(ts|tsx)$'
 # iOS:      PACKS=ios · SRC_RE='\.swift$' · LINT='swiftlint lint --quiet {files}'
 #           TYPECHECK='' · TEST='xcodebuild test -scheme <S> -destination "platform=iOS Simulator,name=iPhone 16" -quiet' · TEST_PARSER=exit · TEST_RE='Tests?\.swift$'
 
+# ── end-to-end tests (runs automatically at VERIFY; see skills/init/references/e2e-setup.md) ──
+SDLC_E2E="${SDLC_E2E:-auto}"     # auto: applicable e2e must pass before hand-off · off: disabled (env SDLC_E2E=off overrides for one run)
+SDLC_E2E_DB=""                   # local | dedicated — asked at init, the user decides
+SDLC_E2E_NOTE=""                 # one line shown when the environment is not ready (how to start servers / which DB)
+SDLC_E2E_MAP='
+'                                # cross-app mapping, lines: changed-file-regex|spec-path-prefix  (e.g. ^backend/src/modules/orders/|web/e2e/orders)
+# per app:  APP_<id>_E2E='npx playwright test {files}'   APP_<id>_E2E_RE='\.e2e\.spec\.ts$'   APP_<id>_E2E_URLS='http://localhost:3000 http://localhost:3001/api'
+#           Android: './gradlew connectedDebugAndroidTest -q' (RE 'androidTest/', PACKS android) · Flutter: 'flutter test integration_test' (RE 'integration_test/')
+#           iOS: 'xcodebuild test -scheme <S>UITests -destination "platform=iOS Simulator,name=<device>" -quiet' (RE 'UITests/')
+#           _E2E_CHECK='<command that exits 0 when ready>' for anything else (Maestro, Detox, …)
+
 # ── prisma pack (only if an app uses it) ────────────────────────────────────
 # PRISMA_SCHEMA="backend/prisma/schema.prisma"
 # PRISMA_MIGRATIONS="backend/prisma/migrations"   # committed migration.sql files become edit-protected

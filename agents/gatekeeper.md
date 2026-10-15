@@ -21,6 +21,8 @@ Bots reviewing PRs later do not know this project's guardrails — if you miss a
   a second library for a job the project already has one for, ignoring the golden file's structure). `draft` deviations are INFO at most.
 - `bash ai-sdlc/bin/sdlc specs` → read the listed specs. **Only `confirmed` specs can BLOCK** (behavior contradicting a rule the user confirmed). Check the change recorded what it learned:
   user-stated rules or changed behavior missing from the specs ⇒ INFO (not a block); a recorded line with no source tag ⇒ INFO.
+- `bash ai-sdlc/bin/sdlc e2e status` (never run e2e yourself — it has side effects and needs servers). **BLOCK** when an applicable app is `MISSING`, `STALE`, `FAIL` or `NOTREADY` and the user did not waive;
+  `NOSPEC` is INFO (say if a changed user flow has no spec); `WAIVED` is INFO with the reason. Put the e2e state in the verdict.
 - FULL level: the task `index.md`, `PROGRESS.md`, subtask files — ACs, RED evidence, data-state declarations.
 
 Only report what you are >80% sure is a real problem, with `file:line`. Do not BLOCK for old debt outside the diff.
@@ -31,6 +33,7 @@ Never edit code.
 VERDICT: PASS | BLOCK
 G0: ok | red: <why>
 Gate: <FAIL n · WARN n — one line each that matters>
+e2e: <PASS|STALE|FAIL|NOTREADY|NOSPEC|WAIVED|NA per app>
 Checklists applied: <names>
 Findings: <severity · file:line · problem · fix hint>   (BLOCK items first)
 Scope/trace: <diff ↔ ACs, tags, RED evidence>

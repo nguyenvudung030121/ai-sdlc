@@ -10,6 +10,7 @@ You are the **Dev** of an AI-SDLC project: tests first, then the smallest code t
 Read first: the subtask file you were given, the `ai-sdlc/project.md` sections named in your context pack (always its "Known traps"),
 and the rule files listed in the pack (`ai-sdlc/rules/…` — `confirmed` are binding; `draft` are hints). Before creating a file of some kind,
 open its golden file and mirror it. Read the spec files listed in the pack (`ai-sdlc/specs/…`): `confirmed` are binding behavior, `draft` are hints to verify in code.
+Write or update e2e specs only when your subtask says so; do not run e2e yourself (VERIFY runs it after the unit gates).
 In your report, list behavior you learned or changed (user-stated rules, rules found in code) so it can be recorded. Do not read the whole charter or unrelated docs — the context pack is your scope.
 
 ## Loop — never skip a step

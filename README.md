@@ -56,13 +56,18 @@ what the user said, what the code does, what a task decided. One line per fact w
 Agents find the relevant specs by touched path (`sdlc specs <paths>`), record at step 5 (RECORD), and the user confirms with
 `! bash ai-sdlc/bin/sdlc specs confirm <module|all>`. Rules (`ai-sdlc/rules/`) say how the code is built; specs say what it should do.
 
+## End-to-end tests (web + mobile)
+Configured per app (`APP_<id>_E2E…`), run automatically at VERIFY with `bash ai-sdlc/bin/sdlc gate --full --e2e` after all other gates are green.
+`sdlc e2e plan` shows which suites/specs a change needs · `check` tells whether servers/emulator are up · `status` shows PASS/STALE/FAIL/NOTREADY/NOSPEC/WAIVED.
+Agents never start servers and never waive; when the environment is not ready they stop and say what to start. `init` asks whether e2e uses the local DB or a dedicated test DB.
+
 ## Hook switches
 `SDLC_HOOKS=off` disables all hooks; `SDLC_HOOK_<BASH|EDIT|POSTLINT|SESSION|COMPACT|STOPGATE>=off` disables one
 (set in `.claude/settings.local.json` → `env`). Git hooks: `SKIP_SDLC_GATE=1 git commit …` (humans only).
 
 ## Gates
 G0 env · G1 trace tag · G2 secrets · G3 lint (changed files) · G4 typecheck ratchet · G5 test ratchet ·
-G6 protected branch · G7 data-state drift · G8 migrations · G9 golden files still exist. Modes: `--fast` (pre-commit) · `--prepush` · `--full`.
+G6 protected branch · G7 data-state drift · G8 migrations · G9 golden files/spec paths still exist · G10 e2e fresh. Modes: `--fast` (pre-commit) · `--prepush` · `--full`.
 Exit 2 = blind gate (nothing verified).
 
 ## Adding a stack

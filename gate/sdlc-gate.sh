@@ -5,6 +5,7 @@
 #   --prepush  before push: + G4 G7 G9
 #   --full     before PR  : + G5            (default)
 #   --quiet    print only FAIL/WARN lines and the summary
+#   --e2e      (with --full) run the applicable e2e suites after every other gate is green, then judge G10
 #   --update-baseline  ratchet baseline.env toward measured values (never loosens it)
 # Exit: 0 pass · 1 failed gate · 2 blind gate (nothing was measured) or config error
 # Bash 3.2 compatible (macOS default shell).
@@ -18,11 +19,12 @@ CONFIG="${SDLC_CONFIG:-ai-sdlc/sdlc.config.sh}"
 . "$CONFIG"
 CORE="$(cd "$(dirname "$0")/.." && pwd)"
 
-MODE="--full"; QUIET=0; UPDATE_BASELINE=0
+MODE="--full"; QUIET=0; UPDATE_BASELINE=0; RUN_E2E=0
 for a in "$@"; do
   case "$a" in
     --fast|--prepush|--full) MODE="$a" ;;
     --quiet) QUIET=1 ;;
+    --e2e) RUN_E2E=1 ;;
     --update-baseline) UPDATE_BASELINE=1 ;;
     *) echo "unknown flag: $a"; exit 2 ;;
   esac
@@ -284,6 +286,32 @@ else
   if [ -n "$MISSING" ]; then warn "G9: path(s) no longer exist:$MISSING ⇒ update ai-sdlc/rules or specs (the user re-confirms)"
   elif [ "$CHECKED" -eq 0 ]; then skip "G9: no filled golden-files.md / spec paths yet"
   else ok "G9: $CHECKED rules/specs path(s) exist"; fi
+fi
+
+# ── G10 E2E ────────────────────────────────────────────────────────────────────
+if [ "$MODE" != "--full" ]; then skip "G10: runs in --full only"
+elif [ "${SDLC_E2E:-auto}" = off ]; then skip "G10: SDLC_E2E=off"
+else
+  hdr "G10 E2E — applicable end-to-end tests must have passed on the current code"
+  if [ "$RUN_E2E" = 1 ]; then
+    if [ "$FAILS" -eq 0 ]; then bash "$CORE/gate/e2e.sh" run >/tmp/sdlc-e2e-run.log 2>&1
+    else warn "G10: e2e not run — fix the red gates above first (e2e writes to the test database)"; fi
+  fi
+  G10_ANY=0
+  while IFS='|' read -r e_app e_st e_det; do
+    [ -z "$e_app" ] && continue; G10_ANY=1
+    case "$e_st" in
+      PASS)     ok "G10 ($e_app): e2e passed on the current code — $e_det" ;;
+      WAIVED)   warn "G10 ($e_app): e2e waived by the user — $e_det" ;;
+      NOSPEC)   warn "G10 ($e_app): $e_det — add an e2e spec if this changes a user flow" ;;
+      NA)       skip "G10 ($e_app): $e_det" ;;
+      MISSING)  bad "G10 ($e_app): $e_det ⇒ bash ai-sdlc/bin/sdlc gate --full --e2e" ;;
+      STALE)    bad "G10 ($e_app): $e_det ⇒ bash ai-sdlc/bin/sdlc gate --full --e2e" ;;
+      FAIL)     bad "G10 ($e_app): e2e failed — /tmp/sdlc-e2e-$e_app.log" ;;
+      NOTREADY) bad "G10 ($e_app): environment not ready — $e_det ${SDLC_E2E_NOTE:+| $SDLC_E2E_NOTE} (details: bash ai-sdlc/bin/sdlc e2e check)" ;;
+    esac
+  done <<< "$(bash "$CORE/gate/e2e.sh" status --machine 2>/dev/null)"
+  [ "$G10_ANY" = 0 ] && skip "G10: no app has e2e configured"
 fi
 
 # ── summary ────────────────────────────────────────────────────────────────────

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.0 — 2026-10-15
+End-to-end tests (web and mobile) as an automatic step.
+- `sdlc e2e plan|check|run|status` (`gate/e2e.sh`); config `SDLC_E2E`, `SDLC_E2E_DB`, `SDLC_E2E_NOTE`, `SDLC_E2E_MAP`, per app `APP_<id>_E2E` (+ `_RE`, `_AFFECTS`, `_URLS`, `_CHECK`).
+- Which specs cover a change: changed spec files, specs in an ancestor folder of the changed file, and cross-app `SDLC_E2E_MAP` lines. Commands without `{files}` (mobile) run the whole suite.
+- Environment readiness: URLs must answer; packs android/ios/flutter check an online emulator/simulator; custom `_E2E_CHECK`.
+- Gate G10 + `gate --full --e2e`: runs e2e only when every other gate is green; results expire when files change; `NOTREADY` ⇒ agent stops with NEEDS_HUMAN, never starts servers or skips.
+- Only the user can waive e2e for a branch (`e2e waive`, blocked for agents). Gatekeeper reads `e2e status`, never runs e2e.
+- `init` asks whether e2e runs on the local DB or a dedicated test DB (`references/e2e-setup.md`) and records the decision.
+
 ## 0.3.0 — 2026-10-15
 Behavior specs, recorded lazily.
 - `ai-sdlc/specs/<module>.md` (+ `index.md`): what the product does per module — `WHEN/THEN` and `RULE` lines, each with a source tag

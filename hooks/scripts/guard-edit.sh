@@ -12,6 +12,17 @@ esac
 case "$FILE" in "$ROOT"/*) REL="${FILE#"$ROOT"/}" ;; /*) exit 0 ;; *) REL="$FILE" ;; esac
 [ "$SDLC_ACTIVE" = 1 ] || exit 0
 
+if ! hook_off DEPS; then
+  case "$(basename "$REL")" in
+    package.json|pubspec.yaml|build.gradle|build.gradle.kts|libs.versions.toml|Podfile|Package.swift|requirements.txt|go.mod|Gemfile)
+      NEWD="$(jget tool_input.new_string)$(jget tool_input.content)"
+      if printf '%s\n' "$NEWD" | grep -vE '"(version|name|engines|node)"' \
+         | grep -qE '"[@a-z0-9/_.-]+"[[:space:]]*:[[:space:]]*"[~^<>=*]?[0-9]|^[[:space:]]+[a-z_0-9]+:[[:space:]]*[\^<>=]?[0-9]|(implementation|api|kapt|ksp|classpath|testImplementation|androidTestImplementation)[[:space:]("]|^[a-z0-9-]+[[:space:]]*=[[:space:]]*"[0-9]|^[[:space:]]*pod[[:space:]]|\.package\(|^[a-z0-9_.-]+(==|>=)[0-9]'; then
+        ask_dep "Adding or changing a dependency in $(basename "$REL") needs the user's OK. Say which package, why, and what already in the repo does not cover it."
+      fi ;;
+  esac
+fi
+
 case "$REL" in
   ai-sdlc/rules/*.md|ai-sdlc/specs/*.md)
     NEW="$(jget tool_input.new_string)$(jget tool_input.content)$(jget tool_input.edits)"
@@ -39,6 +50,16 @@ if [ -n "$IMMUTABLE" ]; then
 fi
 
 git -C "$ROOT" check-ignore -q "$REL" 2>/dev/null && exit 0
+if ! hook_off RULESREAD && [ -d "$ROOT/ai-sdlc/rules" ]; then
+  case "$REL" in
+    *.md|*.txt|ai-sdlc/*|*.json|*.yml|*.yaml|*.lock) ;;
+    *)
+      if grep -rqE '^status:[[:space:]]*(draft|confirmed)' "$ROOT/ai-sdlc/rules" 2>/dev/null \
+         && [ ! -f "$ROOT/ai-sdlc/.state/rules-read.$(printf '%s' "$BRANCH" | tr '/' '_')" ]; then
+        deny "Read this project's rules before changing code: run  bash ai-sdlc/bin/sdlc rules $REL  (and  bash ai-sdlc/bin/sdlc specs $REL ), follow the golden files and conventions it lists, then retry this edit."
+      fi ;;
+  esac
+fi
 if [ -n "$BRANCH" ] && is_protected "$BRANCH"; then
   case "$REL" in *.md) exit 0 ;; esac
   deny "On protected branch '$BRANCH'. First: git checkout -b ${SDLC_BRANCH_PREFIX:-feat/}<slug> (from an up-to-date ${SDLC_BASE_BRANCH:-main})."

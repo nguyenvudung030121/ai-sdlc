@@ -50,6 +50,17 @@ for tok in $(printf '%s' "$c" | grep -oE '[^[:space:]"'"'"';|&<>]*\.env(\.[A-Za-
     && deny "Reading '$tok' would put secrets into the transcript. Use the variable names only, or ask the user."
 done
 
+# ── dependencies: adding a package needs the user's OK (asks, does not forbid) ──
+if ! hook_off DEPS; then
+  if m "(^|[;&|(]$S*|$S)(npm|pnpm|bun)$S+(i|install|add)$S+(-[^[:space:]]+$S+)*[@A-Za-z0-9_.]" \
+     || m "(^|[;&|(]$S*|$S)yarn$S+add$S" \
+     || m "(^|[;&|(]$S*|$S)(pip3?|python3? -m pip)$S+install$S+(-[^[:space:]]+$S+)*[A-Za-z0-9_.]" \
+     || m "(flutter|dart)$S+pub$S+add$S" || m "go$S+get$S+[a-z]"; then
+    m "(pip3?|python3? -m pip)$S+install$S+(-[^[:space:]]+$S+)*-r$S" || m "(npm|pnpm|bun)$S+(i|install)$S+(-[^[:space:]]+$S*)*($|[;&|])" \
+      || ask_dep "Adding a dependency needs the user's OK. Say which package, why, and what already in the repo does not cover it (search the repo first)."
+  fi
+fi
+
 # ── project-specific denies: lines "dir|regex|reason" (dir '*' = anywhere; regex may contain '|') ───
 if [ "$SDLC_ACTIVE" = 1 ] && [ -n "${SDLC_DENY_BASH:-}" ]; then
   REL_CWD="${CWD#"$ROOT"}"; REL_CWD="${REL_CWD#/}"

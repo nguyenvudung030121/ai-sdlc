@@ -24,6 +24,7 @@ bash ai-sdlc/bin/sdlc gate --full --quiet      # before gatekeeper / hand-off
   States: `PASS` ok · `STALE` code changed after the last pass ⇒ re-run · `FAIL` read `/tmp/sdlc-e2e-<app>.log`, fix, re-run ·
   `NOTREADY` servers/emulator/simulator down ⇒ **stop with NEEDS_HUMAN** naming exactly what to start (agents never start servers, never skip or waive e2e) ·
   `NOSPEC` nothing covers the change (warn) · `WAIVED` only the user can set it.
+- A gate/e2e/test log that is long (> ~100 lines): ask `ai-sdlc:scout` for a digest of the failing parts instead of reading it all yourself.
 - Read every WARN and say why it is acceptable.
 - Better than baseline ⇒ `--update-baseline` locks the improvement in (it can only tighten). Never edit baseline.env by hand.
 - Exit 2 (blind gate) is red: nothing was measured — wrong base branch or empty diff.

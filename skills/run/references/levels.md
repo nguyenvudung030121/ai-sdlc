@@ -6,6 +6,7 @@
 | Paperwork | none | none — the branch name is the id | task folder: `index.md` + `PROGRESS.md` + `Snn-*.md` |
 | Who codes | you | you | one `dev` agent per subtask (parallel only if independent; use worktree isolation for parallel runs) |
 | Tests | none required | test-first where the app has a runner | test-first + edge branches; impact analysis |
+| Plan approval | no | no | **yes** — present the plan at the end of INTAKE, wait for the user's ok |
 | Gate | `--fast` | `--full` | `--full` |
 | Gatekeeper | no | yes | yes |
 | Test tag | — | `@<branch without prefix>` | `@<TASK-ID>-<shortname>` (= branch without prefix) |
@@ -15,6 +16,7 @@
 A surface is one deployable app (`SDLC_APPS` in config), plus `e2e` when cross-app tests are needed.
 
 Rules:
+- **A covering e2e spec lifts the level to at least LIGHT**: before choosing MICRO run `bash ai-sdlc/bin/sdlc e2e plan <paths you expect to touch>`; if it says e2e applies, the change gets the full VERIFY (`gate --full --e2e`) even if it is only a label or style tweak — specs assert on text and layout.
 - MICRO that turns out to touch logic ⇒ upgrade to LIGHT, add tests.
 - Unsure between two levels ⇒ ask one question stating what each choice costs.
 - MICRO skips RECORD; LIGHT/FULL record what they learned (`references/record-specs.md`).

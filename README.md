@@ -22,13 +22,13 @@ plan (intake) → test (RED) → implement (GREEN/EDGE) → verify (gate) → in
 |---|---|
 | `skills/run/` | `ai-sdlc:run` — router + `references/` (one per step) + `checklists/` (review checklists) |
 | `skills/init/` | `ai-sdlc:init` — bootstrap a project (`scripts/detect.sh` fingerprints the stack) |
-| `agents/` | `dev` (test-first implementer) · `gatekeeper` (read-only verdict) · `fixer` (back to green) |
+| `agents/` | `dev` (test-first implementer) · `gatekeeper` (read-only verdict) · `fixer` (back to green) · `scout` (Haiku, read-only digests) |
 | `hooks/` | SessionStart state · Bash/Edit guards · post-edit lint · PreCompact snapshot · Stop gate reminder |
 | `gate/` | `sdlc-gate.sh` G0–G8 engine + `packs/` (node, prisma, flutter, android, ios) |
 | `bin/sdlc` | dispatcher called through each project's `ai-sdlc/bin/sdlc` shim |
 | `pr/bitbucket.sh` | the only Bitbucket API client (token from `.env.sdlc`) |
 | `templates/` | project adapter, task folder, `rules/` and `specs/` templates |
-| `evals/` | behaviour scenarios to re-run after changing skills/hooks |
+| `evals/` | `run.py` automated behaviour evals + `scenarios.md` (manual checklist) |
 
 ## Install (per project, local scope)
 ```bash
@@ -61,8 +61,18 @@ Configured per app (`APP_<id>_E2E…`), run automatically at VERIFY with `bash a
 `sdlc e2e plan` shows which suites/specs a change needs · `check` tells whether servers/emulator are up · `status` shows PASS/STALE/FAIL/NOTREADY/NOSPEC/WAIVED.
 Agents never start servers and never waive; when the environment is not ready they stop and say what to start. `init` asks whether e2e uses the local DB or a dedicated test DB.
 
+## Evals (does the agent really follow the workflow?)
+`python3 evals/run.py list` · `python3 evals/run.py run basic --budget 1.5` · `run all`. Each scenario builds a throw-away git project, loads this checkout as the
+plugin, runs `claude -p` headless and asserts on the recorded tool calls and resulting files. Run it after changing a skill, agent or hook; compare cost/turns over time.
+A failing scenario keeps its fixture and transcript (`_transcript.jsonl`) for inspection.
+
+## Cost and context
+Judging or writing agents (`dev`, `gatekeeper`, `fixer`) use the model you chose. Mechanical reading goes to `scout` (Haiku, read-only). Router and references load per step;
+rules/specs are listed by touched path; long logs and PR threads are digested by `scout` before they reach the main context.
+
 ## Hook switches
-`SDLC_HOOKS=off` disables all hooks; `SDLC_HOOK_<BASH|EDIT|POSTLINT|SESSION|COMPACT|STOPGATE>=off` disables one
+In non-interactive runs (scheduled agents, evals, CI) set `SDLC_DEPS_MODE=deny` — the dependency hook then denies instead of asking, because nobody can answer a prompt there.
+`SDLC_HOOKS=off` disables all hooks; `SDLC_HOOK_<BASH|EDIT|READ|DEPS|RULESREAD|POSTLINT|SESSION|COMPACT|STOPGATE>=off` disables one
 (set in `.claude/settings.local.json` → `env`). Git hooks: `SKIP_SDLC_GATE=1 git commit …` (humans only).
 
 ## Gates

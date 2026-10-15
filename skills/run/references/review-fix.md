@@ -1,6 +1,6 @@
 # Review findings (bot comments on the PR)
 
-1. `bash ai-sdlc/bin/sdlc bb comments <PR_ID>` (or the user pastes them).
+1. Have `ai-sdlc:scout` read the comments (`bash ai-sdlc/bin/sdlc bb comments <PR_ID>`, or the pasted text) and return the findings table — it is a cheap, read-only agent, so the raw thread stays out of your context.
 2. Classify: CRITICAL/HIGH ⇒ must fix · MEDIUM ⇒ fix if inside this change's scope · LOW/nit ⇒ optional.
 3. Delegate to the `fixer` agent with the list; it checks G0 first, fixes root causes, re-runs the gate.
 4. The bot does not know the project's decisions/guardrails: a finding that contradicts them is answered with a PR comment (`bb comment`), not "fixed".

@@ -32,6 +32,11 @@ deny() { R="[ai-sdlc] $1" emit '{"hookSpecificOutput":{"hookEventName":"PreToolU
 add_context() { # <event> <text>
   E="$1" T="$2" emit '{"hookSpecificOutput":{"hookEventName":os.environ["E"],"additionalContext":os.environ["T"]}}'
 }
+ask() { R="[ai-sdlc] $1" emit '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":os.environ["R"]}}'; exit 0; }
+ask_dep() { # SDLC_DEPS_MODE=deny for non-interactive runs (scheduled agents, evals, CI): nobody can answer a prompt there
+  [ "${SDLC_DEPS_MODE:-ask}" = deny ] && deny "$1 (non-interactive run: denied — report the need for this dependency to the user instead)"
+  ask "$1"
+}
 mtime() { stat -f %m "$1" 2>/dev/null || stat -c %Y "$1" 2>/dev/null || echo 0; }
 
 # Re-evaluate project context for the repo a command really runs in (`cd <dir> && …`, `git -C <dir>`).

@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.5.0 — 2026-10-15
+Measured behaviour, cheaper context, safer defaults.
+- `evals/run.py`: runs real headless agents in a disposable fixture project (plugin loaded from this checkout, user settings excluded) and checks
+  what they DID — tool-call order and files left behind, no LLM grading. Scenarios: basic, no_self_confirm, env_secret, records_user_rule, dependency,
+  e2e_not_ready, plan_gate. `python3 evals/run.py run <name|all> [--model sonnet] [--budget 1.5]`.
+- Found by the evals and fixed: the agent skipped `sdlc rules` at INTAKE (only the gatekeeper ran it). The commands are now in the router table itself, and the
+  first source edit on a branch is blocked until `sdlc rules` was run (`SDLC_HOOK_RULESREAD=off` to disable). Found while designing one eval: the
+  `Read`/`Grep` tools could print `.env`; new `guard-read.sh` blocks secret files (`SDLC_HOOK_READ=off`).
+- Agent `scout` (Haiku, read-only): digests PR comments, long logs, "does the repo already have X". Judging/writing agents still inherit the session model.
+- Plan gate at the end of INTAKE for FULL level (wait for the user's ok). INTAKE gains "search before you create".
+- Found by the evals: a one-label change was classified MICRO and skipped e2e although a spec asserted on that label. Now a covering e2e spec lifts the change to at least LIGHT
+  (`sdlc e2e plan` before choosing MICRO), and the Stop hook blocks once when e2e applies but was never attempted on the current code — checked against the branch diff, so it also
+  works after the agent committed. NOTREADY/FAIL are valid places to stop; MISSING/STALE are not.
+- Found by the evals: a hook `ask` waits forever in a non-interactive run (an eval hung 34 min). `SDLC_DEPS_MODE=deny` turns the ask into a deny; the eval runner sets it and now kills a hung
+  run after `--timeout` (default 600 s, whole process group) and reports it as a failed check.
+- Dependency guard: adding a package (`npm/pnpm/yarn/bun add|install <pkg>`, `pip install <pkg>`, `pub add`, `go get`) or editing a dependency line in a manifest
+  makes the hook ASK the user (`SDLC_HOOK_DEPS=off` to disable).
+
 ## 0.4.0 — 2026-10-15
 End-to-end tests (web and mobile) as an automatic step.
 - `sdlc e2e plan|check|run|status` (`gate/e2e.sh`); config `SDLC_E2E`, `SDLC_E2E_DB`, `SDLC_E2E_NOTE`, `SDLC_E2E_MAP`, per app `APP_<id>_E2E` (+ `_RE`, `_AFFECTS`, `_URLS`, `_CHECK`).

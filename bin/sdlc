@@ -110,6 +110,8 @@ case "$cmd" in
           out="$out
 ${f#"$ROOT"/}  [$st]"
         done
+        mkdir -p "$ROOT/ai-sdlc/.state" 2>/dev/null
+        touch "$ROOT/ai-sdlc/.state/rules-read.$(git -C "$ROOT" rev-parse --abbrev-ref HEAD 2>/dev/null | tr '/' '_')" 2>/dev/null
         echo "apps touched:${touched:- none}"
         if [ -z "$out" ]; then echo "(no filled rule files for these apps — rely on the code around you; see project.md)"; else
           printf '%s\n' "$out" | sed '/^$/d'

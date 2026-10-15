@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+# Single entry point for project-side tools. Projects call it through their shim: bash ai-sdlc/bin/sdlc <cmd>
+#   gate [--fast|--prepush|--full] [--quiet] [--update-baseline]
+#   bb <check|create-pr|get|comments|comment|merge> ...      Bitbucket (PR stage)
+#   checklist <name>          print one review checklist
+#   checklists                list checklist names
+#   checklists-for-diff       checklist names relevant to the current diff (SDLC_CHECKLIST_MAP)
+#   diff [git-diff-args]      diff of this branch vs base (committed + working tree), e.g. diff --stat
+#   install-git-hooks         pre-commit (--fast) + pre-push (--prepush)
+#   doctor                    sanity-check config, commands and hooks
+set -uo pipefail
+CORE="$(cd "$(dirname "$0")/.." && pwd)"
+CL_DIR="$CORE/skills/run/checklists"
+ROOT="$(git rev-parse --show-toplevel 2>/dev/null)" || { echo "not inside a git repo"; exit 2; }
+CONFIG="$ROOT/${SDLC_CONFIG:-ai-sdlc/sdlc.config.sh}"
+# shellcheck source=/dev/null
+[ -f "$CONFIG" ] && { set -a; . "$CONFIG"; set +a; }
+
+cmd="${1:-}"; shift || true
+case "$cmd" in
+  gate) exec bash "$CORE/gate/sdlc-gate.sh" "$@" ;;
+  bb)
+    sub="${1:-}"
+    if [ "$sub" = "merge" ] && [ "${SDLC_PR:-manual}" != "bitbucket" ]; then
+      echo "merge disabled: SDLC_PR=${SDLC_PR:-manual} (merging is a human step in this project)"; exit 3
+    fi
+    exec bash "$CORE/pr/bitbucket.sh" "$@" ;;
+  checklist)
+    f="$CL_DIR/${1:?checklist name}.md"; [ -f "$f" ] || { echo "no checklist '$1' — available: $(ls "$CL_DIR" | sed 's/\.md$//' | tr '\n' ' ')"; exit 1; }
+    cat "$f" ;;
+  checklists) ls "$CL_DIR" | sed 's/\.md$//' ;;
+  diff)
+    cd "$ROOT" || exit 2
+    base="$(git merge-base HEAD "${SDLC_BASE_BRANCH:-main}" 2>/dev/null || true)"
+    [ -n "$base" ] || { echo "no merge-base with ${SDLC_BASE_BRANCH:-main}"; exit 2; }
+    git diff "$base" "$@"; untracked="$(git ls-files --others --exclude-standard)"
+    [ -n "$untracked" ] && printf '\n# untracked (new) files:\n%s\n' "$untracked" ;;
+  checklists-for-diff)
+    cd "$ROOT" || exit 2
+    base="$(git merge-base HEAD "${SDLC_BASE_BRANCH:-main}" 2>/dev/null || true)"
+    files="$( { [ -n "$base" ] && git diff --name-only "$base"...HEAD; git diff --name-only; git diff --cached --name-only; git ls-files --others --exclude-standard; } 2>/dev/null | sort -u)"
+    out="core"
+    while IFS= read -r line; do
+      case "$line" in *"|"*) ;; *) continue ;; esac
+      re="${line%|*}"; names="${line##*|}"   # regex may contain '|'; names never do
+      re="$(printf '%s' "$re" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
+      [ -z "$re" ] && continue; case "$re" in \#*) continue ;; esac
+      printf '%s\n' "$files" | grep -qE "$re" && out="$out $names"
+    done <<< "${SDLC_CHECKLIST_MAP:-}"
+    printf '%s\n' $out | sort -u | tr '\n' ' '; echo ;;
+  install-git-hooks)
+    hd="$(git -C "$ROOT" rev-parse --git-path hooks)"; mkdir -p "$ROOT/$hd" 2>/dev/null || mkdir -p "$hd"
+    case "$hd" in /*) ;; *) hd="$ROOT/$hd" ;; esac
+    for pair in "pre-commit:--fast" "pre-push:--prepush"; do
+      name="${pair%%:*}"; mode="${pair#*:}"
+      cat > "$hd/$name" <<EOF
+#!/usr/bin/env bash
+# AI-SDLC gate ($mode). Emergency bypass: SKIP_SDLC_GATE=1 git ...
+[ "\${SKIP_SDLC_GATE:-0}" = "1" ] && { echo "[sdlc-gate] SKIPPED"; exit 0; }
+exec bash "\$(git rev-parse --show-toplevel)/ai-sdlc/bin/sdlc" gate $mode --quiet
+EOF
+      chmod +x "$hd/$name"; echo "installed $hd/$name ($mode)"
+    done ;;
+  doctor)
+    echo "core:    $CORE"
+    echo "config:  $CONFIG $([ -f "$CONFIG" ] && echo ok || echo MISSING)"
+    echo "apps:    ${SDLC_APPS:-<none>} · base=${SDLC_BASE_BRANCH:-?} · protected=${SDLC_PROTECTED_BRANCHES:-?} · pr=${SDLC_PR:-manual}"
+    for app in ${SDLC_APPS:-}; do
+      for f in DIR PACKS LINT TYPECHECK TEST TEST_PARSER; do eval "v=\${APP_${app}_$f:-}"; printf '  %-10s %-12s %s\n' "$app" "$f" "${v:-—}"; done
+    done
+    for h in pre-commit pre-push; do p="$(git -C "$ROOT" rev-parse --git-path "hooks/$h")"; case "$p" in /*) ;; *) p="$ROOT/$p";; esac; [ -x "$p" ] && echo "git hook $h: installed" || echo "git hook $h: missing (bash ai-sdlc/bin/sdlc install-git-hooks)"; done ;;
+  ""|-h|--help|help) sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//' ;;
+  *) echo "unknown command: $cmd"; exit 1 ;;
+esac

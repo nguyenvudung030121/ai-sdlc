@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# PreToolUse(Edit|Write|MultiEdit|NotebookEdit): secrets, baseline ratchet, immutable files, protected branch.
+. "$(dirname "$0")/lib.sh"
+hook_off EDIT && exit 0
+FILE="$(jget tool_input.file_path)"; [ -z "$FILE" ] && FILE="$(jget tool_input.notebook_path)"
+[ -z "$FILE" ] && exit 0
+case "$(basename "$FILE")" in
+  .env.example|.env.sample|.env.template) ;;
+  .env|.env.*) deny "Editing $(basename "$FILE") is blocked (secrets). Ask the user to change it." ;;
+esac
+[ -z "$ROOT" ] && exit 0
+case "$FILE" in "$ROOT"/*) REL="${FILE#"$ROOT"/}" ;; /*) exit 0 ;; *) REL="$FILE" ;; esac
+[ "$SDLC_ACTIVE" = 1 ] || exit 0
+
+if [ "$REL" = "${SDLC_BASELINE_FILE:-ai-sdlc/baseline.env}" ] && [ "${SDLC_ALLOW_BASELINE_EDIT:-0}" != 1 ]; then
+  deny "baseline.env is ratchet-only: run 'bash ai-sdlc/bin/sdlc gate --full --update-baseline' (it never loosens). Raising a baseline needs the user's OK."
+fi
+
+IMMUTABLE="${SDLC_IMMUTABLE_GLOBS:-}"
+[ -n "${PRISMA_MIGRATIONS:-}" ] && IMMUTABLE="$IMMUTABLE $PRISMA_MIGRATIONS/*/migration.sql"
+if [ -n "$IMMUTABLE" ]; then
+  # Immutable = already on the base branch; files added on this feature branch stay editable until merged.
+  REF="$(git -C "$ROOT" merge-base HEAD "${SDLC_BASE_BRANCH:-main}" 2>/dev/null || echo HEAD)"
+  for g in $IMMUTABLE; do
+    # shellcheck disable=SC2254
+    case "$REL" in $g)
+      git -C "$ROOT" cat-file -e "$REF:$REL" 2>/dev/null && deny "$REL is already on ${SDLC_BASE_BRANCH:-main} and immutable. Add a new migration instead." ;;
+    esac
+  done
+fi
+
+git -C "$ROOT" check-ignore -q "$REL" 2>/dev/null && exit 0
+if [ -n "$BRANCH" ] && is_protected "$BRANCH"; then
+  case "$REL" in *.md) exit 0 ;; esac
+  deny "On protected branch '$BRANCH'. First: git checkout -b ${SDLC_BRANCH_PREFIX:-feat/}<slug> (from an up-to-date ${SDLC_BASE_BRANCH:-main})."
+fi
+exit 0

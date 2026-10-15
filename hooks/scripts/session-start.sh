@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# SessionStart: short, dynamic project state instead of large static docs.
+. "$(dirname "$0")/lib.sh"
+hook_off SESSION && exit 0
+[ "$SDLC_ACTIVE" = 1 ] || exit 0
+mkdir -p "$STATE_DIR" 2>/dev/null
+L=""; add() { L="$L$1
+"; }
+
+add "[ai-sdlc] Code changes go through the ai-sdlc:run skill. Project rules: ai-sdlc/project.md. Tools: bash ai-sdlc/bin/sdlc <gate|checklist|bb|doctor>."
+if [ -n "$BRANCH" ] && is_protected "$BRANCH"; then
+  add "[ai-sdlc] On protected branch '$BRANCH' — code edits are blocked until you create ${SDLC_BRANCH_PREFIX:-feat/}<slug>."
+else
+  add "[ai-sdlc] Branch: $BRANCH"
+fi
+
+# G0 quick check: reuse the gate packs, collect only failures.
+G0=""
+ok() { :; }; skip() { :; }; warn() { G0="$G0 · $*"; }; bad() { G0="$G0 · $*"; }
+for p in "$CORE"/gate/packs/*.sh; do . "$p"; done   # shellcheck source=/dev/null
+( cd "$ROOT" || exit 0
+  for app in ${SDLC_APPS:-}; do eval "dir=\${APP_${app}_DIR:-$app}; packs=\${APP_${app}_PACKS:-}"
+    for pk in $packs; do type "pack_${pk}_env" >/dev/null 2>&1 && "pack_${pk}_env" "$app" "$dir"; done
+  done; printf '%s' "$G0" ) > "$STATE_DIR/g0" 2>/dev/null
+G0="$(cat "$STATE_DIR/g0" 2>/dev/null)"
+[ -n "$G0" ] && add "[ai-sdlc] G0 ENV is red${G0} — fix the environment before trusting any type/lint/test error."
+
+# Team-owned files excluded from auto-load: report once when they change.
+for f in ${SDLC_WATCH_FILES:-}; do
+  [ -f "$ROOT/$f" ] || continue
+  key="$STATE_DIR/watch-$(printf '%s' "$f" | tr '/.' '__')"
+  now="$(git -C "$ROOT" hash-object "$f" 2>/dev/null)"
+  prev="$(cat "$key" 2>/dev/null || true)"
+  [ -n "$prev" ] && [ "$prev" != "$now" ] && add "[ai-sdlc] $f changed since last session (not auto-loaded). Skim: git log -p -3 -- $f — tell the user if a rule there affects current work."
+  printf '%s' "$now" > "$key"
+done
+
+newest="$(ls -t "$ROOT"/ai-sdlc/tasks/*/PROGRESS.md 2>/dev/null | head -1)"
+if [ -n "$newest" ] && [ $(( $(date +%s) - $(mtime "$newest") )) -lt 259200 ]; then
+  add "[ai-sdlc] Recently active task: ${newest#"$ROOT"/} — on 'resume', verify its state with git before continuing."
+fi
+
+if [ "$(jget source)" = "compact" ] && [ -f "$STATE_DIR/precompact.md" ]; then
+  add "[ai-sdlc] Context was compacted. Snapshot taken just before:
+$(head -20 "$STATE_DIR/precompact.md")"
+fi
+add_context SessionStart "$L"

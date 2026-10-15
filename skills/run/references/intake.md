@@ -1,0 +1,21 @@
+# Step 2 — INTAKE: prove you understood before writing code
+
+A question here is cheaper than a rework after review.
+
+1. Read `ai-sdlc/project.md`: decisions (apply them, don't re-ask), PENDING items (touching one ⇒ stop and ask), guardrails, known traps.
+2. Read the **real code** of the area: entry points, the service/data layer, the schema, the client API wrapper. Do not conclude from README/CLAUDE.md.
+3. Label each component you will touch:
+   - **Source-state:** NEW · UPDATE (exists, incomplete) · FIX (exists, wrong) · ENHANCE (non-functional) · REFACTOR · REMOVE · SKIP (already right). Every label except NEW needs `file:line`.
+   - **Data-state** (if `SDLC_DATA_STATE=on`, see `ai-sdlc/data-state.md`): MOCK · REAL · PARTIAL (say which part is which) · UNKNOWN (audit first, update data-state.md in the same change).
+4. Evidence rules (learned the hard way):
+   - A call site proves an API call; a type import does not (`import type` is erased).
+   - A wrapper module may hide the HTTP client — follow the call chain to the actual request.
+   - Zero grep hits is not evidence of absence; a wrong pattern looks the same. Re-check with a broader pattern.
+   - Enumerate counted things (models, routes); never count within a guessed line range.
+5. Write 3-5 sentences "I understand this as …" in business language (FULL: in the subtask log §8).
+6. Map every AC → test (file, layer). AC that cannot be tested yet ⇒ say why; never drop it silently.
+7. List questions: **blocking** (ask now) vs **non-blocking** (note, continue).
+
+Exit: state labels have evidence · every AC mapped · no blocking question open.
+
+Stop and ask when: an AC has several readings · a PENDING decision is touched · an architecture choice is implied (e.g. new permission model) · docs and code disagree on the area you must change.

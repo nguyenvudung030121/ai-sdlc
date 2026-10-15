@@ -1,0 +1,36 @@
+---
+name: init
+description: Bootstrap the AI-SDLC workflow in a repository — detect the stack (Node/NestJS/Prisma/Next.js, Flutter, Android, iOS), write the local project adapter (ai-sdlc/ config, rules, shim), keep it out of the team's git, measure the baseline. Use when the user wants to set up or re-configure the SDLC/agent workflow in a project.
+argument-hint: "[re-init]"
+disable-model-invocation: true
+---
+
+# AI-SDLC init
+
+Everything this writes is **local**: never commit it, never edit the team's `.gitignore` — use `.git/info/exclude`.
+
+1. **Fingerprint:** `bash ${CLAUDE_SKILL_DIR}/scripts/detect.sh`. Read the output; open files only to resolve doubts.
+2. **Ask the user (one AskUserQuestion, ≤4 questions)** what the repo cannot tell you:
+   integration branch + protected branches · PR mode (`manual` / `bitbucket`) · track MOCK/REAL data-state? ·
+   reply language. Skip a question whose answer is certain from the fingerprint.
+3. **Write the adapter** from `${CLAUDE_SKILL_DIR}/../../templates/project/`:
+   - `ai-sdlc/sdlc.config.sh` — `SDLC_CORE` = a stable checkout of this repo: the user's local clone if they develop the core,
+     else `~/.claude/plugins/marketplaces/ai-sdlc-custom` (never the versioned `plugins/cache/...` path — it changes on update),
+     one `APP_<id>_*` block per detected app with commands taken from the project's real scripts. **Never** put an
+     auto-fixing lint script in `LINT` — call the linter directly on `{files}`. Fill `SDLC_CHECKLIST_MAP` from the stack
+     (e.g. `^backend/|backend-nestjs security silent-failure`, `prisma/|db-prisma`, `^frontend/.*\.tsx$|web-react-next i18n a11y`,
+     `\.dart$|mobile-flutter`, `\.kt$|mobile-android`, `\.swift$|mobile-ios`, AI feature paths `|ai-features`).
+   - `ai-sdlc/project.md` (fill Context + Conventions from evidence; leave Decisions with SD-1 only; never invent guardrails —
+     add a guardrail only with a file path proving it), `ai-sdlc/queue.md`, `ai-sdlc/data-state.md` if data-state is on.
+   - `ai-sdlc/bin/sdlc` from `sdlc-shim` (chmod +x), `ai-sdlc/.gitignore` containing `.state/`.
+   - `CLAUDE.local.md` from the template (≤ 40 lines: repo map + workflow pointer). If one exists, merge — keep the user's rules.
+   - `.claude/settings.local.json`: merge the template's permissions; if `CLAUDE.md` auto-load is large (detect output),
+     propose adding it to `claudeMdExcludes` and listing it in `SDLC_WATCH_FILES` — only with the user's OK.
+4. **Keep it out of git:** for every path the detect output marks `NO` under ignored-by-git, append it to `.git/info/exclude`.
+5. **History for the adapter:** `git init` inside `ai-sdlc/` (local only, no remote) and commit the initial state.
+6. **Baseline:** `bash ai-sdlc/bin/sdlc doctor`, then on a clean tree measure each app's typecheck/test numbers and write
+   `ai-sdlc/baseline.env` (`BASELINE_TYPECHECK_<app>`, `BASELINE_TEST_FAILED_<app>`, `BASELINE_TEST_PASSED_<app>`) — real numbers, never wishes.
+   Red G0 first? Fix the environment before measuring.
+7. **Git hooks** (ask first — it changes the user's `git commit`): `bash ai-sdlc/bin/sdlc install-git-hooks`.
+8. Report: files written, baseline numbers, what the user should decide next. Remind: enable the plugin for this repo with
+   `claude plugin install ai-sdlc@ai-sdlc-custom --scope local` if not done.

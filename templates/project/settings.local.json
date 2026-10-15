@@ -1,0 +1,15 @@
+{
+  "claudeMdExcludes": [],
+  "permissions": {
+    "allow": [
+      "Bash(bash ai-sdlc/bin/sdlc:*)",
+      "Bash(git status:*)",
+      "Bash(git diff:*)",
+      "Bash(git log:*)",
+      "Bash(git show:*)",
+      "Bash(git branch:*)",
+      "Bash(git rev-parse:*)",
+      "Bash(git merge-base:*)"
+    ]
+  }
+}

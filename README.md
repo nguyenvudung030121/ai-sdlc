@@ -1,1 +1,58 @@
-# ai-sdlc
+# ai-sdlc — agentic SDLC plugin for Claude Code
+
+A small, reusable workflow layer: one router skill, three agents, a ratchet gate engine with stack packs, and
+safety hooks. Project specifics live in each project's local `ai-sdlc/` folder — this repo stays generic.
+
+```
+plan (intake) → test (RED) → implement (GREEN/EDGE) → verify (gate) → independent check (gatekeeper) → hand-off
+```
+
+## Design rules
+1. **Hooks over prompts.** Anything a machine can check (branch, secrets, destructive commands, migrations, lint)
+   is enforced by a hook or gate and kept out of prompts.
+2. **Load on demand.** The router skill is ~2 KB; each step loads one reference; the gatekeeper loads only the
+   checklists that match the diff (`SDLC_CHECKLIST_MAP`). Large team docs can be excluded from auto-load and are
+   watched for changes instead.
+3. **Ceremony scales with risk.** MICRO / LIGHT / FULL levels; only FULL creates task folders and per-subtask agents.
+4. **Measured baselines, ratchet only.** Gates compare with real numbers and can only tighten.
+5. **Model-agnostic agents.** Agents use `model: inherit`; pick cost with `/model` or `CLAUDE_CODE_SUBAGENT_MODEL`.
+
+## Layout
+| Path | What |
+|---|---|
+| `skills/run/` | `ai-sdlc:run` — router + `references/` (one per step) + `checklists/` (review checklists) |
+| `skills/init/` | `ai-sdlc:init` — bootstrap a project (`scripts/detect.sh` fingerprints the stack) |
+| `agents/` | `dev` (test-first implementer) · `gatekeeper` (read-only verdict) · `fixer` (back to green) |
+| `hooks/` | SessionStart state · Bash/Edit guards · post-edit lint · PreCompact snapshot · Stop gate reminder |
+| `gate/` | `sdlc-gate.sh` G0–G8 engine + `packs/` (node, prisma, flutter, android, ios) |
+| `bin/sdlc` | dispatcher called through each project's `ai-sdlc/bin/sdlc` shim |
+| `pr/bitbucket.sh` | the only Bitbucket API client (token from `.env.sdlc`) |
+| `templates/` | project adapter + task folder templates |
+| `evals/` | behaviour scenarios to re-run after changing skills/hooks |
+
+## Install (per project, local scope)
+```bash
+claude plugin marketplace add /path/to/ai-sdlc-custom      # or: claude plugin marketplace add <github-owner>/<repo>
+cd <project> && claude plugin install ai-sdlc@ai-sdlc-custom --scope local
+```
+Then in the project run `/ai-sdlc:init`. It writes (all git-ignored / `.git/info/exclude`d):
+`ai-sdlc/{sdlc.config.sh,project.md,baseline.env,queue.md,data-state.md,bin/sdlc}`, `CLAUDE.local.md`,
+`.claude/settings.local.json`.
+
+**After editing this repo:** bump `version` in `.claude-plugin/plugin.json` + `marketplace.json`, then
+`claude plugin marketplace update ai-sdlc-custom && claude plugin update ai-sdlc@ai-sdlc-custom` (Claude Code runs
+plugins from a versioned cache). Gate/bin changes take effect immediately — projects call `SDLC_CORE` directly.
+
+## Hook switches
+`SDLC_HOOKS=off` disables all hooks; `SDLC_HOOK_<BASH|EDIT|POSTLINT|SESSION|COMPACT|STOPGATE>=off` disables one
+(set in `.claude/settings.local.json` → `env`). Git hooks: `SKIP_SDLC_GATE=1 git commit …` (humans only).
+
+## Gates
+G0 env · G1 trace tag · G2 secrets · G3 lint (changed files) · G4 typecheck ratchet · G5 test ratchet ·
+G6 protected branch · G7 data-state drift · G8 migrations. Modes: `--fast` (pre-commit) · `--prepush` · `--full`.
+Exit 2 = blind gate (nothing verified).
+
+## Adding a stack
+Write `gate/packs/<name>.sh` with `pack_<name>_env <app> <dir>` (and optional `pack_<name>_migration`), a checklist in
+`skills/run/checklists/`, a detector branch in `skills/init/scripts/detect.sh`, and a config example in
+`templates/project/sdlc.config.sh`. Add an eval scenario.

@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# Project shim → core tools. Usage: bash ai-sdlc/bin/sdlc <gate|checklist|checklists-for-diff|diff|bb|install-git-hooks|doctor> ...
+PROJ="$(cd "$(dirname "$0")/../.." && pwd)"
+cd "$PROJ" || exit 2
+SDLC_CORE="$(sed -n 's/^SDLC_CORE="\(.*\)".*/\1/p' ai-sdlc/sdlc.config.sh | head -1)"
+[ -f "$SDLC_CORE/bin/sdlc" ] || { echo "SDLC_CORE not found: '$SDLC_CORE' (set it in ai-sdlc/sdlc.config.sh)"; exit 2; }
+exec bash "$SDLC_CORE/bin/sdlc" "$@"

@@ -1,0 +1,23 @@
+# Step 3 — BUILD: RED → GREEN → EDGE
+
+**RED.** One or more tests per AC, each file carrying the trace tag (see levels.md) in a comment or test name.
+Run it; it must fail **for the expected reason**. Keep the failing output (FULL: paste into subtask §8).
+A test that passes before the code exists is a wrong test — fix the test, don't conclude "already implemented".
+App without a test runner ⇒ say "no test gate for <app>" explicitly; never write fake tests.
+
+**GREEN.** Smallest change that turns the tests green, in the right layer. Change code, not tests; if a test must
+change, intake was wrong — go back, note why. After schema/codegen changes, regenerate before typechecking
+(stale generated code produces fake type errors).
+
+**EDGE.** Cover error and boundary branches: empty/null input, missing record, no permission, upstream failure
+(network, AI provider, storage). Every new `if/else` you wrote has a test that goes through it.
+
+**Always**
+- Measure, don't trust: the type checker is separate from some test runners (e.g. ts-jest without type-check) —
+  run the typecheck command too.
+- Lint the files you changed with the app's lint command; never with a script that auto-fixes.
+- Follow the project's text/i18n, comment and layering rules from `ai-sdlc/project.md`.
+- Out-of-scope issue found ⇒ write it down as a follow-up, don't fix it in this change.
+
+Report: tests added + RED output · files changed and why · final test/typecheck/lint numbers · ACs not covered + why ·
+guardrails touched and how they were kept.

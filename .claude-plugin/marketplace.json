@@ -1,0 +1,18 @@
+{
+  "name": "ai-sdlc-custom",
+  "owner": {
+    "name": "Dung Nguyen"
+  },
+  "metadata": {
+    "description": "Personal agentic SDLC: test-first pipeline, gates, safety hooks and review checklists for web (Node/NestJS/Prisma/Next.js) and mobile (Android/Flutter/iOS) projects."
+  },
+  "plugins": [
+    {
+      "name": "ai-sdlc",
+      "source": "./",
+      "description": "Agentic SDLC workflow: router skill, project bootstrap, dev/gatekeeper/fixer agents, ratchet gate engine with stack packs, and safety hooks.",
+      "version": "0.1.0",
+      "category": "workflow"
+    }
+  ]
+}

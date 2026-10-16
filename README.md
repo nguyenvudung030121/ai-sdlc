@@ -44,6 +44,8 @@ Then in the project run `/ai-sdlc:init`. It writes (all git-ignored / `.git/info
 **After editing this repo:** bump `version` in `.claude-plugin/plugin.json` + `marketplace.json`, then
 `claude plugin marketplace update ai-sdlc-custom && claude plugin update ai-sdlc@ai-sdlc-custom` (Claude Code runs
 plugins from a versioned cache). Gate/bin changes take effect immediately — projects call `SDLC_CORE` directly.
+Every version that reaches `main` keeps a branch `version/<x.y.z>` (created by `.github/workflows/version-branch.yml` at the first `main` commit with that
+version, never moved), so older versions stay available after later releases. The workflow fails when `plugin.json` and `marketplace.json` disagree.
 
 ## Commands (called by hand, never by the model)
 They are `disable-model-invocation: true`: their descriptions are not in the context and they add no step to the pipeline — use them when you want them.

@@ -12,6 +12,7 @@
   scenario files that hard-code such a host.
 - Checks: `tools/test-perf.sh` (fake k6, local HTTP server, in CI on Linux and macOS); eval `perf_not_ready` (no k6 ⇒ the agent stops with NEEDS_HUMAN, installs
   nothing, starts nothing, edits nothing) — 2/2 runs pass, $0.10.
+- Repo: each version merged into `main` gets a branch `version/<x.y.z>` (`.github/workflows/version-branch.yml`); `version/0.7.2` keeps the previous `main`.
 - Measured on a planted O(n·m) lookup (`evals/results.md`): baseline p95 996 ms at 18.7 req/s, the agent found the cause with `file:line` and stopped at REPORT
   without touching code or servers — 140 s, $0.18.
 

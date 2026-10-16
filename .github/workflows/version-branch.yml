@@ -1,0 +1,27 @@
+# Keeps every released version: the first commit on main that carries a new version in plugin.json gets the branch version/<x.y.z>.
+# The branch is never moved afterwards, so it is that version as it was released.
+name: version-branch
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+jobs:
+  branch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - name: Create version/<x.y.z> when this version has no branch yet
+        run: |
+          v="$(python3 -c 'import json; print(json.load(open(".claude-plugin/plugin.json"))["version"])')"
+          m="$(python3 -c 'import json; print(json.load(open(".claude-plugin/marketplace.json"))["plugins"][0]["version"])')"
+          case "$v" in [0-9]*.[0-9]*.[0-9]*) ;; *) echo "::error::plugin.json version '$v' is not x.y.z"; exit 1 ;; esac
+          [ "$v" = "$m" ] || { echo "::error::plugin.json says $v, marketplace.json says $m — bump both"; exit 1; }
+          b="version/$v"
+          if git ls-remote --exit-code --heads origin "$b" >/dev/null; then echo "$b exists — left where it is"; exit 0; fi
+          git push origin "HEAD:refs/heads/$b"
+          echo "created $b at $(git rev-parse --short HEAD)"

@@ -16,6 +16,7 @@ SDLC_APPS="app"                           # space-separated app ids; each needs 
 # SRC_RE       regex of lintable source files (repo-relative path)
 # LINT         lint command run inside DIR; {files} = changed files relative to DIR (no {files} ⇒ whole app, skipped in --fast). NEVER an auto-fix script.
 # TYPECHECK    command run inside DIR; TYPECHECK_ERR_RE counts error lines (empty ⇒ exit code only)
+#              TYPECHECK_BASE_LINKS folders linked into the merge-base worktree to tell old errors from new (default node_modules; Next.js: 'node_modules .next')
 # TEST         command run inside DIR; TEST_PARSER: jest | vitest | flutter | exit
 # TEST_RE      regex of test files (repo-relative) — they must carry the trace tag (G1)
 # TEST_NOTE    optional reminder printed after G5 (e.g. "e2e not in gate — run manually")

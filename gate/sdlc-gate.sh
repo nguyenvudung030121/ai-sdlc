@@ -97,6 +97,49 @@ lint_err_count() { # stdin = linter output → number of errors (eslint "✖ N p
   printf '%s' "${e:-0}"
 }
 
+type_sig_of() { # <err_re> <log line> → "file: <err_re match>". Line/col move with edits and tsc prints unions in an unstable
+  # order, so neither the position nor the message text is part of the signature — only the file and the error code.
+  local f; f="$(printf '%s' "$2" | sed -E 's/^[[:space:]]*//; s/[(:].*$//')"
+  printf '%s: %s\n' "$f" "$(printf '%s' "$2" | grep -oE "$1" | head -1)"
+}
+type_sigs() { # <err_re>, stdin = typecheck log → sorted error signatures (a multiset: one line per error)
+  local line; strip_ansi | grep -E "$1" | while IFS= read -r line; do type_sig_of "$1" "$line"; done | LC_ALL=C sort
+}
+type_new_lines() { # <err_re> <log> <new sigs> → the log lines of the errors whose signature is new
+  local line; strip_ansi < "$2" | grep -E "$1" | while IFS= read -r line; do
+    printf '%s\n' "$3" | grep -qxF -- "$(type_sig_of "$1" "$line")" && printf '%s\n' "$line"
+  done
+}
+type_owners() { # <app> <err_re>, stdin = typecheck log → " file (last author)" for each file with errors
+  local d f who; d="$(app_dir "$1")"
+  type_sigs "$2" | sed -E 's/: .*$//' | sort -u | while IFS= read -r f; do
+    [ -z "$f" ] && continue
+    if [ "$d" = "." ]; then who="$(git log -1 --format=%an -- "$f" 2>/dev/null)"; else who="$(git log -1 --format=%an -- "$d/$f" 2>/dev/null)"; fi
+    printf ' %s (%s)' "$f" "${who:-?}"
+  done
+}
+base_type_sigs() { # <app> <cmd> <err_re> → prints the path of the error signatures measured at the merge base; 1 = could not measure
+  # Runs the typecheck in a throw-away worktree of the merge base, with the app's installed dependencies linked in
+  # (APP_<id>_TYPECHECK_BASE_LINKS, default node_modules). Cached per merge base + command, so it runs once per base commit.
+  local app="$1" cmd="$2" re="$3" d key out tmp wt l links
+  [ -n "$MERGE_BASE" ] || return 1
+  links="$(appvar "$app" TYPECHECK_BASE_LINKS)"; links="${links:-node_modules}"
+  d="$(app_dir "$app")"
+  key="$(printf 'v2|%s|%s|%s|%s' "$MERGE_BASE" "$cmd" "$re" "$links" | shasum | cut -c1-12)"
+  out="$ROOT/$STATE_DIR/g4-base-$app-$key.sigs"
+  [ -f "$out.done" ] && { printf '%s' "$out"; return 0; }
+  mkdir -p "$ROOT/$STATE_DIR" || return 1
+  tmp="$(mktemp -d)" || return 1; wt="$tmp/base"
+  git worktree add --detach -q "$wt" "$MERGE_BASE" >/dev/null 2>&1 || { rm -rf "$tmp"; return 1; }
+  for l in $links; do
+    [ -e "$ROOT/$d/$l" ] && [ ! -e "$wt/$d/$l" ] && ln -s "$ROOT/$d/$l" "$wt/$d/$l"
+  done
+  (cd "$wt/$d" && eval "$cmd") > "$tmp/log" 2>&1
+  type_sigs "$re" < "$tmp/log" > "$out"
+  git worktree remove --force "$wt" >/dev/null 2>&1; rm -rf "$tmp"
+  : > "$out.done"; printf '%s' "$out"
+}
+
 # ── G0 ENV ─────────────────────────────────────────────────────────────────────
 hdr "G0 ENV — environment must be right before any error is trusted"
 G0_BAD=0
@@ -236,7 +279,16 @@ else
     if [ -z "$B" ]; then warn "G4 ($app): no baseline (measured $N) — run with --update-baseline"
       [ "$UPDATE_BASELINE" = 1 ] && set_baseline "BASELINE_TYPECHECK_$app" "$N"
     elif [ "$N" -gt "$B" ] && [ "$RESET_BASELINE" = 1 ]; then warn "G4 ($app): baseline raised $B → $N by the user's decision"; set_baseline "BASELINE_TYPECHECK_$app" "$N"
-    elif [ "$N" -gt "$B" ]; then bad "G4 ($app): $N type errors > baseline $B — $LOG ⇒ if these errors already exist on the base branch the baseline is stale: the user can accept them with  bash ai-sdlc/bin/sdlc gate --full --reset-baseline"
+    elif [ "$N" -gt "$B" ] && [ -n "$ERR_RE" ] && BSIGS="$(base_type_sigs "$app" "$cmd" "$ERR_RE")"; then
+      # Above the baseline: fail only for errors this change ADDED. Errors identical at the merge base are someone else's debt.
+      NEWSIGS="$(type_sigs "$ERR_RE" < "$LOG" | LC_ALL=C comm -23 - "$BSIGS")"
+      if [ -z "$NEWSIGS" ]; then
+        warn "G4 ($app): $N type errors > baseline $B, none added by this change (the same errors are on $BASE_BRANCH) — owners:$(type_owners "$app" "$ERR_RE" < "$LOG") — $LOG"
+      else
+        bad "G4 ($app): $(printf '%s\n' "$NEWSIGS" | grep -c .) type error(s) ADDED by this change (not at the merge base) — $LOG"
+        type_new_lines "$ERR_RE" "$LOG" "$NEWSIGS" | head -5 | cut -c1-240 | sed 's/^/        ↳ /'
+      fi
+    elif [ "$N" -gt "$B" ]; then bad "G4 ($app): $N type errors > baseline $B — $LOG ⇒ could not measure the merge base to tell old errors from new; if these errors already exist on the base branch the user can accept them with  bash ai-sdlc/bin/sdlc gate --full --reset-baseline"
     elif [ "$N" -lt "$B" ]; then ok "G4 ($app): $N < baseline $B"
       if [ "$UPDATE_BASELINE" = 1 ]; then set_baseline "BASELINE_TYPECHECK_$app" "$N"; else printf '        ↳ improvement: re-run with --update-baseline to lock it in\n'; fi
     else ok "G4 ($app): $N = baseline"; fi

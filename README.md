@@ -82,8 +82,10 @@ Judging or writing agents (`dev`, `gatekeeper`, `fixer`) use the model you chose
 rules/specs are listed by touched path; long logs and PR threads are digested by `scout` before they reach the main context.
 
 ## Existing debt
-Lint (G3) fails only for errors a change **adds** (per changed file, against the merge base). Typecheck/test baselines (G4/G5) are ratchets: an outdated baseline is reset by the user with
-`bash ai-sdlc/bin/sdlc gate --full --reset-baseline`; agents are blocked from doing it. `bash tools/lint-shell.sh` checks the core's own scripts before you commit a change to them.
+Lint (G3) and typecheck (G4) fail only for errors a change **adds**, judged against the merge base: G3 per changed file, G4 by re-running the typecheck once per base commit in a
+throw-away worktree (`APP_<id>_TYPECHECK_BASE_LINKS`, default `node_modules`, links installed/generated folders into it). Errors already on the base branch are a WARN that names the files and
+their last author, so someone else's debt neither blocks the branch nor its e2e run. The test baseline (G5) is a ratchet; a baseline is reset only by the user with
+`bash ai-sdlc/bin/sdlc gate --full --reset-baseline` (agents are blocked from doing it). Before committing a change to the core's scripts run `bash tools/lint-shell.sh` and `bash tools/test-gate.sh`.
 
 ## Hook switches
 In non-interactive runs (scheduled agents, evals, CI) set `SDLC_DEPS_MODE=deny` — the dependency hook then denies instead of asking, because nobody can answer a prompt there.

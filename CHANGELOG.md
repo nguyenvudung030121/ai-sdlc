@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.7.2 — 2026-10-16
+Someone else's red gate no longer blocks your branch (found on madison: 4 type errors merged into `dev` by another dev made every branch red and stopped e2e).
+- **G4 typecheck compares with the merge base.** Above the baseline it re-runs the typecheck once per base commit in a throw-away worktree (cached in `ai-sdlc/.state/`) and fails only for
+  errors the branch ADDED, showing their lines. Errors identical at the base are a WARN naming each file's last author, so the debt is visible and has an owner.
+  An error's signature is its file + error code (`TYPECHECK_ERR_RE` match), counted as a multiset: line numbers move with edits and tsc prints unions in an unstable order.
+  `APP_<id>_TYPECHECK_BASE_LINKS` (default `node_modules`) links installed/generated folders into the worktree. If the base cannot be measured, the old strict rule applies.
+- With G3 and G4 both judging against the base, inherited debt is only WARNs, so `gate --full --e2e` runs e2e instead of stopping at "fix the red gates above first".
+  `--reset-baseline` stays human-only and is now needed only to accept debt on purpose.
+- `tools/test-gate.sh`: deterministic gate checks on a throw-away repo (inherited error WARNs, added error FAILs, one more error of an old kind FAILs).
+
 ## 0.7.1 — 2026-10-16
 Fixes found by reading a real task session (`sdlc report` + its transcript) on madison.
 - **G3 lint is now a per-file ratchet.** It failed whenever a changed file had *any* lint error, so touching a 2,456-line file with 14 old errors made every change red. Now each changed file is

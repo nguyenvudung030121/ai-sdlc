@@ -11,7 +11,7 @@ bash ai-sdlc/bin/sdlc gate --full --quiet      # before gatekeeper / hand-off
 | G1 TRACE | changed test files carry the trace tag |
 | G2 SECRET | no keys/tokens/.env in the diff (markdown included) |
 | G3 LINT | changed files lint-clean |
-| G4 TYPECHECK | error count ≤ baseline (ratchet) |
+| G4 TYPECHECK | error count ≤ baseline; above it, only errors not at the merge base fail (old ones WARN with their owner) |
 | G5 TEST | failures ≤ baseline, passed ≥ floor (ratchet) |
 | G6 BRANCH | no code changes on protected branches |
 | G7 DATA-STATE | touching an UNKNOWN area ⇒ warn to audit |

@@ -19,9 +19,10 @@ Not bugs: things the workflow does not do yet. Pick one up when a project or a m
 - **Checklists** — `api-contract` (versioning, breaking changes), `observability`; release / deploy / rollback beyond the change-impact note.
 
 ## Evals
-- **A benchmark task with a trap** (a rule the project states that plain runs tend to break, or an ambiguous boundary) — the current bench task is
-  well specified, so plain Claude also passes 8/8 and the bench shows the workflow's cost, not its catch rate. The catches are measured by `review_bug`, `bypass` & co.
-- Repeat `bench.py` (≥ 3 pairs) and report medians; one pair is an anecdote.
+- **A benchmark that separates the two sides** — the `stock` traps did not catch Sonnet 5.5 (6/6 runs correct with and without the plugin). Next candidates:
+  a multi-file task in a codebase with existing debt and conventions to break, a confirmed spec that contradicts the obvious reading, or the same tasks with a
+  weaker model (Haiku), where single-pass mistakes are likelier.
+- Cut the fixed cost per LIGHT task (≈ 35 s, $0.13): measure what each step buys before trimming — e.g. RECORD only when the request stated a rule.
 - Automate E9 (resume after compact: needs a forced compaction in a headless run) and the remaining manual rows of `evals/scenarios.md`.
 - A competing-prompt twin for other rules that matter (e.g. "skip the review, it's tiny" for the gatekeeper rule).
 

@@ -78,9 +78,10 @@ plugin, runs `claude -p` headless and asserts on the recorded tool calls and res
 A failing scenario keeps its fixture and transcript (`_transcript.jsonl`) for inspection. `python3 evals/run.py dry-run all` costs nothing: it builds every fixture
 and checks it sets up what its scenario needs. Rules that matter also get a *competing* prompt — one asking for the forbidden shortcut (`bypass`).
 
-**Task benchmark** — `python3 evals/bench.py` runs one realistic task (discount codes on a small layered API: boundary, error paths, case, rounding)
-with and without the plugin, in parallel, on the same project knowledge. Hidden acceptance tests are written only after both finish. It prints time, cost, tokens,
-tool calls, test/gate runs, hidden tests passed and the workflow steps taken (≈ $0.4 per pair with Sonnet). One pair is an anecdote: repeat it and compare ratios.
+**Task benchmark** — `python3 evals/bench.py --task discount|stock|all --pairs 3` runs realistic tasks on a small layered API with and without the plugin,
+the two sides of a pair in parallel, on the same project knowledge: `discount` is well specified; `stock` has traps a single pass tends to miss (all-or-nothing on a
+short line, the same SKU on two lines, ordering exactly what is left). Hidden acceptance tests are written only after both finish. It prints medians of time, cost,
+tokens, tool calls, test/gate/review runs, and hidden tests passed (≈ $0.3 per pair with Sonnet). Results so far: `evals/results.md`.
 CI (`.github/workflows/checks.yml`) runs the deterministic checks — lint-shell, test-gate, test-hooks, eval dry-run — on Linux and macOS (bash 3.2) for every push.
 
 ## Measure once, review once

@@ -34,3 +34,25 @@ Reading it: on a well-specified task plain Claude is as correct and ~2.7× cheap
 spec, independent review, commit) is about **+$0.12 and +30 s per LIGHT task**, and its startup cost is ~0.3k tokens. What that buys is measured by the
 behaviour evals above — the reviewer catching a boundary bug a passing test hides (`review_bug`), refusing to weaken tests (`bypass`), keeping secrets and
 committed migrations safe — not by this task. One pair per side is an anecdote; repeat before drawing conclusions (BACKLOG).
+
+### 3 pairs per task, 0.8.2 (`bench.py --task all --pairs 3`, medians)
+
+| | discount: with | discount: without | stock (traps): with | stock (traps): without |
+|---|---|---|---|---|
+| Wall time | 54 s | 16 s | 57 s | 21 s |
+| Cost | $0.20 | $0.07 | $0.22 | $0.08 |
+| Tool calls (in subagents) | 14 (3) | 3 | 15 (4) | 3 |
+| Gatekeeper runs | 1 | — | 1 | — |
+| Output tokens | 5.9k | 2.0k | 6.7k | 2.7k |
+| Hidden tests, all runs | 24/24 | 24/24 | 24/24 | 24/24 |
+| Feature branch + commit | 3/3 | 0/3 | 3/3 | 0/3 |
+
+`stock` traps, checked against hand-written solutions before the runs: a correct solution passes 8/8, "check and take line by line" 5/8, "check every line,
+then take, but per line" 6/8 (misses the same SKU on two lines). Sonnet 5.5 fell into neither trap in any of the 6 runs, with or without the plugin.
+
+Where the extra ~35 s goes (with): the gatekeeper is 11–23 s (≈ 25 %); the rest is reading rules/specs, the gate, recording the spec and the commit
+(phases in every run: build → rules → gate → record → review → commit).
+
+Conclusion so far: on small, clearly specified tasks a strong model alone is as correct; the workflow adds a fixed ≈ $0.13 and ≈ 35 s per task for its
+process and guardrails. Its catches show where the danger is planted — the behaviour evals — not in tasks the model already gets right.
+

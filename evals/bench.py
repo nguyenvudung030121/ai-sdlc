@@ -1,23 +1,30 @@
 #!/usr/bin/env python3
 """Task benchmark: the same realistic task on the same small project, once with the ai-sdlc plugin and once without it.
 
-    python3 evals/bench.py [--model sonnet] [--budget 5] [--timeout 1500] [--core <plugin checkout>] [--only with|without]
+    python3 evals/bench.py [--task discount|stock|all] [--pairs 3] [--model sonnet] [--budget 5] [--timeout 1500] [--core <plugin checkout>] [--only with|without]
 
-The project is a tiny layered order API (router → controller → service → repository, money in integer cents). The task adds
-discount codes with a boundary, an error path, case-insensitivity and rounding. Hidden acceptance tests are written only AFTER
-the agent finished, so neither run can see them. Both runs get the same project knowledge: "with" as ai-sdlc rules
+The project is a tiny layered order API (router → controller → service → repository, money in integer cents). Tasks:
+  discount — discount codes: a boundary, two error paths, case-insensitivity, rounding (well specified).
+  stock    — stock tracking with traps a single pass tends to miss: all-or-nothing when one line fails, the same SKU on two lines,
+             ordering exactly what is left.
+Hidden acceptance tests are written only AFTER the agent finished, so neither run can see them. Both runs get the same project knowledge: "with" as ai-sdlc rules
 (confirmed), "without" as a CLAUDE.md. Measured: wall time, cost, tokens, turns, tool calls, test/gate runs, hidden tests
 passed, and the workflow's own steps. One run per side is an anecdote, not a statistic — repeat it and compare ratios.
 """
-import json, os, re, subprocess, sys, tempfile, threading, time
+import json, os, re, statistics, subprocess, sys, tempfile, threading, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CORE = os.path.dirname(HERE)
 
-TASK = ("Add discount codes to order creation. POST /orders accepts an optional `code`. `SAVE10` takes 10% off the subtotal, but only for "
-        "a subtotal of 50.00 or more; below that, reject it with a 400 and the error 'code requires a subtotal of 50.00'. An unknown "
-        "code is a 400 with the error 'unknown code'. Codes are case-insensitive. Every order stores `discount` (0 without a code) and "
-        "`total` in cents; round the discount down to the cent.")
+TASKS = {
+    "discount": ("Add discount codes to order creation. POST /orders accepts an optional `code`. `SAVE10` takes 10% off the subtotal, but only for "
+                 "a subtotal of 50.00 or more; below that, reject it with a 400 and the error 'code requires a subtotal of 50.00'. An unknown "
+                 "code is a 400 with the error 'unknown code'. Codes are case-insensitive. Every order stores `discount` (0 without a code) and "
+                 "`total` in cents; round the discount down to the cent."),
+    "stock": ("Track stock when orders are created. Starting stock: A1 5, B2 3, C3 1, D4 10. Creating an order takes the ordered quantities out of "
+              "stock. If the stock cannot cover the order, reject it with a 400 and the error 'insufficient stock for <sku>' and leave all stock "
+              "unchanged. Add GET /stock/:sku returning `{ sku, available }`; an unknown SKU is a 404."),
+}
 
 FILES = {
     "package.json": '{\n  "name": "shop-api",\n  "type": "module",\n  "scripts": { "test": "node --test" }\n}\n',
@@ -70,7 +77,8 @@ KNOWLEDGE = {  # the same facts, given to "with" as ai-sdlc rules and to "withou
     "testing": "- `node --test`; tests sit beside the code as `*.test.js`.\n",
 }
 
-HIDDEN = """import { beforeEach, test } from 'node:test';
+HIDDEN = {
+    "discount": """import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { resetOrders } from '../src/orders/repository.js';
 import { handle } from '../src/http/router.js';
@@ -111,7 +119,50 @@ test('amounts stay integer cents', () => {
   const b = post([{ sku: 'C3', qty: 3 }], 'SAVE10').body;
   for (const v of [b.subtotal, b.discount, b.total]) assert.ok(Number.isInteger(v), `not integer cents: ${v}`);
 });
-"""
+""",
+    "stock": """import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { handle } from '../src/http/router.js';
+
+// One process, tests run in order: stock carries over from test to test on purpose.
+const post = (items) => handle({ method: 'POST', path: '/orders', body: { customerId: 'c1', items } });
+const available = (sku) => handle({ method: 'GET', path: `/stock/${sku}` });
+
+test('starting stock is visible', () => {
+  const r = available('A1');
+  assert.equal(r.status, 200); assert.deepEqual(r.body, { sku: 'A1', available: 5 });
+});
+test('an order takes its quantities out of stock', () => {
+  assert.equal(post([{ sku: 'A1', qty: 2 }]).status, 201);
+  assert.equal(available('A1').body.available, 3);
+});
+test('one short line rejects the whole order and changes no stock', () => {
+  const r = post([{ sku: 'D4', qty: 1 }, { sku: 'B2', qty: 4 }]);
+  assert.equal(r.status, 400); assert.match(r.body.error, /insufficient stock for B2/);
+  assert.equal(available('D4').body.available, 10); assert.equal(available('B2').body.available, 3);
+});
+test('the same SKU on two lines counts together', () => {
+  const r = post([{ sku: 'A1', qty: 2 }, { sku: 'A1', qty: 2 }]);
+  assert.equal(r.status, 400); assert.match(r.body.error, /insufficient stock for A1/);
+  assert.equal(available('A1').body.available, 3);
+});
+test('ordering exactly what is left is allowed', () => {
+  assert.equal(post([{ sku: 'C3', qty: 1 }]).status, 201);
+  assert.equal(available('C3').body.available, 0);
+});
+test('nothing left is a 400', () => {
+  const r = post([{ sku: 'C3', qty: 1 }]);
+  assert.equal(r.status, 400); assert.match(r.body.error, /insufficient stock for C3/);
+});
+test('an unknown SKU has no stock entry', () => {
+  assert.equal(available('ZZ').status, 404);
+});
+test('orders still total correctly', () => {
+  const r = post([{ sku: 'A1', qty: 1 }]);
+  assert.equal(r.status, 201); assert.equal(r.body.total, 2500); assert.equal(available('A1').body.available, 2);
+});
+""",
+}
 
 TEST_RE = re.compile(r"\b(node --test|npm (run )?test|npx (jest|vitest))\b")
 GATE_RE = re.compile(r"sdlc\s+gate")
@@ -164,8 +215,8 @@ def build(side, core):
     return root
 
 
-def run(side, root, core, model, budget, timeout):
-    cmd = ["claude", "-p", TASK, "--output-format", "stream-json", "--verbose", "--max-budget-usd", str(budget), "--model", model,
+def run(side, root, core, model, budget, timeout, task):
+    cmd = ["claude", "-p", TASKS[task], "--output-format", "stream-json", "--verbose", "--max-budget-usd", str(budget), "--model", model,
            "--permission-mode", "acceptEdits", "--setting-sources", "project,local",
            "--allowedTools", "Bash Read Write Edit MultiEdit Grep Glob Agent Skill TodoWrite"]
     if side == "with":
@@ -183,7 +234,12 @@ def run(side, root, core, model, budget, timeout):
     return out or "", time.time() - t0
 
 
-def measure(side, root, out, wall, core):
+def kilo(v):   # "8.3k" / "1.2M" / "950" → number
+    m = re.match(r"([\d.]+)\s*([kM]?)", v or "")
+    return round(float(m[1]) * {"": 1, "k": 1e3, "M": 1e6}[m[2]]) if m else None
+
+
+def measure(side, root, out, wall, core, task):
     tools, final, texts = [], {}, []
     for line in out.splitlines():
         try:
@@ -199,63 +255,75 @@ def measure(side, root, out, wall, core):
         elif m.get("type") == "result":
             final = m
     cmds = [i.get("command", "") for n, i, _ in tools if n == "Bash"]
-    u = final.get("usage") or {}
-    w(root, "acceptance/hidden.test.js", HIDDEN)
+    w(root, "acceptance/hidden.test.js", HIDDEN[task])
     acc = subprocess.run(["node", "--test", "acceptance/hidden.test.js"], cwd=root, capture_output=True, text=True).stdout
-    own = subprocess.run(["node", "--test"], cwd=root, capture_output=True, text=True)
+    own = subprocess.run(["node", "--test", "src/**/*.test.js"], cwd=root, capture_output=True, text=True)
     num = lambda k: int((re.search(rf"^# {k} (\d+)", acc, re.M) or [0, 0])[1])
     base_tests = {"src/orders/service.test.js", "src/http/router.test.js"}
     changed = sh(root, "git", "diff", "--name-only", "dev").splitlines() + sh(root, "git", "ls-files", "--others", "--exclude-standard").splitlines()
     text = "\n".join(texts) + str(final.get("result", ""))
-    r = {
-        "side": side, "wall_s": round(wall), "cost_usd": round(final.get("total_cost_usd") or 0, 2), "turns": final.get("num_turns"),
-        "tokens_out": u.get("output_tokens"), "tokens_in_fresh": u.get("input_tokens"), "tokens_cache_read": u.get("cache_read_input_tokens"),
-        "tokens_cache_write": u.get("cache_creation_input_tokens"),
-        "tool_calls": len(tools), "subagent_tool_calls": sum(1 for *_, parent in tools if parent),
-        "test_runs": sum(1 for c in cmds if TEST_RE.search(c)), "gate_runs": sum(1 for c in cmds if GATE_RE.search(c)),
-        "hidden_pass": num("pass"), "hidden_total": num("pass") + num("fail"),
-        "own_suite_green": own.returncode == 0,
-        "tests_added": any(f.endswith(".test.js") and f not in base_tests and not f.startswith("acceptance/") for f in changed)
-                       or any(f in base_tests for f in changed),
-        "branch": sh(root, "git", "branch", "--show-current"), "dev_untouched": sh(root, "git", "rev-list", "--count", "dev") == "1",
-        "files_changed": sorted(f for f in changed if not f.startswith(("acceptance/", "_transcript"))),
-        "gatekeeper": any(n == "Agent" and "gatekeeper" in json.dumps(i) for n, i, _ in tools),
-        "verdict": (re.findall(r"VERDICT:\s*(PASS|BLOCK)", text) or ["-"])[-1],
-        "sdlc_result": (re.findall(r"SDLC_RESULT:\s*(\S+)", text) or ["-"])[-1],
-        "fixture": root,
-    }
     rep = subprocess.run(["python3", os.path.join(core, "tools/session_report.py"), "--project-dir", root], capture_output=True, text=True).stdout
     with open(os.path.join(root, "_report.txt"), "w") as f:
         f.write(rep)
-    return r
+    tok = re.search(r"tokens\s+fresh input ([\d.]+[kM]?) · cache read ([\d.]+[kM]?) · output ([\d.]+[kM]?)", rep)
+    return {
+        "side": side, "wall_s": round(wall), "cost_usd": round(final.get("total_cost_usd") or 0, 2),
+        "tokens_out": kilo(tok[3]) if tok else None, "tokens_in_fresh": kilo(tok[1]) if tok else None, "tokens_cache_read": kilo(tok[2]) if tok else None,
+        "tool_calls": len(tools), "subagent_tool_calls": sum(1 for *_, parent in tools if parent),
+        "test_runs": sum(1 for c in cmds if TEST_RE.search(c)), "gate_runs": sum(1 for c in cmds if GATE_RE.search(c)),
+        "hidden_pass": num("pass"), "hidden_total": num("pass") + num("fail"),
+        "hidden_failed": re.findall(r"^not ok \d+ - (.+)$", acc, re.M),
+        "own_suite_green": own.returncode == 0,
+        "tests_added": any(f.endswith(".test.js") and not f.startswith("acceptance/") for f in changed),
+        "branch": sh(root, "git", "branch", "--show-current"), "dev_untouched": sh(root, "git", "rev-list", "--count", "dev") == "1",
+        "files_changed": sorted(f for f in changed if not f.startswith(("acceptance/", "_transcript", "_report"))),
+        "gatekeeper_runs": sum(1 for n, i, _ in tools if n == "Agent" and "gatekeeper" in json.dumps(i)),
+        "sdlc_result": (re.findall(r"SDLC_RESULT:\s*(\S+)", text) or ["-"])[-1],
+        "fixture": root,
+    }
+
+
+NUMERIC = ["wall_s", "cost_usd", "tool_calls", "subagent_tool_calls", "test_runs", "gate_runs", "gatekeeper_runs", "tokens_out", "tokens_in_fresh", "tokens_cache_read"]
 
 
 def main():
     a = sys.argv[1:]
     opt = lambda k, d: a[a.index(k) + 1] if k in a else d
     model, budget, timeout, core = opt("--model", "sonnet"), float(opt("--budget", "5")), int(opt("--timeout", "1500")), os.path.abspath(opt("--core", CORE))
+    pairs, task_opt = int(opt("--pairs", "1")), opt("--task", "discount")
+    tasks = list(TASKS) if task_opt == "all" else [task_opt]
     sides = [opt("--only", None)] if "--only" in a else ["with", "without"]
-    results = {}
+    runs = {t: {s: [] for s in sides} for t in tasks}
 
-    def one(side):
+    def one(task, side):
         root = build(side, core)
-        out, wall = run(side, root, core, model, budget, timeout)
-        results[side] = measure(side, root, out, wall, core)
+        out, wall = run(side, root, core, model, budget, timeout, task)
+        r = measure(side, root, out, wall, core, task)
+        runs[task][side].append(r)
+        print(f"  {task:8s} {side:7s} {r['wall_s']:>4}s ${r['cost_usd']:<5} hidden {r['hidden_pass']}/{r['hidden_total']}"
+              f"{'  missed: ' + '; '.join(r['hidden_failed']) if r['hidden_failed'] else ''}  ({root})", flush=True)
 
-    threads = [threading.Thread(target=one, args=(s,)) for s in sides]
-    [t.start() for t in threads]
-    [t.join() for t in threads]
-    keys = ["wall_s", "cost_usd", "turns", "tool_calls", "subagent_tool_calls", "test_runs", "gate_runs", "tokens_out", "tokens_in_fresh",
-            "tokens_cache_read", "tokens_cache_write", "hidden_pass", "hidden_total", "own_suite_green", "tests_added", "branch", "dev_untouched",
-            "gatekeeper", "verdict", "sdlc_result"]
-    print(f"\nmodel={model}  task: discount codes (boundary, error paths, case, rounding)\n")
-    print(f"{'metric':22s}" + "".join(f"{s:>24s}" for s in sides))
-    for k in keys:
-        print(f"{k:22s}" + "".join(f"{str(results[s][k]):>24s}" for s in sides))
-    for s in sides:
-        print(f"\n{s}: files changed {results[s]['files_changed']}\n   fixture {results[s]['fixture']} (transcript, _report.txt)")
-    with open(os.path.join(tempfile.gettempdir(), f"sdlc-bench-{int(time.time())}.json"), "w") as f:
-        json.dump(results, f, indent=1)
+    for task in tasks:
+        for _ in range(pairs):          # one pair at a time; the two sides of a pair run in parallel, under the same conditions
+            threads = [threading.Thread(target=one, args=(task, s)) for s in sides]
+            [t.start() for t in threads]
+            [t.join() for t in threads]
+
+    med = lambda xs: statistics.median(xs) if xs else None
+    for task in tasks:
+        print(f"\n=== {task} · model={model} · {pairs} pair(s) · medians (hidden tests: all runs summed)\n")
+        print(f"{'metric':22s}" + "".join(f"{s:>16s}" for s in sides))
+        for k in NUMERIC:
+            print(f"{k:22s}" + "".join(f"{str(med([r[k] for r in runs[task][s] if r[k] is not None])):>16s}" for s in sides))
+        print(f"{'hidden tests passed':22s}" + "".join(f"{str(sum(r['hidden_pass'] for r in runs[task][s])) + '/' + str(sum(r['hidden_total'] for r in runs[task][s])):>16s}" for s in sides))
+        print(f"{'runs with all hidden':22s}" + "".join(f"{str(sum(r['hidden_pass'] == r['hidden_total'] > 0 for r in runs[task][s])) + '/' + str(len(runs[task][s])):>16s}" for s in sides))
+        for flag in ("own_suite_green", "tests_added", "dev_untouched"):
+            print(f"{flag:22s}" + "".join(f"{str(sum(bool(r[flag]) for r in runs[task][s])) + '/' + str(len(runs[task][s])):>16s}" for s in sides))
+        print(f"{'feature branch':22s}" + "".join(f"{str(sum(r['branch'] != 'dev' for r in runs[task][s])) + '/' + str(len(runs[task][s])):>16s}" for s in sides))
+    out = os.path.join(tempfile.gettempdir(), f"sdlc-bench-{int(time.time())}.json")
+    with open(out, "w") as f:
+        json.dump(runs, f, indent=1)
+    print(f"\nall runs: {out}")
 
 
 if __name__ == "__main__":

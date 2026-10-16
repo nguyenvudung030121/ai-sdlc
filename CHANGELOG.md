@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.8.3 — 2026-10-16
+Evals only — no change to skills, agents, hooks or the gate.
+- `evals/bench.py --task discount|stock|all --pairs N`: a second task, `stock`, with traps a single pass tends to miss (all-or-nothing when one line is short, the
+  same SKU on two lines, ordering exactly what is left), checked against hand-written right and wrong solutions; N pairs per task with medians, which hidden
+  tests each run missed, gatekeeper runs, tokens from the session report.
+- Measured 3 pairs per task (`evals/results.md`): both sides 24/24 hidden tests on both tasks; with the plugin ≈ 3× time and cost (+≈ 35 s, +≈ $0.13 per task),
+  the gatekeeper ≈ 25 % of that time.
+
 ## 0.8.2 — 2026-10-16
 First real measurements (Sonnet 5.5, `evals/run.py` + the new `evals/bench.py`); every fix below was found by them. Numbers: `evals/results.md`.
 - **Shell writes follow the Edit/Write rules.** In the benchmark the agent wrote every file with `cat > file <<EOF`, `tee` and `sed -i` — no Edit/Write call —

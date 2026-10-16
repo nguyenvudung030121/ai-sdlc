@@ -10,7 +10,7 @@ plan (intake) → test (RED) → implement (GREEN/EDGE) → verify (gate) → in
 ## Design rules
 1. **Hooks over prompts.** Anything a machine can check (branch, secrets, destructive commands, migrations, lint)
    is enforced by a hook or gate and kept out of prompts.
-2. **Load on demand.** The router skill is ~2 KB; each step loads one reference; the gatekeeper loads only the
+2. **Load on demand.** The router skill is ~5 KB; each step loads one reference; the gatekeeper loads only the
    checklists that match the diff (`SDLC_CHECKLIST_MAP`). Large team docs can be excluded from auto-load and are
    watched for changes instead.
 3. **Ceremony scales with risk.** MICRO / LIGHT / FULL levels; only FULL creates task folders and per-subtask agents.
@@ -25,7 +25,7 @@ plan (intake) → test (RED) → implement (GREEN/EDGE) → verify (gate) → in
 | `skills/{status,review,pr-fix,learn}/` | commands you call by hand (`/ai-sdlc:<name>`) — see *Commands* |
 | `agents/` | `dev` (test-first implementer) · `gatekeeper` (read-only verdict) · `fixer` (back to green) · `scout` (Haiku, read-only digests) |
 | `hooks/` | SessionStart state · Bash/Edit guards · post-edit lint · PreCompact snapshot · Stop gate reminder |
-| `gate/` | `sdlc-gate.sh` G0–G8 engine + `packs/` (node, prisma, flutter, android, ios) |
+| `gate/` | `sdlc-gate.sh` G0–G10 engine, `e2e.sh` + `packs/` (node, prisma, flutter, android, ios) |
 | `bin/sdlc` | dispatcher called through each project's `ai-sdlc/bin/sdlc` shim |
 | `pr/bitbucket.sh` | the only Bitbucket API client (token from `.env.sdlc`) |
 | `templates/` | project adapter, task folder, `rules/` and `specs/` templates |

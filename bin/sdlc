@@ -98,6 +98,10 @@ case "$cmd" in
       [ -z "$re" ] && continue; case "$re" in \#*) continue ;; esac
       printf '%s\n' "$files" | grep -qE "$re" && out="$out $names"
     done <<< "${SDLC_CHECKLIST_MAP:-}"
+    # e2e spec files in the diff (an app's E2E_RE) add the e2e-specs checklist
+    for app in ${SDLC_APPS:-}; do
+      eval "ere=\${APP_${app}_E2E_RE:-}"; [ -n "$ere" ] && printf '%s\n' "$files" | grep -qE "$ere" && out="$out e2e-specs"
+    done
     # FULL tasks: the task's risk class adds its checklists (the task folder is named like the branch without its prefix)
     br="$(git rev-parse --abbrev-ref HEAD 2>/dev/null)"; tf="ai-sdlc/tasks/${br#"${SDLC_BRANCH_PREFIX:-feat/}"}/index.md"
     if [ -f "$tf" ]; then

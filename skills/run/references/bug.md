@@ -11,4 +11,4 @@ The level follows the usual rules (a source change is at least LIGHT); this file
 4. **GREEN** — the smallest fix at the root cause. Siblings of the bug you noticed elsewhere ⇒ follow-ups, not part of this fix.
 5. Then the normal pipeline: VERIFY once, RECORD, GATEKEEP.
 
-Hand-off names the root cause (`file:line`), the regression test, and why it was not caught before (no test, a test that missed the boundary, a wrong spec).
+Commit as `fix: <id> <summary>`. Hand-off names the root cause (`file:line`), the regression test, and why it was not caught before (no test, a test that missed the boundary, a wrong spec).

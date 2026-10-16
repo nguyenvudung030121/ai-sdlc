@@ -18,6 +18,7 @@ change, intake was wrong — go back, note why. After schema/codegen changes, re
 - Measure, don't trust: the type checker is separate from some test runners (e.g. ts-jest without type-check) —
   run the typecheck command too.
 - Lint the files you changed with the app's lint command; never with a script that auto-fixes.
+- Writing or changing an e2e spec ⇒ read `bash ai-sdlc/bin/sdlc checklist e2e-specs` first (the gatekeeper applies it to spec files).
 - Follow the project's text/i18n, comment and layering rules from `ai-sdlc/project.md`.
 - Out-of-scope issue found ⇒ write it down as a follow-up, don't fix it in this change.
 

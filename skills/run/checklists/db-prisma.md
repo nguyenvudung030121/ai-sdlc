@@ -8,11 +8,15 @@ BLOCK if:
 - Multi-write business operation without a transaction where partial failure leaves inconsistent data.
 - Interactive `$transaction` doing slow work (network/AI calls) inside — default timeout 5 s.
 - Soft-deleted rows leaking through `findUnique`/`findFirst` without the soft-delete filter.
+- `$queryRawUnsafe` / `$executeRawUnsafe` / `Prisma.raw` with interpolated input — use the tagged `$queryRaw` template.
+- Money stored as `Float` — use `Decimal` or integer minor units (rounding errors).
 
 Flag:
 - N+1: query inside a loop over results — use `include`/`select` or `in` batching.
 - Unbounded `findMany` on a growing table — paginate (cursor for feeds).
-- New filter/sort column without an index; composite index order (equality first, then range).
+- New filter/sort column without an index; composite index order (equality first, then range). A new relation's foreign key without an index
+  (Postgres does not index FK columns; with `relationMode = "prisma"` add `@@index`).
+- A new `PrismaClient` instance outside the project's shared one (each opens its own connection pool).
 - `include` pulling whole relations where `select` of a few fields would do.
 - Migration with data backfill: idempotent? safe to re-run? batched for large tables?
 - Prisma errors (P2002 unique, P2025 not found) mapped to proper HTTP errors, not 500.

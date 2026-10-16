@@ -10,7 +10,7 @@ bash ai-sdlc/bin/sdlc gate --full --quiet      # before gatekeeper / hand-off
 | G0 ENV | dependencies installed, generated code fresh (packs: node, prisma, flutter, android, ios). **Red ⇒ nothing below is trustworthy.** Fix the environment, re-run. |
 | G1 TRACE | changed test files carry the trace tag |
 | G2 SECRET | no keys/tokens/.env in the diff (markdown included) |
-| G3 LINT | changed files lint-clean |
+| G3 LINT | no lint error added: each changed file vs its merge-base version (old errors WARN; a file new to the branch must be clean) |
 | G4 TYPECHECK | error count ≤ baseline; above it, only errors not at the merge base fail (old ones WARN with their owner) |
 | G5 TEST | failures ≤ baseline, passed ≥ floor (ratchet) |
 | G6 BRANCH | no code changes on protected branches |

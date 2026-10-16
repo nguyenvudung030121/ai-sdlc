@@ -63,4 +63,10 @@ touch web/src/b.ts
 out="$(bash "$CORE/bin/sdlc" e2e status --machine 2>&1)"; ec=$?
 check "e2e pass older than the last edit is STALE" 0 '^web\|STALE\|' "$ec" "$out"
 
+# A changed e2e spec file (the app's E2E_RE) adds the e2e-specs checklist.
+printf "APP_web_E2E_RE='\\.e2e\\.ts\$'\n" >> ai-sdlc/sdlc.config.sh
+echo "// @x" > web/src/flow.e2e.ts
+out="$(bash "$CORE/bin/sdlc" checklists-for-diff 2>&1)"; ec=$?
+check "checklists-for-diff adds e2e-specs for a changed spec" 0 'e2e-specs' "$ec" "$out"
+
 exit $rc

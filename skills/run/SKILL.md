@@ -8,7 +8,7 @@ argument-hint: "<what to do> | <TASK-ID> | resume"
 
 Load only the reference for the step you are on (`references/…` paths are under `${CLAUDE_SKILL_DIR}/`). Project specifics live in the project, not here:
 `ai-sdlc/project.md` (decisions, guardrails, traps — read at INTAKE) · `ai-sdlc/rules/` (how the code is built — `sdlc rules` lists what applies) · `ai-sdlc/specs/` (what the product does, per module, recorded lazily — `sdlc specs <paths>`) · `ai-sdlc/sdlc.config.sh` (commands, flags) ·
-`ai-sdlc/data-state.md` (only if `SDLC_DATA_STATE=on`). Tool shim: `bash ai-sdlc/bin/sdlc <gate|checklist|bb|doctor>`.
+`ai-sdlc/data-state.md` (only if `SDLC_DATA_STATE=on`). Tool shim: `bash ai-sdlc/bin/sdlc <gate|rules|specs|e2e|checklist|review|status|bb|doctor>`.
 
 ## Pipeline
 

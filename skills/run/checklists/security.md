@@ -1,7 +1,8 @@
 # Checklist: security (auth, public routes, secrets, uploads, user input)
 
 BLOCK if:
-- A secret/key/token is returned to a client, logged, put in a URL, committed, or embedded in a mobile binary/config (`BuildConfig`, `Info.plist`, `.env` bundled in Flutter assets).
+- A secret/key/token is returned to a client, logged, put in a URL, committed, or embedded in a client bundle or mobile binary (`NEXT_PUBLIC_*`, `VITE_*`, `REACT_APP_*`,
+  `BuildConfig`, `Info.plist`, `.env` bundled in Flutter assets).
 - A route is reachable without the auth guard the rest of the module uses, and the task did not ask for that.
 - Authorization is checked on the client only, or an id from the request is trusted without checking ownership (IDOR: user A reads/edits B's record by changing an id).
 - Public/share tokens resolve to more than the one resource they were issued for; guessable tokens; no expiry/revocation where the feature implies one.
@@ -20,5 +21,6 @@ Flag:
 - Error messages leaking internals (stack traces, SQL) to clients.
 - No rate limit or lockout on login, OTP, password reset, invite or expensive endpoints (where the project has a limiter).
 - A cookie-authenticated, state-changing endpoint without CSRF protection (SameSite or token).
-- Untrusted XML/YAML/serialized data parsed with unsafe settings (external entities, `yaml.load`, `pickle`, Java/Kotlin object deserialization).
+- Untrusted XML/YAML/serialized data parsed with unsafe settings (external entities, `yaml.load`, `pickle`, Java/Kotlin object deserialization);
+  request objects deep-merged into config or shared objects (prototype pollution: `__proto__`, `constructor`).
 - New dependency: popular? maintained? pinned? no HIGH advisory (`npm audit --audit-level=high` or the platform's equivalent)? (supply chain)

@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.8.1 — 2026-10-16
+Stack checklists checked against ECC's reviewer agents and pattern skills; only bug classes were taken (style rules ECC rates HIGH, like function length, were left out
+so they cannot turn into BLOCK rounds).
+- **New checklist `e2e-specs`** (from ECC `e2e-testing`, without its quarantine advice): time-based waits, layout selectors, shared test data, skipped/retried specs,
+  flows without an outcome assertion. `checklists-for-diff` adds it when a changed file matches an app's `E2E_RE`; `dev` and BUILD read it before writing a spec.
+- `web-react-next`: in-place state mutation, effects without cleanup, unchecked user URLs in `href`/`src`, Server Actions without validation/auth, whole records passed to
+  Client Components. `backend-nestjs`: mass assignment into Prisma `data`, sync `fs`/`crypto` in request paths. `db-prisma`: `$queryRawUnsafe` with input, money as `Float`,
+  unindexed foreign keys, extra `PrismaClient` instances. `mobile-*`: swallowed `CancellationException`, in-place mutated `StateFlow` collections, cleartext/permissive TLS,
+  `.listen()` in `build()`, release-stripped `assert`, actor reentrancy. `security`: client-bundle env secrets, prototype pollution. `silent-failure`: `forEach(async …)`.
+- Stale docs fixed: G3 wording in `verify.md` (per-file ratchet since 0.7.1), hand-off is step 7, tool lists, router size, `LINT_STDIN` documented in the config template.
+
 ## 0.8.0 — 2026-10-16
 Picked from ECC (MIT, affaan-m/ECC) only what fits without adding steps, agents or loops to the pipeline. What was left out and why: `BACKLOG.md`.
 - **Fewer false BLOCKs** (ECC `code-reviewer`): a gatekeeper BLOCK item must name `file:line`, the trigger, the wrong outcome and why existing guards miss it;

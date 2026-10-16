@@ -3,7 +3,8 @@
 BLOCK if:
 - `BuildContext` used after an `await` without a `mounted` check; `setState` after dispose.
 - Controllers/streams/subscriptions/animation controllers not disposed.
-- Heavy work in `build()` (I/O, parsing, creating controllers); futures created in `build` and passed to `FutureBuilder`.
+- Heavy work in `build()` (I/O, parsing, creating controllers); futures created in `build` and passed to `FutureBuilder`; `.listen()` started in `build()`.
+- State mutated in place, or state classes without value equality, where the project's state solution compares states (the UI does not update).
 - Secrets in Dart code, `--dart-define` committed values, or bundled assets/.env.
 - Null-safety escapes (`!`) on values that can really be null (API/JSON fields).
 - Platform channel / plugin call without handling `PlatformException` and missing-permission paths.
@@ -11,6 +12,7 @@ BLOCK if:
 
 Flag:
 - Missing `const` constructors on static widgets; large widgets that should be split.
+- Async UI state as separate `isLoading`/`isError` flags where the project uses sealed/union states (impossible states); list items without stable keys.
 - `pubspec.yaml` dependency added without version constraint; generated files (`*.g.dart`, `*.freezed.dart`) not regenerated.
 - Layout overflow on small screens / large text scale.
 - Widget tests for new screens; unit tests for business logic outside widgets.

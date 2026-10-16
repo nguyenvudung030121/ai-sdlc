@@ -7,7 +7,7 @@ mkdir -p "$STATE_DIR" 2>/dev/null
 L=""; add() { L="$L$1
 "; }
 
-add "[ai-sdlc] Code changes go through the ai-sdlc:run skill. Project rules: ai-sdlc/project.md. Tools: bash ai-sdlc/bin/sdlc <gate|checklist|bb|doctor>."
+add "[ai-sdlc] Code changes go through the ai-sdlc:run skill. Project rules: ai-sdlc/project.md. Tools: bash ai-sdlc/bin/sdlc <gate|rules|specs|e2e|status|doctor>."
 if [ -n "$BRANCH" ] && is_protected "$BRANCH"; then
   add "[ai-sdlc] On protected branch '$BRANCH' — code edits are blocked until you create ${SDLC_BRANCH_PREFIX:-feat/}<slug>."
 else

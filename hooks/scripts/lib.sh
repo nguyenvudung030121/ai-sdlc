@@ -1,5 +1,5 @@
 # Shared helpers for hook scripts. Source it first; it consumes the hook JSON from stdin.
-# Kill switches: SDLC_HOOKS=off (all) · SDLC_HOOK_<NAME>=off (one: BASH, EDIT, POSTLINT, SESSION, COMPACT, STOPGATE)
+# Kill switches: SDLC_HOOKS=off (all) · SDLC_HOOK_<NAME>=off (one — names in README → Hook switches)
 HOOK_INPUT="$(cat)"
 jget() {
   printf '%s' "$HOOK_INPUT" | python3 -c 'import json,sys

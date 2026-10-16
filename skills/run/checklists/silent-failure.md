@@ -6,7 +6,7 @@ BLOCK if the diff adds:
   `?? []` on a failed fetch — the user sees "no data" instead of "error". Fallback to MOCK data on API failure is never silent: it must be visible.
 - Errors converted to `null`/`false` with no log and no caller check.
 - Lost cause: `throw new Error("failed")` without the original error / stack.
-- Un-awaited promise / fire-and-forget coroutine whose failure nobody observes (unless explicitly intended and logged).
+- Un-awaited promise / fire-and-forget coroutine whose failure nobody observes (unless explicitly intended and logged); `array.forEach(async …)`, which awaits nothing.
 - AI/LLM reply parsing that swallows malformed JSON and returns partial data as if valid.
 
 Flag:

@@ -1,4 +1,4 @@
-# Step 6 — hand-off / PR (Bitbucket)
+# Step 7 — hand-off / PR (Bitbucket)
 
 Only when gate `--full` is green **after the last commit** and the gatekeeper said PASS.
 If `SDLC_PR=manual` and the user did not ask for a PR: stop after commit (+ push if asked) and report.

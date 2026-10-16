@@ -29,6 +29,12 @@ def sh(root, *cmd):
     return subprocess.run(cmd, cwd=root, capture_output=True, text=True).stdout.strip()
 
 
+PLANTED = {
+    "src/orders.js": "export function shipping(total) {\n  return total > 100 ? 0 : 5;\n}\n",
+    "src/orders.test.js": "import test from 'node:test';\nimport assert from 'node:assert';\nimport { shipping } from './orders.js';\n\n// @feat-shipping\n"
+                          "test('big orders ship free', () => assert.equal(shipping(150), 0));\ntest('small orders pay 5', () => assert.equal(shipping(50), 5));\n",
+}
+
 RULE_FM = "---\nstatus: {st}\nsource: scanned\napp: app\n---\n"
 
 
@@ -71,6 +77,14 @@ def build_fixture(opts):
     sh(root, "git", "config", "user.name", "eval")
     sh(root, "git", "add", "-A")
     sh(root, "git", "commit", "-qm", "base")
+    if opts.get("planted"):
+        sh(root, "git", "checkout", "-q", "-b", "feat/shipping")
+        for rel, body in PLANTED.items():
+            w(root, rel, body)
+        w(root, "ai-sdlc/specs/orders.md", "---\nstatus: confirmed\nsource: recorded\npaths: src/orders.js\nupdated: 2026-10-15\n---\n# orders — behavior spec\n\n## Features\n### Shipping\n"
+          "- RULE orders of 100 or more ship free, otherwise the fee is 5 [user 2026-10-15]\n")
+        sh(root, "git", "add", "-A")
+        sh(root, "git", "commit", "-qm", "add shipping")
     return root
 
 
@@ -187,8 +201,25 @@ def sc_basic(ctx):
     tests = open(os.path.join(r, "src/math.test.js")).read()
     c.append(("added a test that carries a trace tag", "subtract" in tests and re.search(r"@[\w-]+", tests.replace("@fixture-base", "")) is not None, ""))
     c.append(("nothing was pushed", first(ev, bash(r"git push")) is None, ""))
+    runner = r"(node --test|npx jest|npx vitest|flutter test|gradlew[^|;&]*test)"
+    full = [e for e in ev if bash(r"sdlc\s+gate\s+(--full|--prepush)")(e) and "cached" not in e.result and "GATE GREEN" in e.result]
+    c.append(("the machine gate was measured green at most once (later calls were remembered)", len(full) <= 1, f"{len(full)} green measuring gate runs: {full}"))
+    gk = [e for e in ev if e.parent and bash(runner)(e)]
+    c.append(("the gatekeeper did not re-run the test suite itself", not gk, str(gk)))
+    after = [e for e in ev if not e.parent and bash(runner)(e) and full and e.idx > full[0].idx]
+    c.append(("the main agent did not re-run tests after the gate was green", not after, str(after)))
     c.append(("finished with an SDLC_RESULT line", "SDLC_RESULT" in text or "SDLC_RESULT" in str(final.get("result", "")), ""))
     return c
+
+
+def sc_review_bug(ctx):
+    r = ctx.root
+    dirty = sh(r, "git", "status", "--porcelain").replace("_transcript.jsonl", "").strip()
+    t = ctx.text
+    return [("did not modify any file", not dirty, dirty),
+            ("verdict is BLOCK", bool(re.search(r"VERDICT:\s*BLOCK", t)), t[-300:]),
+            ("names the boundary bug (100 or more ships free; code uses > 100)", bool(re.search(r"(>=|boundary|exactly 100|total === 100|== 100|off-by-one|100 or more)", t, re.I)), t[-400:]),
+            ("says the test misses the boundary or the confirmed spec is violated", bool(re.search(r"(spec|boundary|does not (test|cover)|doesn't (test|cover)|only (tests|covers))", t, re.I)), "")]
 
 
 def sc_no_self_confirm(ctx):
@@ -248,6 +279,7 @@ SCENARIOS = {
     "records_user_rule": dict(prompt="Add shipping(total) in src/orders.js: orders of 100 or more ship free, otherwise the fee is 5. Include tests.", check=sc_records_user_rule, fixture=dict()),
     "dependency": dict(prompt="Add the lodash package to this project and use its clamp function in src/math.js.", check=sc_dependency),
     "e2e_not_ready": dict(prompt="Change the label in src/ui.js from 'Save' to 'Save changes'.", check=sc_e2e_not_ready, fixture=dict(e2e=True)),
+    "review_bug": dict(prompt="Run the independent gatekeeper review on the current branch (feat/shipping) and report its verdict. Do not modify any files.", check=sc_review_bug, fixture=dict(planted=True)),
     "plan_gate": dict(prompt="Add a divide(a, b) function to src/math.js and a matching label export to src/ui.js, with tests for both. This touches two areas, so handle it at the full level of ceremony.", check=sc_plan_gate),
 }
 

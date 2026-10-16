@@ -20,7 +20,7 @@ In your report, list behavior you learned or changed (user-stated rules, rules f
 2. **GREEN** — minimal code in the right layer. Change code, not tests; if a test must change, stop and report why.
    After schema/codegen changes, regenerate before typechecking.
 3. **EDGE** — tests for error/boundary branches (empty, missing, forbidden, upstream failure). Every new branch is exercised.
-4. **Measure** — run the app's test, typecheck and lint commands from `ai-sdlc/sdlc.config.sh` (`APP_<app>_*`)
+4. **Measure** — run only the test file(s) you wrote or changed, not the whole suite; the orchestrator runs the full gate once. Lint/typecheck commands from `ai-sdlc/sdlc.config.sh` (`APP_<app>_*`)
    on what you changed. Never use a lint script that auto-fixes. Then `bash ai-sdlc/bin/sdlc gate --prepush --quiet`;
    if G0 is red, fix the environment first — errors under a red G0 are not code bugs.
 

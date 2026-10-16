@@ -5,6 +5,7 @@
 #   checklist <name>          print one review checklist
 #   checklists                list checklist names
 #   checklists-for-diff       checklist names relevant to the current diff (SDLC_CHECKLIST_MAP)
+#   review status|mark <PASS|BLOCK>   remember which exact code was last reviewed; `diff --since-review` shows only what changed after it
 #   diff [git-diff-args]      diff of this branch vs base (committed + working tree), e.g. diff --stat
 #   rules [path ...]          rule files relevant to the given paths (default: current diff), with status
 #   rules status              status of every file in ai-sdlc/rules/
@@ -18,6 +19,8 @@
 #   doctor                    sanity-check config, commands and hooks
 set -uo pipefail
 CORE="$(cd "$(dirname "$0")/.." && pwd)"
+# shellcheck source=/dev/null
+. "$(cd "$(dirname "$0")/.." && pwd)/gate/treehash.sh"
 CL_DIR="$CORE/skills/run/checklists"
 ROOT="$(git rev-parse --show-toplevel 2>/dev/null)" || { echo "not inside a git repo"; exit 2; }
 CONFIG="$ROOT/${SDLC_CONFIG:-ai-sdlc/sdlc.config.sh}"
@@ -45,8 +48,37 @@ case "$cmd" in
     f="$CL_DIR/${1:?checklist name}.md"; [ -f "$f" ] || { echo "no checklist '$1' — available: $(ls "$CL_DIR" | sed 's/\.md$//' | tr '\n' ' ')"; exit 1; }
     cat "$f" ;;
   checklists) ls "$CL_DIR" | sed 's/\.md$//' ;;
+  review)
+    RF="$ROOT/ai-sdlc/.state/reviewed-tree"; br="$(git -C "$ROOT" rev-parse --abbrev-ref HEAD)"
+    case "${1:-status}" in
+      mark)
+        v="${2:?PASS or BLOCK}"; mkdir -p "$ROOT/ai-sdlc/.state"
+        printf '%s|%s|%s|%s\n' "$(tree_hash "$ROOT")" "$v" "$(date +%s)" "$br" > "$RF"; echo "review recorded: $v on $br" ;;
+      needed)
+        src=0
+        for f in $(changed_files | grep -vE '^ai-sdlc/'); do
+          for app in ${SDLC_APPS:-}; do
+            d="$(app_dir "$app")"; eval "re=\${APP_${app}_SRC_RE:-}"
+            { [ "$d" = "." ] || case "$f" in "$d"/*) true ;; *) false ;; esac; } && [ -n "$re" ] && printf '%s\n' "$f" | grep -qE "$re" && src=1
+          done
+        done
+        [ "$src" = 0 ] && exit 1
+        if [ -f "$RF" ] && [ "$(cut -d'|' -f4 "$RF")" = "$br" ] && [ "$(cut -d'|' -f1 "$RF")" = "$(tree_hash "$ROOT")" ]; then exit 1; fi
+        echo "source files changed and this exact code has no recorded review"; exit 0 ;;
+      status)
+        if [ ! -f "$RF" ] || [ "$(cut -d'|' -f4 "$RF")" != "$br" ]; then echo "no previous review on this branch — review the whole diff"; exit 0; fi
+        old="$(cut -d'|' -f1 "$RF")"; cur="$(tree_hash "$ROOT")"; verdict="$(cut -d'|' -f2 "$RF")"
+        if [ "$old" = "$cur" ]; then echo "unchanged since the last review ($verdict) — nothing new to review"
+        else echo "last review: $verdict · changed since then:"; git -C "$ROOT" diff --stat "$old" "$cur" | sed 's/^/  /'; echo "review only that delta: bash ai-sdlc/bin/sdlc diff --since-review"; fi ;;
+      *) echo "usage: review status | review mark <PASS|BLOCK> | review needed"; exit 1 ;;
+    esac ;;
   diff)
     cd "$ROOT" || exit 2
+    if [ "${1:-}" = "--since-review" ]; then
+      shift; RF="$ROOT/ai-sdlc/.state/reviewed-tree"
+      [ -f "$RF" ] || { echo "no previous review — use plain: diff"; exit 2; }
+      git diff "$(cut -d'|' -f1 "$RF")" "$(tree_hash "$ROOT")" "$@"; exit 0
+    fi
     base="$(git merge-base HEAD "${SDLC_BASE_BRANCH:-main}" 2>/dev/null || true)"
     [ -n "$base" ] || { echo "no merge-base with ${SDLC_BASE_BRANCH:-main}"; exit 2; }
     git diff "$base" "$@"; untracked="$(git ls-files --others --exclude-standard)"
@@ -195,6 +227,6 @@ EOF
       echo "specs:   $(find "$ROOT/ai-sdlc/specs" -name '*.md' ! -name index.md | while IFS= read -r f; do rule_status "$f"; done | sort | uniq -c | awk '{printf "%s %s · ", $1, $2}')(sdlc specs status)"
     else echo "specs:   none (sdlc specs scaffold)"; fi
     for h in pre-commit pre-push; do p="$(git -C "$ROOT" rev-parse --git-path "hooks/$h")"; case "$p" in /*) ;; *) p="$ROOT/$p";; esac; [ -x "$p" ] && echo "git hook $h: installed" || echo "git hook $h: missing (bash ai-sdlc/bin/sdlc install-git-hooks)"; done ;;
-  ""|-h|--help|help) sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//' ;;
+  ""|-h|--help|help) sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//' ;;
   *) echo "unknown command: $cmd"; exit 1 ;;
 esac

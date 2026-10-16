@@ -5,6 +5,7 @@
 #   --prepush  before push: + G4 G7 G9
 #   --full     before PR  : + G5            (default)
 #   --quiet    print only FAIL/WARN lines and the summary
+#   --no-cache measure lint/typecheck/tests again even if this exact code already passed (use after changing dependencies)
 #   --e2e      (with --full) run the applicable e2e suites after every other gate is green, then judge G10
 #   --update-baseline  ratchet baseline.env toward measured values (never loosens it)
 # Exit: 0 pass · 1 failed gate · 2 blind gate (nothing was measured) or config error
@@ -19,12 +20,13 @@ CONFIG="${SDLC_CONFIG:-ai-sdlc/sdlc.config.sh}"
 . "$CONFIG"
 CORE="$(cd "$(dirname "$0")/.." && pwd)"
 
-MODE="--full"; QUIET=0; UPDATE_BASELINE=0; RUN_E2E=0
+MODE="--full"; QUIET=0; UPDATE_BASELINE=0; RUN_E2E=0; NO_CACHE=0
 for a in "$@"; do
   case "$a" in
     --fast|--prepush|--full) MODE="$a" ;;
     --quiet) QUIET=1 ;;
     --e2e) RUN_E2E=1 ;;
+    --no-cache) NO_CACHE=1 ;;
     --update-baseline) UPDATE_BASELINE=1 ;;
     *) echo "unknown flag: $a"; exit 2 ;;
   esac
@@ -158,6 +160,20 @@ for app in ${SDLC_APPS:-}; do
 done
 [ "$G8_RAN" = 0 ] && skip "G8: no pack with migration rules"
 
+# ── result cache: lint + typecheck + tests are the slow gates; identical code that already passed them is not measured twice ──
+# shellcheck source=/dev/null
+. "$CORE/gate/treehash.sh"
+CACHE_FILE="$STATE_DIR/gate-cache"; CACHE_HIT=0; CACHE_KEY=""
+case "$MODE" in --prepush) RANK=2 ;; --full) RANK=3 ;; *) RANK=1 ;; esac
+if [ "$RANK" -ge 2 ] && [ "$NO_CACHE" = 0 ] && [ "$UPDATE_BASELINE" = 0 ]; then
+  CACHE_KEY="$(printf '%s|%s|%s|%s' "$(tree_hash .)" "$MERGE_BASE" "$(shasum < "$CONFIG" | cut -c1-12)" "$(shasum < "$BASELINE_FILE" 2>/dev/null | cut -c1-12)" | shasum | cut -c1-16)"
+  CACHE_HIT_INFO="$(awk -F'|' -v k="$CACHE_KEY" -v r="$RANK" '$1==k && $2>=r{print $3"|"$4; exit}' "$CACHE_FILE" 2>/dev/null)"
+  [ -n "$CACHE_HIT_INFO" ] && CACHE_HIT=1
+fi
+if [ "$CACHE_HIT" = 1 ]; then
+  hdr "G3 LINT · G4 TYPECHECK · G5 TEST — remembered"
+  RAN=$((RAN+1)); printf '[ OK ]   %s\n' "G3/G4/G5: cached — this exact code, config and baseline already passed ${CACHE_HIT_INFO#*|} at $(date -r "${CACHE_HIT_INFO%%|*}" '+%H:%M' 2>/dev/null) (key $CACHE_KEY). Not measured again; --no-cache forces it"
+else
 # ── G3 LINT (changed files only) ───────────────────────────────────────────────
 hdr "G3 LINT — changed files must be lint-clean (never a --fix script)"
 G3_RAN=0
@@ -248,6 +264,8 @@ else
   [ "$G5_RAN" = 0 ] && skip "G5: no touched app with a test command"
 fi
 
+fi   # end of the cached block (G3/G4/G5)
+
 # ── G7 DATA-STATE DRIFT ────────────────────────────────────────────────────────
 if [ "$MODE" = "--fast" ] || [ "${SDLC_DATA_STATE:-off}" != "on" ]; then skip "G7: off or --fast"
 else
@@ -294,7 +312,10 @@ elif [ "${SDLC_E2E:-auto}" = off ]; then skip "G10: SDLC_E2E=off"
 else
   hdr "G10 E2E — applicable end-to-end tests must have passed on the current code"
   if [ "$RUN_E2E" = 1 ]; then
-    if [ "$FAILS" -eq 0 ]; then bash "$CORE/gate/e2e.sh" run >/tmp/sdlc-e2e-run.log 2>&1
+    if [ "$FAILS" -eq 0 ]; then
+      if bash "$CORE/gate/e2e.sh" status --machine 2>/dev/null | awk -F'|' '$2=="MISSING"||$2=="STALE"||$2=="FAIL"||$2=="NOTREADY"{f=1} END{exit !f}'; then
+        bash "$CORE/gate/e2e.sh" run >/tmp/sdlc-e2e-run.log 2>&1
+      else skip "G10: e2e already passed on the current code — not run again"; fi
     else warn "G10: e2e not run — fix the red gates above first (e2e writes to the test database)"; fi
   fi
   G10_ANY=0
@@ -317,6 +338,7 @@ fi
 # ── summary ────────────────────────────────────────────────────────────────────
 printf '\n── SUMMARY: ran %s · FAIL %s · WARN %s\n' "$RAN" "$FAILS" "$WARNS"
 mkdir -p "$STATE_DIR" 2>/dev/null && printf '%s %s %s\n' "$(date +%s)" "$MODE" "$FAILS" > "$STATE_DIR/last-gate"
+[ "$FAILS" -eq 0 ] && [ "$CACHE_HIT" = 0 ] && [ -n "$CACHE_KEY" ] && printf '%s|%s|%s|%s\n' "$CACHE_KEY" "$RANK" "$(date +%s)" "$MODE" >> "$CACHE_FILE"
 if [ "$RAN" -eq 0 ] || [ "${FILE_CNT:-0}" -eq 0 ]; then echo "🔴 BLIND GATE: no changed files in scope (empty diff? nothing staged? wrong base branch?) — nothing was verified."; exit 2; fi
 if [ "$FAILS" -gt 0 ]; then echo "🔴 GATE RED ($FAILS). Fix and re-run; SKIP_SDLC_GATE=1 only for real emergencies."; exit 1; fi
 echo "✅ GATE GREEN ($WARNS warning(s))."

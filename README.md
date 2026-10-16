@@ -66,13 +66,18 @@ Agents never start servers and never waive; when the environment is not ready th
 plugin, runs `claude -p` headless and asserts on the recorded tool calls and resulting files. Run it after changing a skill, agent or hook; compare cost/turns over time.
 A failing scenario keeps its fixture and transcript (`_transcript.jsonl`) for inspection.
 
+## Measure once, review once
+Run the full gate once, after your last edit: lint/typecheck/tests are remembered for the identical code (`cached`), so the gatekeeper and any later call are free. Only changed code is measured again.
+The gatekeeper reviews each piece of code once; after a BLOCK and a fix it reviews just the delta (`sdlc diff --since-review`). Touching any source file means at least one gatekeeper review (the Stop hook enforces it).
+Change dependencies? `sdlc gate --no-cache` for one fresh measurement.
+
 ## Cost and context
 Judging or writing agents (`dev`, `gatekeeper`, `fixer`) use the model you chose. Mechanical reading goes to `scout` (Haiku, read-only). Router and references load per step;
 rules/specs are listed by touched path; long logs and PR threads are digested by `scout` before they reach the main context.
 
 ## Hook switches
 In non-interactive runs (scheduled agents, evals, CI) set `SDLC_DEPS_MODE=deny` — the dependency hook then denies instead of asking, because nobody can answer a prompt there.
-`SDLC_HOOKS=off` disables all hooks; `SDLC_HOOK_<BASH|EDIT|READ|DEPS|RULESREAD|POSTLINT|SESSION|COMPACT|STOPGATE>=off` disables one
+`SDLC_HOOKS=off` disables all hooks; `SDLC_HOOK_<BASH|EDIT|READ|DEPS|RULESREAD|POSTLINT|SESSION|COMPACT|STOPGATE|REVIEWNAG>=off` disables one
 (set in `.claude/settings.local.json` → `env`). Git hooks: `SKIP_SDLC_GATE=1 git commit …` (humans only).
 
 ## Gates

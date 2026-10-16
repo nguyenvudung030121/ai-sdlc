@@ -5,6 +5,8 @@ Run it; it must fail **for the expected reason**. Keep the failing output (FULL:
 A test that passes before the code exists is a wrong test — fix the test, don't conclude "already implemented".
 App without a test runner ⇒ say "no test gate for <app>" explicitly; never write fake tests.
 
+Run **only the test file(s) you wrote or changed** while building (e.g. `node --test <file>`, `npx jest <file>`, `npx vitest run <file>`, `flutter test <file>`). The full suite runs once, in the gate.
+
 **GREEN.** Smallest change that turns the tests green, in the right layer, shaped like the golden file for that kind of code (`sdlc rules`). Change code, not tests; if a test must
 change, intake was wrong — go back, note why. After schema/codegen changes, regenerate before typechecking
 (stale generated code produces fake type errors).

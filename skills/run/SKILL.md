@@ -14,11 +14,11 @@ Load only the reference for the step you are on (`references/…` paths are unde
 
 | # | Step | Do | Load |
 |---|---|---|---|
-| 0 | CLASSIFY | Pick MICRO / LIGHT / FULL. Unsure ⇒ ask one question. Before MICRO run `bash ai-sdlc/bin/sdlc e2e plan <paths>`: if an e2e spec covers them it is at least LIGHT. | `references/levels.md` |
+| 0 | CLASSIFY | Pick MICRO / LIGHT / FULL. **Touching any source file is at least LIGHT** (MICRO = no source file touched). Unsure ⇒ ask one question. Before MICRO run `bash ai-sdlc/bin/sdlc e2e plan <paths>`: if an e2e spec covers them it is at least LIGHT. | `references/levels.md` |
 | 1 | BRANCH | `git checkout <base> && git pull && git checkout -b <prefix><slug>` before editing (hooks block edits on protected branches). | — |
 | 2 | INTAKE | **First run** `bash ai-sdlc/bin/sdlc rules <paths you will touch>` and `… specs <same paths>` and read what they list (code edits are blocked until the rules were read). Read the real code, not docs. Map each AC → test. Ask blocking questions now. `sdlc e2e plan` shows which e2e apply. FULL: also impact analysis + task folder. | `references/intake.md` · FULL: `references/change-impact.md`, `references/task-folder.md` |
 | 3 | BUILD | RED → GREEN → EDGE. LIGHT: do it yourself. FULL: one `ai-sdlc:dev` agent per subtask/surface, give it a context pack. | `references/tdd-loop.md` |
-| 4 | VERIFY | `sdlc gate --full --e2e --quiet` — unit gates first, then e2e runs automatically when applicable; read G0 first. | `references/verify.md` |
+| 4 | VERIFY | **Once, after your last edit:** `sdlc gate --full --e2e --quiet` — unit gates first, then e2e runs automatically when applicable; read G0 first. The result is remembered for identical code, so the gatekeeper and later calls do not repeat it. | `references/verify.md` |
 | 5 | RECORD | LIGHT/FULL: save what you learned (user's answers, rules found in code, behavior this task changed) into `ai-sdlc/specs/` as draft, each line with its source. | `references/record-specs.md` |
 | 6 | GATEKEEP | LIGHT/FULL: spawn the `ai-sdlc:gatekeeper` agent (independent context). BLOCK ⇒ fix (or `ai-sdlc:fixer`) and repeat 4-6. | — |
 | 7 | HAND-OFF | Commit on the feature branch. PR only if `SDLC_PR=bitbucket` or the user asks. Bot review comments ⇒ `ai-sdlc:fixer`. | `references/pr-bitbucket.md` · `references/review-fix.md` |
@@ -30,6 +30,12 @@ Agents that judge or write (`ai-sdlc:dev`, `ai-sdlc:gatekeeper`, `ai-sdlc:fixer`
 
 Task/subtask file path · ACs · the project.md sections that apply (by heading) · the rule and spec files `sdlc rules` / `sdlc specs` listed (paths, not contents) · data-state of the area · test tag ·
 relevant checklist names (`sdlc checklists-for-diff`) · what NOT to touch.
+
+## Don't repeat work (time and tokens)
+- While building, run **only the test file(s) you wrote or changed** and `--fast`; run the full gate **once**, after your last edit. Never re-run suites "to be sure".
+- A green gate is remembered for identical code (`cached`); touching a file without changing it costs nothing. After a fix, only the changed code is measured.
+- The gatekeeper reviews each piece of code once; after BLOCK → fix, its re-review covers only the delta (`sdlc diff --since-review`). Pass it the earlier BLOCK items.
+- e2e that already passed on the current code is not run again. Long output (PR threads, logs) goes through `ai-sdlc:scout`.
 
 ## Invariants
 

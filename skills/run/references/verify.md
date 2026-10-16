@@ -19,6 +19,8 @@ bash ai-sdlc/bin/sdlc gate --full --quiet      # before gatekeeper / hand-off
 | G9 RULES/SPECS | golden files and spec `paths:` still exist (warn) |
 | G10 E2E | applicable e2e (web/mobile) passed on the current code; with `--e2e` it runs them after every other gate is green |
 
+- **Run it once, after the last edit.** The gate remembers a green run for the identical code, config and baseline (`cached`): the gatekeeper's call and any later call cost nothing,
+  and touching a file without changing it is free. Changed code ⇒ measured again; a failed run is never remembered. `--no-cache` forces a fresh measurement (after changing dependencies).
 - **e2e** (`sdlc e2e status|check|run`): runs automatically with `--e2e` and only when everything else is green (it writes to the e2e database).
   It can take minutes — use the Bash tool's maximum timeout (600000) or run it in the background and wait for it.
   States: `PASS` ok · `STALE` code changed after the last pass ⇒ re-run · `FAIL` read `/tmp/sdlc-e2e-<app>.log`, fix, re-run ·

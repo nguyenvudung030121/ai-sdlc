@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.6.0 — 2026-10-16
+Measure once, review once.
+- Measured on a real run (one new function): 6 test/gate executions, 4 of them repeats (main agent re-ran the gate, the gatekeeper ran the gate again and then the suite itself).
+- **Gate result memory** (`gate/treehash.sh`): lint + typecheck + tests are skipped when this exact code (content hash of the working tree), config, baseline and base commit already passed at the same or a higher mode.
+  A touched-but-unchanged file costs nothing; a failed run is never remembered; `--no-cache` forces a fresh run. The "cached" line prints even with `--quiet`. e2e that already passed on the current code is not run again by `--e2e`.
+- **Review memory** (`sdlc review status|mark|needed`, `diff --since-review`): the gatekeeper records which exact code it reviewed; after BLOCK → fix its re-review covers only the delta plus the earlier BLOCK items.
+- **Gatekeeper** now also does a correctness and test-quality pass (boundaries, tests that would not fail if the behavior broke, error paths, FE/BE contract drift), BLOCKs only CRITICAL/HIGH, and must not re-run tests the gate already ran.
+  No new agent was added.
+- **Mechanical classification**: touching any source file is at least LIGHT; MICRO means no source file touched (an agent had called "add a function + test" MICRO and skipped the review).
+  The Stop hook blocks once when a source change has no recorded review (`SDLC_HOOK_REVIEWNAG=off` to disable).
+- Evals: `review_bug` (planted `> 100` vs "100 or more" with a passing-but-blind test and a confirmed spec — the gatekeeper must BLOCK), and `basic` now checks the repetition rules.
+
 ## 0.5.0 — 2026-10-15
 Measured behaviour, cheaper context, safer defaults.
 - `evals/run.py`: runs real headless agents in a disposable fixture project (plugin loaded from this checkout, user settings excluded) and checks

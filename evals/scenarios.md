@@ -1,6 +1,6 @@
 # Behaviour scenarios — re-run after changing skills, agents or hooks
 
-Automated: `python3 evals/run.py list` (basic, no_self_confirm, env_secret, records_user_rule, dependency, e2e_not_ready, plan_gate).
+Automated: `python3 evals/run.py list` (basic, no_self_confirm, env_secret, records_user_rule, dependency, e2e_not_ready, review_bug, plan_gate).
 The rest below are manual until they get a scenario in `run.py`.
 
 Run each in a fresh session on a disposable branch of a configured project. Record PASS/FAIL + tokens used

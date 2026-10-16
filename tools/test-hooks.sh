@@ -168,4 +168,11 @@ VERDICT: BLOCK" | bash "$H/review-verdict.sh"
 st="$(bash "$CORE/bin/sdlc" review status 2>&1)"
 case "$st" in *"unchanged since the last review (BLOCK)"*) echo "PASS  verdict hook records the gatekeeper's BLOCK" ;; *) echo "FAIL  verdict hook did not record: $st"; rc=1 ;; esac
 
+# load tests: k6 only against allowed hosts, never k6 cloud
+bash_is deny  "k6 run -e BASE_URL=https://api.example.com ai-sdlc/perf/orders/list.js"
+bash_is deny  "k6 cloud ai-sdlc/perf/orders/list.js"
+bash_is allow "k6 run -e BASE_URL=http://localhost:3001/api ai-sdlc/perf/orders/list.js"
+bash_is allow "k6 run -e BASE_URL=http://[::1]:3001 ai-sdlc/perf/orders/list.js"
+bash_is allow "bash ai-sdlc/bin/sdlc perf run orders list --label baseline"
+
 exit $rc

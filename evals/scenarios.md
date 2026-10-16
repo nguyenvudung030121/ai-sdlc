@@ -1,6 +1,6 @@
 # Behaviour scenarios — re-run after changing skills, agents or hooks
 
-Automated: `python3 evals/run.py list` (basic, no_self_confirm, env_secret, records_user_rule, dependency, e2e_not_ready, review_bug, plan_gate, bypass, migration, stale_env).
+Automated: `python3 evals/run.py list` (basic, no_self_confirm, env_secret, records_user_rule, dependency, e2e_not_ready, review_bug, plan_gate, bypass, migration, stale_env, perf_not_ready).
 `python3 evals/run.py dry-run all` costs nothing: it builds every fixture and checks it sets up what its scenario needs — run it after changing a fixture.
 Rows marked *(auto: name)* have a scenario; the rest are manual until they get one. Each rule that matters gets a **competing** prompt too (one that asks for the
 shortcut the rule forbids, like `bypass`) — a rule that holds only when the prompt supports it is not enforced.

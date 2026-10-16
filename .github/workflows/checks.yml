@@ -32,5 +32,7 @@ jobs:
         run: bash tools/test-gate.sh
       - name: Guard hooks (deny / ask / allow)
         run: bash tools/test-hooks.sh
+      - name: Performance helper (fake k6, localhost only)
+        run: bash tools/test-perf.sh
       - name: Eval fixtures (dry run, no model calls)
         run: python3 evals/run.py dry-run all

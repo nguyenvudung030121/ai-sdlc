@@ -19,6 +19,7 @@
 #   install-git-hooks         pre-commit (--fast) + pre-push (--prepush)
 #   doctor                    sanity-check config, commands and hooks
 #   status                    where this branch stands: task, last gate, review, e2e, rules/specs (read-only)
+#   perf detect|check|new|run|summary   on-demand performance measurement with k6 (/ai-sdlc:perf; never part of the gate)
 set -uo pipefail
 CORE="$(cd "$(dirname "$0")/.." && pwd)"
 # shellcheck source=/dev/null
@@ -41,6 +42,7 @@ case "$cmd" in
   gate) exec bash "$CORE/gate/sdlc-gate.sh" "$@" ;;
   report) exec python3 "$CORE/tools/session_report.py" --project-dir "$ROOT" "$@" ;;
   e2e) exec bash "$CORE/gate/e2e.sh" "$@" ;;
+  perf) exec bash "$CORE/gate/perf.sh" "$@" ;;
   bb)
     sub="${1:-}"
     if [ "$sub" = "merge" ] && [ "${SDLC_PR:-manual}" != "bitbucket" ]; then
@@ -265,6 +267,6 @@ EOF
       echo "specs:   $(find "$ROOT/ai-sdlc/specs" -name '*.md' ! -name index.md | while IFS= read -r f; do rule_status "$f"; done | sort | uniq -c | awk '{printf "%s %s · ", $1, $2}')(sdlc specs status)"
     else echo "specs:   none (sdlc specs scaffold)"; fi
     for h in pre-commit pre-push; do p="$(git -C "$ROOT" rev-parse --git-path "hooks/$h")"; case "$p" in /*) ;; *) p="$ROOT/$p";; esac; [ -x "$p" ] && echo "git hook $h: installed" || echo "git hook $h: missing (bash ai-sdlc/bin/sdlc install-git-hooks)"; done ;;
-  ""|-h|--help|help) sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//' ;;
+  ""|-h|--help|help) sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//' ;;
   *) echo "unknown command: $cmd"; exit 1 ;;
 esac

@@ -22,14 +22,14 @@ plan (intake) → test (RED) → implement (GREEN/EDGE) → verify (gate) → in
 |---|---|
 | `skills/run/` | `ai-sdlc:run` — router + `references/` (one per step) + `checklists/` (review checklists) |
 | `skills/init/` | `ai-sdlc:init` — bootstrap a project (`scripts/detect.sh` fingerprints the stack) |
-| `skills/{status,review,pr-fix,learn}/` | commands you call by hand (`/ai-sdlc:<name>`) — see *Commands* |
+| `skills/{status,review,pr-fix,learn,perf}/` | commands you call by hand (`/ai-sdlc:<name>`) — see *Commands* |
 | `agents/` | `dev` (test-first implementer) · `gatekeeper` (read-only verdict) · `fixer` (back to green) · `scout` (Haiku, read-only digests) |
 | `hooks/` | SessionStart state · Bash/Edit guards · post-edit lint · PreCompact snapshot · Stop gate reminder |
-| `gate/` | `sdlc-gate.sh` G0–G10 engine, `e2e.sh` + `packs/` (node, prisma, flutter, android, ios) |
+| `gate/` | `sdlc-gate.sh` G0–G10 engine, `e2e.sh` + `packs/` (node, prisma, flutter, android, ios), `perf.sh` (`sdlc perf`, k6 runs) |
 | `bin/sdlc` | dispatcher called through each project's `ai-sdlc/bin/sdlc` shim |
 | `pr/bitbucket.sh` | the only Bitbucket API client (token from `.env.sdlc`) |
-| `templates/` | project adapter, task folder, `rules/` and `specs/` templates |
-| `tools/` | `session_report.py` — measures real sessions (`sdlc report`) · `lint-shell.sh`, `test-gate.sh`, `test-hooks.sh` — checks for the core's own scripts |
+| `templates/` | project adapter, task folder, `rules/`, `specs/` and `perf/` (module file, k6 http/browser scenarios) templates |
+| `tools/` | `session_report.py` — measures real sessions (`sdlc report`) · `lint-shell.sh`, `test-gate.sh`, `test-hooks.sh`, `test-perf.sh` — checks for the core's own scripts |
 | `evals/` | `run.py` automated behaviour evals + `scenarios.md` (manual checklist) |
 
 ## Install (per project, local scope)
@@ -53,6 +53,7 @@ They are `disable-model-invocation: true`: their descriptions are not in the con
 | `/ai-sdlc:review [focus]` | only the gatekeeper on the current branch (code written outside the pipeline, a check before hand-off) |
 | `/ai-sdlc:pr-fix <PR>` | one round over a PR's review comments: scout digest → fixer → delta review → reply |
 | `/ai-sdlc:learn [focus]` | after a task: lessons into `project.md` Known traps / rules / specs, overlap-checked, written only with your OK |
+| `/ai-sdlc:perf <module or feature> [scenario] [--check]` | measure one module/feature: baseline → findings report → fixes you pick (through `ai-sdlc:run`) → before/after — see *Performance* |
 
 ## Project rules (architecture, conventions, golden files)
 Each project gets `ai-sdlc/rules/` (scaffolded and filled by `/ai-sdlc:init`, or by hand): `index.md`, `shared.md` (when 2+ apps),
@@ -72,6 +73,15 @@ Configured per app (`APP_<id>_E2E…`), run automatically at VERIFY with `bash a
 `sdlc e2e plan` shows which suites/specs a change needs · `check` tells whether servers/emulator are up · `status` shows PASS/STALE/FAIL/NOTREADY/NOSPEC/WAIVED.
 Agents never start servers and never waive; when the environment is not ready they stop and say what to start. `init` asks whether e2e uses the local DB or a dedicated test DB.
 
+## Performance (on demand only)
+`/ai-sdlc:perf orders list` measures one module or feature when you ask — it is not a pipeline step and no gate depends on it. `sdlc perf detect <path>` picks the
+stack (backend · web · mobile-flutter/android/ios) from the app's files; load runs use [k6](https://grafana.com/docs/k6/) — HTTP scenarios for APIs, `k6/browser`
+for web vitals (LCP/INP/CLS) — and mobile uses the platform profilers for startup/frames (k6 only for its API). Steps: agree on one scenario → `sdlc perf check`
+(k6 installed? app answering?) → baseline (3 repeats, medians, warm-up excluded) → findings with numbers and `file:line` → you pick what to fix → each fix goes
+through `ai-sdlc:run` with a measurable AC → re-run and before/after. Results stay local in `ai-sdlc/perf/<module>.md` (scenarios, environment, findings, a Runs table)
+and `ai-sdlc/perf/<module>/*.js`. The agent never installs k6, never starts servers, and never sends load outside `SDLC_PERF_HOSTS` (default `localhost 127.0.0.1 ::1`;
+the Bash guard denies `k6 cloud` and other hosts); the base URL is `APP_<id>_PERF_URL` or the app's e2e URL.
+
 ## Evals (does the agent really follow the workflow?)
 `python3 evals/run.py list` · `python3 evals/run.py run basic --budget 1.5` · `run all`. Each scenario builds a throw-away git project, loads this checkout as the
 plugin, runs `claude -p` headless and asserts on the recorded tool calls and resulting files. Run it after changing a skill, agent or hook; compare cost/turns over time.
@@ -82,7 +92,7 @@ and checks it sets up what its scenario needs. Rules that matter also get a *com
 the two sides of a pair in parallel, on the same project knowledge: `discount` is well specified; `stock` has traps a single pass tends to miss (all-or-nothing on a
 short line, the same SKU on two lines, ordering exactly what is left). Hidden acceptance tests are written only after both finish. It prints medians of time, cost,
 tokens, tool calls, test/gate/review runs, and hidden tests passed (≈ $0.3 per pair with Sonnet). Results so far: `evals/results.md`.
-CI (`.github/workflows/checks.yml`) runs the deterministic checks — lint-shell, test-gate, test-hooks, eval dry-run — on Linux and macOS (bash 3.2) for every push.
+CI (`.github/workflows/checks.yml`) runs the deterministic checks — lint-shell, test-gate, test-hooks, test-perf (fake k6), eval dry-run — on Linux and macOS (bash 3.2) for every push.
 
 ## Measure once, review once
 Run the full gate once, after your last edit: lint/typecheck/tests are remembered for the identical code (`cached`), so the gatekeeper and any later call are free. Only changed code is measured again.
@@ -102,7 +112,7 @@ rules/specs are listed by touched path; long logs and PR threads are digested by
 Lint (G3) and typecheck (G4) fail only for errors a change **adds**, judged against the merge base: G3 per changed file, G4 by re-running the typecheck once per base commit in a
 throw-away worktree (`APP_<id>_TYPECHECK_BASE_LINKS`, default `node_modules`, links installed/generated folders into it). Errors already on the base branch are a WARN that names the files and
 their last author, so someone else's debt neither blocks the branch nor its e2e run. The test baseline (G5) is a ratchet; a baseline is reset only by the user with
-`bash ai-sdlc/bin/sdlc gate --full --reset-baseline` (agents are blocked from doing it). Before committing a change to the core's scripts run `bash tools/lint-shell.sh`, `bash tools/test-gate.sh` and `bash tools/test-hooks.sh`.
+`bash ai-sdlc/bin/sdlc gate --full --reset-baseline` (agents are blocked from doing it). Before committing a change to the core's scripts run `bash tools/lint-shell.sh`, `bash tools/test-gate.sh`, `bash tools/test-hooks.sh` and `bash tools/test-perf.sh`.
 
 ## Hook switches
 In non-interactive runs (scheduled agents, evals, CI) set `SDLC_DEPS_MODE=deny` — the dependency hook then denies instead of asking, because nobody can answer a prompt there.

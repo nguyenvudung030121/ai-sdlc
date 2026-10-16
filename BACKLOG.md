@@ -16,6 +16,10 @@ Not bugs: things the workflow does not do yet. Pick one up when a project or a m
 - **GitHub PR client** — `pr/github.sh` via `gh`, behind one `sdlc pr …` command with `SDLC_PR=github|bitbucket|manual` (ECC `commands/pr.md`, `skills/github-ops`).
 - **CI mode** — the gate runs only locally (`ai-sdlc/` is not committed), so team CI enforces nothing; needed only if the workflow is used by a team.
 - **Stack packs** — Python / Go / JVM backends: packs, checklists, `TEST_PARSER` for pytest / go test / JUnit (ECC has per-language reviewers to mine for checklist lines).
+- **Perf ratchet** — a gate line that fails when a saved perf scenario gets slower than its last recorded run; only once `/ai-sdlc:perf` results prove stable
+  enough between repeats on one machine (today: on demand only, numbers are compared by the user).
+- **Mobile perf numbers into the Runs table** — today startup/frame numbers from the platform tools are written by hand; a parser for `flutter run --profile`
+  timeline / Macrobenchmark JSON / XCTest metrics output when a mobile project needs it.
 - **Checklists** — `api-contract` (versioning, breaking changes), `observability`; release / deploy / rollback beyond the change-impact note.
 
 ## Evals

@@ -44,6 +44,15 @@ m "sdlc[^;&|]*[[:space:]]e2e[[:space:]]+waive" && deny "Only the user can waive 
 m "sdlc[^;&|]*[[:space:]](rules|specs)[[:space:]]+confirm" && deny "Only the user confirms rule/spec files. Tell them to run it themselves (in Claude Code: ! bash ai-sdlc/bin/sdlc <rules|specs> confirm <name|all>)."
 m "sed[^;&|]*status:[[:space:]]*confirmed" && m "ai-sdlc/(rules|specs)" && deny "Do not edit status by shell; only the user confirms rule/spec files."
 
+# ── load tests never target production: k6 only against SDLC_PERF_HOSTS (sdlc perf run checks the same) ──
+if m "(^|[;&|(]$S*|$S)k6$S+(run|cloud)$S"; then
+  m "(^|[;&|(]$S*|$S)k6$S+cloud$S" && deny "k6 cloud generates load from the internet. Ask the user; local measurements go through: bash ai-sdlc/bin/sdlc perf run <module> <scenario>."
+  ph_="${SDLC_PERF_HOSTS:-localhost 127.0.0.1 ::1}"
+  for h_ in $(printf '%s' "$c" | grep -oE "https?://[^/\"' \`$]+" | sed -E 's#^https?://##; s#^\[([^]]+)\].*#\1#; s#:.*$##' | sort -u); do
+    case " $ph_ " in *" $h_ "*) ;; *) deny "k6 against $h_: not in SDLC_PERF_HOSTS ($ph_) — load tests never target production. Use: bash ai-sdlc/bin/sdlc perf run <module> <scenario>." ;; esac
+  done
+fi
+
 # ── filesystem / database destruction ────────────────────────────────────────
 m "rm$S+(-[a-zA-Z]*[rR][a-zA-Z]*$S+)*(-[a-zA-Z]*$S+)*(/|/\*|~/?|\\\$HOME/?|\./?|\.\./?|\*|\.git/?)$E" && deny "Refusing a recursive delete of a root/home/repo-level path."
 mi "prisma$S+migrate$S+reset" && deny "prisma migrate reset wipes the database. Ask the user."

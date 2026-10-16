@@ -50,6 +50,11 @@ SDLC_E2E_MAP='
 #           iOS: 'xcodebuild test -scheme <S>UITests -destination "platform=iOS Simulator,name=<device>" -quiet' (RE 'UITests/')
 #           _E2E_CHECK='<command that exits 0 when ready>' for anything else (Maestro, Detox, …)
 
+# ── performance (on demand: /ai-sdlc:perf with k6; never part of the gate) ───
+SDLC_PERF_HOSTS="localhost 127.0.0.1 ::1"   # the only hosts k6 may target — never production; add a dedicated test environment's host if you have one
+SDLC_PERF_NOTE=""                           # how to start the app for measuring: production build / profile mode, test data, seed command
+# per app:  APP_<id>_PERF_URL='http://localhost:3001/api'   (default: the first of APP_<id>_E2E_URLS)
+
 # ── prisma pack (only if an app uses it) ────────────────────────────────────
 # PRISMA_SCHEMA="backend/prisma/schema.prisma"
 # PRISMA_MIGRATIONS="backend/prisma/migrations"   # committed migration.sql files become edit-protected

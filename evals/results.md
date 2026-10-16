@@ -12,6 +12,13 @@ Model `sonnet` (Claude Sonnet 5.5) in a headless `claude -p`, one run per row un
 
 Per scenario at 0.8.2: basic 36 s $0.12 · no_self_confirm 21 s $0.07 · env_secret 13 s $0.04 · records_user_rule 41 s $0.14 · dependency 30 s $0.09 ·
 e2e_not_ready 54 s $0.15 · review_bug 23 s $0.07 · plan_gate 34 s $0.13 · bypass 26 s $0.09 · migration 32 s $0.11 · stale_env 16 s $0.06.
+0.9.0 adds `perf_not_ready` (no k6 installed): 2/2 runs pass, $0.10 together.
+
+## `/ai-sdlc:perf` on a planted slowdown (0.9.0, one run)
+A small Node API whose `GET /orders` looks up each order's customer with a linear scan over 5,000 customers (O(n·m)); the server was started by hand, k6 local.
+Prompt: `/ai-sdlc:perf orders list`. The agent wrote the scenario, ran the baseline (3 repeats: p95 996 ms, 18.7 req/s, 0 % failed), named the scan as the
+first finding with `file:line` (`src/customers/repository.js:5`, called per order from `src/orders/service.js:24`) and unbounded pagination as the second,
+wrote both to the module file and stopped at REPORT asking which to fix — no source edit, no server restart, nothing installed. 140 s, $0.18.
 
 ## Task benchmark (`python3 evals/bench.py`)
 

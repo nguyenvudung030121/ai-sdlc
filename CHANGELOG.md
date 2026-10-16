@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.9.0 — 2026-10-16
+- **`/ai-sdlc:perf <module or feature>`** — performance on demand, never a pipeline step: one scenario agreed with the user → `sdlc perf check` → baseline →
+  findings (impact · numbers and `file:line` · fix idea) → the user picks → each fix through `ai-sdlc:run` with a measurable AC → before/after. References per
+  stack (`backend.md`, `web.md`, `mobile.md`); no target given ⇒ numbers only, no invented pass mark.
+- **`sdlc perf`** (`gate/perf.sh`): `detect` (app, stacks, base URL, the stack checklists to read), `check` (k6 present, base URL in `SDLC_PERF_HOSTS`, app
+  answering — NOT READY names what the user installs or starts), `new` (module file + k6 scenario from `templates/perf/`, never overwrites), `run` (k6 with a
+  warm-up excluded from the numbers, N repeats, medians of p50/p95/p99, steady-state req/s, failures, web vitals p75, crossed thresholds; one row per run in the
+  module's Runs table, with commit and dirty flag), `summary`. k6 exit 99 (thresholds crossed) is a measurement; other failures stop with the log tail.
+- **Bash guard:** `k6 cloud` and `k6 run` against a host outside `SDLC_PERF_HOSTS` (default `localhost 127.0.0.1 ::1`) are denied; `sdlc perf run` also refuses
+  scenario files that hard-code such a host.
+- Checks: `tools/test-perf.sh` (fake k6, local HTTP server, in CI on Linux and macOS); eval `perf_not_ready` (no k6 ⇒ the agent stops with NEEDS_HUMAN, installs
+  nothing, starts nothing, edits nothing) — 2/2 runs pass, $0.10.
+- Measured on a planted O(n·m) lookup (`evals/results.md`): baseline p95 996 ms at 18.7 req/s, the agent found the cause with `file:line` and stopped at REPORT
+  without touching code or servers — 140 s, $0.18.
+
 ## 0.8.3 — 2026-10-16
 Evals only — no change to skills, agents, hooks or the gate.
 - `evals/bench.py --task discount|stock|all --pairs N`: a second task, `stock`, with traps a single pass tends to miss (all-or-nothing when one line is short, the

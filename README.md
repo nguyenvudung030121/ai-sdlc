@@ -42,8 +42,9 @@ Then in the project run `/ai-sdlc:init`. It writes (all git-ignored / `.git/info
 `.claude/settings.local.json`.
 
 **After editing this repo:** bump `version` in `.claude-plugin/plugin.json` + `marketplace.json`, then
-`claude plugin marketplace update ai-sdlc-custom && claude plugin update ai-sdlc@ai-sdlc-custom` (Claude Code runs
-plugins from a versioned cache). Gate/bin changes take effect immediately — projects call `SDLC_CORE` directly.
+`claude plugin marketplace update ai-sdlc-custom` once and, in each project (the install is `--scope local`),
+`claude plugin update ai-sdlc@ai-sdlc-custom --scope local`, then restart Claude Code (it runs plugins from a versioned cache;
+a marketplace added from a local folder reads that folder, so `git pull` it first). Gate/bin changes take effect immediately — projects call `SDLC_CORE` directly.
 Every version that reaches `main` keeps a branch `version/<x.y.z>` (created by `.github/workflows/version-branch.yml` at the first `main` commit with that
 version, never moved), so older versions stay available after later releases. The workflow fails when `plugin.json` and `marketplace.json` disagree.
 

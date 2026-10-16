@@ -1,0 +1,36 @@
+# Deterministic checks for the plugin's own scripts — no model calls, no secrets.
+# macOS matters: it runs bash 3.2 and BSD tools (stat, date, sed, grep), which is what most users' shells are.
+name: checks
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  core:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Shell syntax and the bash 3.2 variable trap
+        run: bash tools/lint-shell.sh
+      - name: Gate engine and bin/sdlc
+        run: bash tools/test-gate.sh
+      - name: Guard hooks (deny / ask / allow)
+        run: bash tools/test-hooks.sh
+      - name: Eval fixtures (dry run, no model calls)
+        run: python3 evals/run.py dry-run all

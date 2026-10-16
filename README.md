@@ -81,6 +81,10 @@ Compare tasks of similar size, over several tasks; one session proves nothing. S
 Judging or writing agents (`dev`, `gatekeeper`, `fixer`) use the model you chose. Mechanical reading goes to `scout` (Haiku, read-only). Router and references load per step;
 rules/specs are listed by touched path; long logs and PR threads are digested by `scout` before they reach the main context.
 
+## Existing debt
+Lint (G3) fails only for errors a change **adds** (per changed file, against the merge base). Typecheck/test baselines (G4/G5) are ratchets: an outdated baseline is reset by the user with
+`bash ai-sdlc/bin/sdlc gate --full --reset-baseline`; agents are blocked from doing it. `bash tools/lint-shell.sh` checks the core's own scripts before you commit a change to them.
+
 ## Hook switches
 In non-interactive runs (scheduled agents, evals, CI) set `SDLC_DEPS_MODE=deny` — the dependency hook then denies instead of asking, because nobody can answer a prompt there.
 `SDLC_HOOKS=off` disables all hooks; `SDLC_HOOK_<BASH|EDIT|READ|DEPS|RULESREAD|POSTLINT|SESSION|COMPACT|STOPGATE|REVIEWNAG>=off` disables one

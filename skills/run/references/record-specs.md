@@ -12,6 +12,7 @@ Do NOT record: obvious CRUD, framework behavior, implementation detail (that bel
 (put unsure items under *Open questions*).
 
 ## How
+0. `ai-sdlc/` is **local and git-ignored** in the project repo: write specs there, never `git add` them to the project's commit (git refuses, and the attempt wastes a turn).
 1. `bash ai-sdlc/bin/sdlc specs <paths you touched>` — a covering spec? Extend it. None? `bash ai-sdlc/bin/sdlc specs new <module> <path-prefix>…`.
 2. Add one line per fact, `WHEN … THEN …` or `RULE …`, ending with its source tag: `[user YYYY-MM-DD]` · `[code path]` · `[task T-xxxx]`.
 3. Fix a line that your work proved wrong instead of adding a contradicting one; mention the correction in the hand-off.

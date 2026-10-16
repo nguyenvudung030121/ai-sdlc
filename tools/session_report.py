@@ -104,7 +104,7 @@ def analyze(session_file, since=None, until=None):
     active = sum(b - a for a, b in zip(stamps, stamps[1:]) if b - a <= IDLE)
     span = (stamps[-1] - stamps[0]) if len(stamps) > 1 else 0
 
-    calls, kinds = {}, dict(test=0, typecheck=0, lint=0, gate=0, gate_cached=0, e2e=0, gatekeeper=0, scout=0, agents=0, hook_blocks=0, edits=0, commits=0)
+    calls, kinds = {}, dict(not_run=0, test=0, typecheck=0, lint=0, gate=0, gate_cached=0, e2e=0, gatekeeper=0, scout=0, agents=0, hook_blocks=0, edits=0, commits=0)
     seen_since_edit, redundant, red_examples = {}, 0, []
     cat_since_write, rerun = {}, 0
     reads, rereads = {}, 0
@@ -131,6 +131,8 @@ def analyze(session_file, since=None, until=None):
                 kinds["gatekeeper"] += 1
             if "scout" in blob:
                 kinds["scout"] += 1
+        elif n == "Bash" and (("doesn't want to proceed" in res) or ("tool use was rejected" in res) or ("hook error" in res and "[ai-sdlc]" in res)):
+            kinds["not_run"] += 1      # rejected by the user or denied by a hook: it never executed
         elif n == "Bash":
             c = e["input"].get("command", "")
             if "git commit" in c:
@@ -194,6 +196,8 @@ def show(r):
     print(f"checks run  tests {kd['test']} · typecheck {kd['typecheck']} · lint {kd['lint']} · gate {kd['gate']} ({kd['gate_cached']} cached) · e2e {kd['e2e']}")
     print(f"REPEATS     re-run with nothing written in between: {r['rerun']} (same kind of check, any arguments — usually re-running to see more output) · of which identical command: {r['redundant']}" + (" e.g. " + "; ".join(r["red_examples"]) if r["red_examples"] else ""))
     print(f"            re-reads of an unchanged file: {r['rereads']}")
+    if kd["not_run"]:
+        print(f"not run     {kd['not_run']} command(s) rejected by you or denied by a hook (not counted above)")
     print(f"review      gatekeeper runs {kd['gatekeeper']} · scout runs {kd['scout']} · workflow hook blocks {kd['hook_blocks']}")
 
 

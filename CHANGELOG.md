@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.7.1 — 2026-10-16
+Fixes found by reading a real task session (`sdlc report` + its transcript) on madison.
+- **G3 lint is now a per-file ratchet.** It failed whenever a changed file had *any* lint error, so touching a 2,456-line file with 14 old errors made every change red. Now each changed file is
+  compared with its version at the merge base (`APP_<id>_LINT_STDIN`, auto-derived for eslint): only errors the change ADDED fail; old ones are a WARN; a file new to the branch must be clean.
+- **`gate --reset-baseline`** (human only, blocked for agents): accept existing debt by raising typecheck/test baselines to what is measured. G4's message now says when a baseline is probably stale.
+- The gatekeeper may PASS with a red gate only when every red line is shown to be identical at the merge base, and must say so (`Machine gate: RED — pre-existing`); the hand-off never calls a red gate green.
+- Hook false positive: `baseline.env` (and anything under `ai-sdlc/`) matched the `*.env` secret rule and could not be read.
+- `sdlc report` no longer counts a command the user rejected or a hook denied as executed (`not run` line).
+- RECORD step: `ai-sdlc/` is git-ignored in the project repo — never `git add` it.
+- Bug caught by the new checks: `$var→` in a message made bash 3.2 (macOS) abort the gate silently under `set -u` exactly when a new lint error was found. `tools/lint-shell.sh` now guards against that class
+  of bug; `strip_ansi` no longer depends on the locale.
+
 ## 0.7.0 — 2026-10-16
 Measure real sessions.
 - `sdlc report [session|--list|--compare A B|--since T --until T]` (`tools/session_report.py`): reads the Claude Code session transcripts (and subagent transcripts) of the project and prints

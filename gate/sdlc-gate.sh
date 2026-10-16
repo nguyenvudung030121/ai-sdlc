@@ -5,6 +5,7 @@
 #   --prepush  before push: + G4 G7 G9
 #   --full     before PR  : + G5            (default)
 #   --quiet    print only FAIL/WARN lines and the summary
+#   --reset-baseline  HUMAN ONLY: set typecheck/test baselines to what is measured now, even if worse (accepting existing debt)
 #   --no-cache measure lint/typecheck/tests again even if this exact code already passed (use after changing dependencies)
 #   --e2e      (with --full) run the applicable e2e suites after every other gate is green, then judge G10
 #   --update-baseline  ratchet baseline.env toward measured values (never loosens it)
@@ -20,13 +21,14 @@ CONFIG="${SDLC_CONFIG:-ai-sdlc/sdlc.config.sh}"
 . "$CONFIG"
 CORE="$(cd "$(dirname "$0")/.." && pwd)"
 
-MODE="--full"; QUIET=0; UPDATE_BASELINE=0; RUN_E2E=0; NO_CACHE=0
+MODE="--full"; QUIET=0; UPDATE_BASELINE=0; RUN_E2E=0; NO_CACHE=0; RESET_BASELINE=0
 for a in "$@"; do
   case "$a" in
     --fast|--prepush|--full) MODE="$a" ;;
     --quiet) QUIET=1 ;;
     --e2e) RUN_E2E=1 ;;
     --no-cache) NO_CACHE=1 ;;
+    --reset-baseline) RESET_BASELINE=1 ;;
     --update-baseline) UPDATE_BASELINE=1 ;;
     *) echo "unknown flag: $a"; exit 2 ;;
   esac
@@ -44,7 +46,7 @@ bad()  { printf '[ FAIL ] %s\n' "$*"; FAILS=$((FAILS+1)); RAN=$((RAN+1)); }
 warn() { printf '[ WARN ] %s\n' "$*"; WARNS=$((WARNS+1)); RAN=$((RAN+1)); }
 skip() { [ "$QUIET" = 1 ] || printf '[ SKIP ] %s\n' "$*"; }
 hdr()  { [ "$QUIET" = 1 ] || printf '\n── %s\n' "$*"; }
-strip_ansi() { sed -e $'s/\x1b\\[[0-9;]*[A-Za-z]//g'; }
+strip_ansi() { LC_ALL=C sed -e $'s/\x1b\\[[0-9;]*[A-Za-z]//g'; }
 appvar() { eval "printf '%s' \"\${APP_$1_$2:-}\""; }   # appvar <app> <FIELD>
 basevar() { eval "printf '%s' \"\${BASELINE_$1_$2:-}\""; }  # basevar <METRIC> <app>
 
@@ -87,6 +89,13 @@ rel_to_app() { local d; d="$(app_dir "$1")"; if [ "$d" = "." ]; then cat; else s
 has_pack() { case " $(appvar "$1" PACKS) " in *" $2 "*) return 0 ;; esac; return 1; }
 
 for p in "$CORE"/gate/packs/*.sh; do . "$p"; done   # shellcheck source=/dev/null
+
+lint_err_count() { # stdin = linter output → number of errors (eslint "✖ N problems (E errors…" else "line:col error" rows)
+  local t e; t="$(strip_ansi)"
+  e="$(printf '%s\n' "$t" | grep -oE '✖ [0-9]+ problems? \([0-9]+ errors?' | tail -1 | grep -oE '\([0-9]+' | tr -d '(')"
+  [ -z "$e" ] && e="$(printf '%s\n' "$t" | grep -cE '^[[:space:]]+[0-9]+:[0-9]+[[:space:]]+error' || true)"
+  printf '%s' "${e:-0}"
+}
 
 # ── G0 ENV ─────────────────────────────────────────────────────────────────────
 hdr "G0 ENV — environment must be right before any error is trusted"
@@ -186,7 +195,27 @@ for app in ${SDLC_APPS:-}; do
   esac
   G3_RAN=1; LOG="/tmp/sdlc-g3-$app.log"
   if (cd "$(app_dir "$app")" && eval "$run" >"$LOG" 2>&1); then ok "G3 ($app): $(printf '%s\n' "$LF" | grep -c .) file(s) lint-clean"
-  else bad "G3 ($app): lint errors in changed files — $LOG ; $(strip_ansi < "$LOG" | grep -E 'error|✖|warning' | head -3 | tr '\n' ' ')"; fi
+  else
+    # Lint errors exist. Fail only for errors this change ADDED: compare each changed file with its version at the merge base.
+    # A file that did not exist at the base must be clean. No stdin linter configured / no merge base ⇒ the old strict rule.
+    stdin_cmd="$(appvar "$app" LINT_STDIN)"
+    [ -z "$stdin_cmd" ] && case "$cmd" in *eslint*) stdin_cmd='npx eslint --stdin --stdin-filename {file}' ;; esac
+    NEWERR=""; OLDERR=""; ADIR="$(app_dir "$app")"
+    if [ -n "$stdin_cmd" ] && [ -n "$MERGE_BASE" ] && case "$cmd" in *"{files}"*) true ;; *) false ;; esac; then
+      while IFS= read -r rf; do
+        [ -z "$rf" ] && continue
+        arel="$(printf '%s\n' "$rf" | rel_to_app "$app")"
+        out_cur="$( (cd "$ADIR" && eval "${cmd//\{files\}/$arel}") 2>&1 )"; ec="$(printf '%s' "$out_cur" | lint_err_count)"
+        [ "$ec" -eq 0 ] && continue
+        if git cat-file -e "$MERGE_BASE:$rf" 2>/dev/null; then
+          out_base="$(git show "$MERGE_BASE:$rf" | (cd "$ADIR" && eval "${stdin_cmd//\{file\}/$arel}") 2>&1 )"; eb="$(printf '%s' "$out_base" | lint_err_count)"
+        else eb=0; fi
+        if [ "$ec" -gt "$eb" ]; then NEWERR="${NEWERR} ${rf}(${eb} -> ${ec} errors)"; else OLDERR="${OLDERR} ${rf}(${ec} errors)"; fi
+      done <<< "$LF"
+    else NEWERR="(cannot compare with the base: set APP_${app}_LINT_STDIN) see $LOG"; fi
+    if [ -n "$NEWERR" ]; then bad "G3 ($app): lint errors ADDED by this change:$NEWERR — $LOG"
+    else warn "G3 ($app): lint errors in changed files, none added by this change (already at the base):$OLDERR"; fi
+  fi
 done
 [ "$G3_RAN" = 0 ] && skip "G3: no lintable source files in the diff"
 
@@ -206,7 +235,8 @@ else
     B="$(basevar TYPECHECK "$app")"
     if [ -z "$B" ]; then warn "G4 ($app): no baseline (measured $N) — run with --update-baseline"
       [ "$UPDATE_BASELINE" = 1 ] && set_baseline "BASELINE_TYPECHECK_$app" "$N"
-    elif [ "$N" -gt "$B" ]; then bad "G4 ($app): $N type errors > baseline $B — $LOG"
+    elif [ "$N" -gt "$B" ] && [ "$RESET_BASELINE" = 1 ]; then warn "G4 ($app): baseline raised $B → $N by the user's decision"; set_baseline "BASELINE_TYPECHECK_$app" "$N"
+    elif [ "$N" -gt "$B" ]; then bad "G4 ($app): $N type errors > baseline $B — $LOG ⇒ if these errors already exist on the base branch the baseline is stale: the user can accept them with  bash ai-sdlc/bin/sdlc gate --full --reset-baseline"
     elif [ "$N" -lt "$B" ]; then ok "G4 ($app): $N < baseline $B"
       if [ "$UPDATE_BASELINE" = 1 ]; then set_baseline "BASELINE_TYPECHECK_$app" "$N"; else printf '        ↳ improvement: re-run with --update-baseline to lock it in\n'; fi
     else ok "G4 ($app): $N = baseline"; fi

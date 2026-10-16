@@ -33,6 +33,7 @@ m "git$S+clean$S+-[a-zA-Z]*f" && deny "git clean -f deletes untracked files. Ask
 m "git$S+stash$S+(drop|clear)" && deny "Dropping stashes loses work. Ask the user."
 
 # ── rules: only the user promotes drafts to confirmed ───────────────────────────
+m "(sdlc|sdlc-gate)[^;&|]*--reset-baseline" && deny "Only the user can accept existing debt by resetting the baseline. Say which gate is red, that it is identical on the base branch, and let the user run the command."
 m "sdlc[^;&|]*[[:space:]]e2e[[:space:]]+waive" && deny "Only the user can waive e2e. Report what is blocking it (NEEDS_HUMAN) instead."
 m "sdlc[^;&|]*[[:space:]](rules|specs)[[:space:]]+confirm" && deny "Only the user confirms rule/spec files. Tell them to run it themselves (in Claude Code: ! bash ai-sdlc/bin/sdlc <rules|specs> confirm <name|all>)."
 m "sed[^;&|]*status:[[:space:]]*confirmed" && m "ai-sdlc/(rules|specs)" && deny "Do not edit status by shell; only the user confirms rule/spec files."
@@ -45,7 +46,7 @@ mi "(drop$S+(table|database|schema)|truncate$S+(table$S+)?[a-z_\"]+)" && deny "D
 
 # ── secrets: never read .env* into the transcript ────────────────────────────
 for tok in $(printf '%s' "$c" | grep -oE '[^[:space:]"'"'"';|&<>]*\.env(\.[A-Za-z0-9_-]+)?([[:space:];|&]|$)' | tr -d ' ;|&'); do
-  case "$tok" in *.example|*.sample|*.template) continue ;; esac
+  case "$tok" in *.example|*.sample|*.template|baseline.env|*/baseline.env|ai-sdlc/*|*/ai-sdlc/*) continue ;; esac
   m "(^|[;&|(]$S*|$S)(cat|less|more|head|tail|bat|strings|xxd|od|grep|rg|ag|awk|sed|source|\.|nl|cut|sort|diff|base64)$S[^;&|]*$(printf '%s' "$tok" | sed 's/[.[\*^$/]/\\&/g')" \
     && deny "Reading '$tok' would put secrets into the transcript. Use the variable names only, or ask the user."
 done

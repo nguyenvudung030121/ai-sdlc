@@ -15,7 +15,9 @@ Read only what you need.
 `bash ai-sdlc/bin/sdlc gate --full --quiet` — read **G0 first**. G0 red ⇒ BLOCK immediately (results below it are untrustworthy).
 - A line saying **cached** means this exact code (same files, config and baseline) already passed lint, typecheck and tests earlier. That is a valid measurement:
   **do not run the test suite, linter or typechecker yourself** (no `npx jest`, `node --test`, `vitest`, `flutter test`, `gradlew test`…). Use `--no-cache` only if you have a concrete reason to doubt it (dependencies changed).
-- A red line is real: report it, don't re-run to "see if it passes".
+- A red line is real: report it, don't re-run to "see if it passes". You may still return PASS with a red gate **only** when every red line is demonstrably not caused by this change
+  (the same errors exist at the merge base — say how you checked: e.g. `git show <base>:<file> | npx eslint --stdin --stdin-filename <file>`, or the same error in a file the diff does not touch).
+  Then write `Machine gate: RED — pre-existing: <lines>` in the verdict and list it as a follow-up for the user. Anything you cannot show is pre-existing ⇒ BLOCK.
 
 ## 2. Review scope — once per piece of code
 `bash ai-sdlc/bin/sdlc review status`:

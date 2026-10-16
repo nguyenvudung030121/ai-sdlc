@@ -43,4 +43,5 @@ relevant checklist names (`sdlc checklists-for-diff`) · what NOT to touch.
 - Code beats docs. Repo docs may be stale; verify in code before relying on them.
 - Never weaken a test, a guardrail or a baseline to get green. Never bypass hooks/gates yourself.
 - Out-of-scope findings become a follow-up note, not silent extra work.
+- A gate that is not green is never reported as green: name the red lines and say whether they are pre-existing (identical on the base branch). Existing debt is accepted only by the user (`gate --reset-baseline`).
 - Finish with one line: `SDLC_RESULT: DONE <branch> <commit> | NEEDS_HUMAN <why> | BLOCKED step=<n> <why>`.

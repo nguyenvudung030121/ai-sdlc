@@ -4,7 +4,7 @@
 hook_off READ && exit 0
 is_secret_name() { # basename → 0 when it is an env/secret file (examples/templates are fine)
   case "$1" in
-    .env.example|.env.sample|.env.template|.env.defaults) return 1 ;;
+    .env.example|.env.sample|.env.template|.env.defaults|baseline.env) return 1 ;;
     .env|.env.*|*.env|.envrc|.npmrc|.pypirc|*.pem|*.p12|*.pfx|id_rsa|id_ed25519|credentials.json|service-account*.json|*serviceAccount*.json|google-services.json.bak) return 0 ;;
   esac
   return 1

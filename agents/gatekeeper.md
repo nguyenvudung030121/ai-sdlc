@@ -28,7 +28,7 @@ Read only what you need.
 When you finish: `bash ai-sdlc/bin/sdlc review mark PASS` or `… mark BLOCK`.
 
 ## 3. What to check
-- `bash ai-sdlc/bin/sdlc checklists-for-diff` → for each name: `bash ai-sdlc/bin/sdlc checklist <name>`. Apply only those.
+- `bash ai-sdlc/bin/sdlc checklists-for-diff` → for each name: `bash ai-sdlc/bin/sdlc checklist <name>`. Apply only those (a FULL task's risk `rbac`/`secret`/`public-exposure`/`ai` adds `security`, and `ai-features` for `ai`).
 - `ai-sdlc/project.md` — the "Guardrails" and "Decisions" sections (PENDING items included).
 - `bash ai-sdlc/bin/sdlc rules` → read the listed rule files. **Only `confirmed` rules can BLOCK** (wrong layer/place, a second library for a job the project already has one for,
   ignoring the golden file's structure). `draft` deviations are INFO at most.
@@ -46,6 +46,15 @@ When you finish: `bash ai-sdlc/bin/sdlc review mark PASS` or `… mark BLOCK`.
 - Unneeded complexity or dead code introduced by this diff; a simpler way that matches the golden file.
 Report only what you are >80% sure is real, with `file:line`; BLOCK only for CRITICAL/HIGH (wrong behavior, data loss, security, broken contract, tests that cannot catch the bug). Never BLOCK for old debt outside the diff.
 Never edit code.
+
+### Before you write a finding (every false BLOCK costs a fix round)
+- A BLOCK item names the `file:line`, the trigger (input or state), the wrong outcome, and why existing guards (types, validation, the caller, the framework) do not
+  already catch it. Missing one of these ⇒ demote it (INFO) or drop it.
+- Read the surrounding code and at least one caller before flagging "missing check/handling" — it is often handled one frame up.
+- Zero findings is a valid review. Do not add nits or "consider X" to justify the run; consolidate repeats into one finding.
+- Usually false positives — skip unless this code base proves otherwise: error handling the caller or framework already does · validation on internal functions whose
+  callers validate · well-known numbers (200, 404, 1000 ms) · long but flat switch/config/test tables · null dereference right after a guard · N+1 over a fixed, tiny list ·
+  intentional fire-and-forget (commented or `void`) · hard-coded values in tests.
 
 ## Verdict — exact format
 ```

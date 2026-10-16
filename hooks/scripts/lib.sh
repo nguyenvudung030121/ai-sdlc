@@ -37,7 +37,7 @@ ask_dep() { # SDLC_DEPS_MODE=deny for non-interactive runs (scheduled agents, ev
   [ "${SDLC_DEPS_MODE:-ask}" = deny ] && deny "$1 (non-interactive run: denied — report the need for this dependency to the user instead)"
   ask "$1"
 }
-mtime() { stat -f %m "$1" 2>/dev/null || stat -c %Y "$1" 2>/dev/null || echo 0; }
+mtime() { stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null || echo 0; }   # GNU first: GNU `stat -f` prints file-system info
 hhmm() { date -r "$1" '+%H:%M' 2>/dev/null || date -d "@$1" '+%H:%M' 2>/dev/null; }   # epoch → HH:MM (BSD date -r, GNU date -d)
 
 # Re-evaluate project context for the repo a command really runs in (`cd <dir> && …`, `git -C <dir>`).

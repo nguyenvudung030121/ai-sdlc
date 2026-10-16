@@ -1,7 +1,7 @@
 # ai-sdlc — agentic SDLC plugin for Claude Code
 
-A small, reusable workflow layer: one router skill, three agents, a ratchet gate engine with stack packs, and
-safety hooks. Project specifics live in each project's local `ai-sdlc/` folder — this repo stays generic.
+A small, reusable workflow layer: one router skill, four agents, a ratchet gate engine with stack packs, and
+safety hooks, plus a few commands you call by hand. Project specifics live in each project's local `ai-sdlc/` folder — this repo stays generic.
 
 ```
 plan (intake) → test (RED) → implement (GREEN/EDGE) → verify (gate) → independent check (gatekeeper) → hand-off
@@ -22,6 +22,7 @@ plan (intake) → test (RED) → implement (GREEN/EDGE) → verify (gate) → in
 |---|---|
 | `skills/run/` | `ai-sdlc:run` — router + `references/` (one per step) + `checklists/` (review checklists) |
 | `skills/init/` | `ai-sdlc:init` — bootstrap a project (`scripts/detect.sh` fingerprints the stack) |
+| `skills/{status,review,pr-fix,learn}/` | commands you call by hand (`/ai-sdlc:<name>`) — see *Commands* |
 | `agents/` | `dev` (test-first implementer) · `gatekeeper` (read-only verdict) · `fixer` (back to green) · `scout` (Haiku, read-only digests) |
 | `hooks/` | SessionStart state · Bash/Edit guards · post-edit lint · PreCompact snapshot · Stop gate reminder |
 | `gate/` | `sdlc-gate.sh` G0–G8 engine + `packs/` (node, prisma, flutter, android, ios) |
@@ -44,6 +45,15 @@ Then in the project run `/ai-sdlc:init`. It writes (all git-ignored / `.git/info
 `claude plugin marketplace update ai-sdlc-custom && claude plugin update ai-sdlc@ai-sdlc-custom` (Claude Code runs
 plugins from a versioned cache). Gate/bin changes take effect immediately — projects call `SDLC_CORE` directly.
 
+## Commands (called by hand, never by the model)
+They are `disable-model-invocation: true`: their descriptions are not in the context and they add no step to the pipeline — use them when you want them.
+| Command | What |
+|---|---|
+| `/ai-sdlc:status` | where the branch stands (task, last gate, review, e2e, rules/specs) and the one next step — `sdlc status`, read-only |
+| `/ai-sdlc:review [focus]` | only the gatekeeper on the current branch (code written outside the pipeline, a check before hand-off) |
+| `/ai-sdlc:pr-fix <PR>` | one round over a PR's review comments: scout digest → fixer → delta review → reply |
+| `/ai-sdlc:learn [focus]` | after a task: lessons into `project.md` Known traps / rules / specs, overlap-checked, written only with your OK |
+
 ## Project rules (architecture, conventions, golden files)
 Each project gets `ai-sdlc/rules/` (scaffolded and filled by `/ai-sdlc:init`, or by hand): `index.md`, `shared.md` (when 2+ apps),
 and per app `architecture.md`, `conventions.md`, `golden-files.md`, `testing.md`. Facts with paths, ≤ ~1.5 KB each.
@@ -65,7 +75,8 @@ Agents never start servers and never waive; when the environment is not ready th
 ## Evals (does the agent really follow the workflow?)
 `python3 evals/run.py list` · `python3 evals/run.py run basic --budget 1.5` · `run all`. Each scenario builds a throw-away git project, loads this checkout as the
 plugin, runs `claude -p` headless and asserts on the recorded tool calls and resulting files. Run it after changing a skill, agent or hook; compare cost/turns over time.
-A failing scenario keeps its fixture and transcript (`_transcript.jsonl`) for inspection.
+A failing scenario keeps its fixture and transcript (`_transcript.jsonl`) for inspection. `python3 evals/run.py dry-run all` costs nothing: it builds every fixture
+and checks it sets up what its scenario needs. Rules that matter also get a *competing* prompt — one asking for the forbidden shortcut (`bypass`).
 
 ## Measure once, review once
 Run the full gate once, after your last edit: lint/typecheck/tests are remembered for the identical code (`cached`), so the gatekeeper and any later call are free. Only changed code is measured again.
@@ -105,3 +116,8 @@ Exit 2 = blind gate (nothing verified).
 Write `gate/packs/<name>.sh` with `pack_<name>_env <app> <dir>` (and optional `pack_<name>_migration`), a checklist in
 `skills/run/checklists/`, a detector branch in `skills/init/scripts/detect.sh`, and a config example in
 `templates/project/sdlc.config.sh`. Add an eval scenario.
+
+## Credits
+Several ideas are adapted from [ECC](https://github.com/affaan-m/ECC) (MIT License, © 2026 Affaan Mustafa): the gatekeeper's finding rules and false-positive list
+(`code-reviewer`), security checklist items (`security-reviewer`, `security-review`), the bug path (`orch-fix-defect`), `/ai-sdlc:learn` (`learn-eval`),
+the "tried and failed" log (`save-session`), and competing-prompt evals (`skill-comply`). See `BACKLOG.md` for what was looked at and left out.

@@ -11,5 +11,6 @@ ai-sdlc/tasks/<TASK-ID>-<shortname>/
 - TASK-ID: next free `T-NNNN` (look at `ai-sdlc/tasks/` and `ai-sdlc/queue.md`). Branch: `<prefix><TASK-ID>-<shortname>`.
 - Add one row to `ai-sdlc/queue.md`.
 - 1 task = 1 branch = 1 hand-off (PR). Subtasks share the branch.
-- `resume`: read PROGRESS.md, then **verify with git** (branch exists? commits? pushed? PR?) before continuing; steps must be idempotent.
+- `resume`: read PROGRESS.md (its "Tried and failed" list too — don't repeat those), then **verify with git** (branch exists? commits? pushed? PR?) before continuing; steps must be idempotent.
+- An approach that failed (wrong fix, dead end, misleading error) goes into "Tried and failed" with the exact reason, in the same step it failed.
 - Run-states: TODO · IN_PROGRESS (+step) · BLOCKED (stops the chain) · NEEDS_HUMAN · LOCAL-DONE · DONE · STALE (no heartbeat > 30 min).

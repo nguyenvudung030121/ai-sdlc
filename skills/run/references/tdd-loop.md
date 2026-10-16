@@ -11,8 +11,8 @@ Run **only the test file(s) you wrote or changed** while building (e.g. `node --
 change, intake was wrong — go back, note why. After schema/codegen changes, regenerate before typechecking
 (stale generated code produces fake type errors).
 
-**EDGE.** Cover error and boundary branches: empty/null input, missing record, no permission, upstream failure
-(network, AI provider, storage). Every new `if/else` you wrote has a test that goes through it.
+**EDGE.** Cover error and boundary branches: empty/null input, boundaries (`>` vs `>=`, 0 / 1 / many), missing record, no permission, upstream failure
+(network, AI provider, storage), special characters (unicode, quotes) where text is parsed or stored. Every new `if/else` you wrote has a test that goes through it.
 
 **Always**
 - Measure, don't trust: the type checker is separate from some test runners (e.g. ts-jest without type-check) —

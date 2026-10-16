@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Deterministic checks for the gate engine, on a throw-away repo (no Claude, no network). Run before committing a change to gate/.
+# Deterministic checks for the gate engine and bin/sdlc, on a throw-away repo (no Claude, no network). Run before committing a change to gate/.
 #   G4: type errors that are identical at the merge base are a WARN (someone else's debt); errors the branch adds FAIL.
 set -uo pipefail
 CORE="$(cd "$(dirname "$0")/.." && pwd)"
@@ -46,5 +46,21 @@ if printf '%s\n' "$out" | grep -q '↳ src/old.ts'; then echo "FAIL  G4 listed t
 printf '%s\n' "src/old.ts(10,4): error TS2322: x" "src/old.ts(20,4): error TS2322: y" > web/errors.txt
 out="$(bash "$CORE/gate/sdlc-gate.sh" --prepush --quiet --no-cache 2>&1)"; ec=$?
 check "G4 one more error of an existing kind FAILs" 1 '1 type error\(s\) ADDED' "$ec" "$out"
+
+# bin/sdlc: a FULL task's risk class adds its checklists; status reports the branch, the task and the last gate.
+mkdir -p ai-sdlc/tasks/x
+printf '# Task x\n- Risk: `rbac, ai`\n' > ai-sdlc/tasks/x/index.md
+out="$(bash "$CORE/bin/sdlc" checklists-for-diff 2>&1)"; ec=$?
+check "checklists-for-diff adds security and ai-features for risk 'rbac, ai'" 0 '^ai-features core security $' "$ec" "$out"
+printf '# PROGRESS\n- Subtask: `S01` · Step: `BUILD`\n- Task run-state: `IN_PROGRESS`\n' > ai-sdlc/tasks/x/PROGRESS.md
+out="$(bash "$CORE/bin/sdlc" status 2>&1 | tr '\n' ' ')"; ec=$?
+check "status shows branch, task and last gate" 0 'branch:  feat/x .*task:    ai-sdlc/tasks/x · Task run-state: `IN_PROGRESS` · Subtask: `S01`.*gate:    last --prepush' "$ec" "$out"
+
+# e2e: a pass recorded before the last edit is STALE (mtime must read GNU and BSD stat right).
+printf "SDLC_E2E=auto\nAPP_web_E2E='true'\nAPP_web_SRC_RE='\\\\.ts\$'\n" >> ai-sdlc/sdlc.config.sh
+printf '%s|web|PASS|whole suite\n' "$(( $(date +%s) - 100 ))" > ai-sdlc/.state/last-e2e
+touch web/src/b.ts
+out="$(bash "$CORE/bin/sdlc" e2e status --machine 2>&1)"; ec=$?
+check "e2e pass older than the last edit is STALE" 0 '^web\|STALE\|' "$ec" "$out"
 
 exit $rc

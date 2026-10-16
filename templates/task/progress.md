@@ -11,4 +11,6 @@
 
 ## Event log (append-only: `<ISO8601> · <Snn> · <step> · <event>`)
 
+## Tried and failed (approach · exact reason — read on resume, don't retry)
+
 ## Waiting on a human

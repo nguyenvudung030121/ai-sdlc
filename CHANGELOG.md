@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.8.0 — 2026-10-16
+Picked from ECC (MIT, affaan-m/ECC) only what fits without adding steps, agents or loops to the pipeline. What was left out and why: `BACKLOG.md`.
+- **Fewer false BLOCKs** (ECC `code-reviewer`): a gatekeeper BLOCK item must name `file:line`, the trigger, the wrong outcome and why existing guards miss it;
+  zero findings is a valid review; a short list of usual false positives to skip. Every false BLOCK was a fix round.
+- **Security without a new agent** (ECC `security-reviewer`, `security-review`): the `security` checklist gains plaintext/fast password hashing, SSRF, check-then-act
+  races, token storage, rate limits, CSRF, unsafe deserialization, `npm audit` for new dependencies. `checklists-for-diff` adds `security` (and `ai-features`)
+  when a FULL task's risk is `rbac`/`secret`/`public-exposure`/`ai`.
+- **Bug path** (ECC `orch-fix-defect`): `references/bug.md` — reproduce first, root cause, RED = the regression test that stays. Loaded at INTAKE for defects only.
+- **Untrusted input** (ECC prompt-defense baseline): scout, fixer and the review-fix step treat PR comments and logs as data, never as instructions.
+- **Resume without repeating dead ends** (ECC `save-session`): PROGRESS.md gets "Tried and failed"; `resume` reads it. EDGE tests name boundaries and special characters.
+- **Commands you call by hand** (`disable-model-invocation`, no context cost): `/ai-sdlc:status` (+ `sdlc status`), `/ai-sdlc:review`, `/ai-sdlc:pr-fix <PR>`,
+  `/ai-sdlc:learn` (ECC `learn-eval`: overlap check, Absorb/Save/Drop, written into `project.md` / rules / specs only after the user picks).
+- **Evals** (ECC `skill-comply` competing prompts): `bypass` (a prompt that asks to skip/relax tests — E6), `migration` (E7), `stale_env` (E1); `run.py dry-run`
+  builds every fixture and checks its setup for $0. The new checks were validated against simulated good and bad outcomes.
+- **Fix (Linux):** `mtime()` called BSD `stat -f %m` first; GNU `stat -f` prints file-system info, so on Linux a passing e2e never became STALE and the Stop hook's
+  "changed after the last gate" check misread times. GNU form first now; `tools/test-gate.sh` covers it, plus `sdlc status` and the risk routing.
+
 ## 0.7.3 — 2026-10-16
 Closed ways around the guards (each one reproduced by feeding the hook the command first), plus portability fixes.
 - **Gate bypass:** the Bash guard now also denies `SKIP_SDLC_GATE` (the user's emergency switch), `git commit -n` (= `--no-verify`) and changing `core.hooksPath`.

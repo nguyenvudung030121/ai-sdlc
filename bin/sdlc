@@ -18,6 +18,7 @@
 #   specs status | scaffold | confirm <file|all>   (confirm is HUMAN ONLY)
 #   install-git-hooks         pre-commit (--fast) + pre-push (--prepush)
 #   doctor                    sanity-check config, commands and hooks
+#   status                    where this branch stands: task, last gate, review, e2e, rules/specs (read-only)
 set -uo pipefail
 CORE="$(cd "$(dirname "$0")/.." && pwd)"
 # shellcheck source=/dev/null
@@ -97,6 +98,13 @@ case "$cmd" in
       [ -z "$re" ] && continue; case "$re" in \#*) continue ;; esac
       printf '%s\n' "$files" | grep -qE "$re" && out="$out $names"
     done <<< "${SDLC_CHECKLIST_MAP:-}"
+    # FULL tasks: the task's risk class adds its checklists (the task folder is named like the branch without its prefix)
+    br="$(git rev-parse --abbrev-ref HEAD 2>/dev/null)"; tf="ai-sdlc/tasks/${br#"${SDLC_BRANCH_PREFIX:-feat/}"}/index.md"
+    if [ -f "$tf" ]; then
+      for r in $(sed -n 's/^- Risk:[^`]*`\([^`]*\)`.*/\1/p' "$tf" | head -1 | tr ',|' '  '); do
+        case "$r" in rbac|secret|public-exposure) out="$out security" ;; ai) out="$out ai-features security" ;; esac
+      done
+    fi
     printf '%s\n' $out | sort -u | tr '\n' ' '; echo ;;
   rules)
     RDIR="$ROOT/ai-sdlc/rules"
@@ -214,6 +222,30 @@ exec bash "\$(git rev-parse --show-toplevel)/ai-sdlc/bin/sdlc" gate $mode --quie
 EOF
       chmod +x "$hd/$name"; echo "installed $hd/$name ($mode)"
     done ;;
+  status)
+    cd "$ROOT" || exit 2
+    br="$(git rev-parse --abbrev-ref HEAD)"; ST="ai-sdlc/.state"
+    hm() { date -r "$1" '+%H:%M' 2>/dev/null || date -d "@$1" '+%H:%M' 2>/dev/null; }
+    code="$(changed_files | grep -vE '^ai-sdlc/|\.md$' || true)"
+    prot=""; printf ' %s ' "${SDLC_PROTECTED_BRANCHES:-main}" | grep -qF " $br " && prot=" (protected: branch off before editing code)"
+    echo "branch:  $br$prot · base ${SDLC_BASE_BRANCH:-main} · $(printf '%s\n' "$code" | grep -c . || true) changed code file(s)"
+    td="ai-sdlc/tasks/${br#"${SDLC_BRANCH_PREFIX:-feat/}"}"
+    if [ -f "$td/PROGRESS.md" ]; then
+      echo "task:    $td · $(grep -m1 -E 'Task run-state:' "$td/PROGRESS.md" | sed 's/^[-[:space:]]*//') · $(grep -m1 -E '^- Subtask:' "$td/PROGRESS.md" | sed 's/^[-[:space:]]*//')"
+    else echo "task:    no task folder (MICRO/LIGHT: the branch is the id)"; fi
+    if [ -f "$ST/last-gate" ]; then
+      read -r t mode fails < "$ST/last-gate"; newest=0
+      while IFS= read -r f; do [ -f "$f" ] || continue; m="$(stat -c %Y "$f" 2>/dev/null || stat -f %m "$f" 2>/dev/null || echo 0)"; [ "$m" -gt "$newest" ] && newest="$m"; done <<< "$code"
+      echo "gate:    last $mode at $(hm "$t") · FAIL=$fails$([ "$newest" -gt "$t" ] && echo ' · code changed since')"
+    else echo "gate:    not run in this checkout yet"; fi
+    echo "review:  $(bash "$0" review status 2>/dev/null | head -1)"
+    e="$(bash "$CORE/gate/e2e.sh" status 2>/dev/null)"
+    if [ -n "$e" ]; then printf '%s\n' "$e" | sed '1s/^/e2e:     /; 2,$s/^/         /'; else echo "e2e:     no app has e2e configured"; fi
+    for d in rules specs; do
+      [ -d "ai-sdlc/$d" ] || continue
+      c="$(find "ai-sdlc/$d" -name '*.md' ! -name index.md | while IFS= read -r f; do rule_status "$f"; done | sort | uniq -c | awk '{printf "%s%s %s", (NR>1 ? " · " : ""), $1, $2}')"
+      printf '%-8s %s\n' "$d:" "${c:-none yet}"
+    done; exit 0 ;;
   doctor)
     echo "core:    $CORE"
     echo "config:  $CONFIG $([ -f "$CONFIG" ] && echo ok || echo MISSING)"
@@ -229,6 +261,6 @@ EOF
       echo "specs:   $(find "$ROOT/ai-sdlc/specs" -name '*.md' ! -name index.md | while IFS= read -r f; do rule_status "$f"; done | sort | uniq -c | awk '{printf "%s %s · ", $1, $2}')(sdlc specs status)"
     else echo "specs:   none (sdlc specs scaffold)"; fi
     for h in pre-commit pre-push; do p="$(git -C "$ROOT" rev-parse --git-path "hooks/$h")"; case "$p" in /*) ;; *) p="$ROOT/$p";; esac; [ -x "$p" ] && echo "git hook $h: installed" || echo "git hook $h: missing (bash ai-sdlc/bin/sdlc install-git-hooks)"; done ;;
-  ""|-h|--help|help) sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//' ;;
+  ""|-h|--help|help) sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//' ;;
   *) echo "unknown command: $cmd"; exit 1 ;;
 esac

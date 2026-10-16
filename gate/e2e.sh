@@ -25,7 +25,7 @@ $a" ;; esac; done
 ev() { eval "printf '%s' \"\${APP_$1_$2:-}\""; }
 adir() { local d; d="$(ev "$1" DIR)"; printf '%s' "${d:-$1}"; }
 in_app() { local d; d="$(adir "$1")"; [ "$d" = "." ] && return 0; case "$2" in "$d"/*) return 0 ;; esac; return 1; }
-mtime() { stat -f %m "$1" 2>/dev/null || stat -c %Y "$1" 2>/dev/null || echo 0; }
+mtime() { stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null || echo 0; }   # GNU first: GNU `stat -f` prints file-system info
 branch() { git rev-parse --abbrev-ref HEAD; }
 
 changed() {

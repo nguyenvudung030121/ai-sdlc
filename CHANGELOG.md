@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.7.0 — 2026-10-16
+Measure real sessions.
+- `sdlc report [session|--list|--compare A B|--since T --until T]` (`tools/session_report.py`): reads the Claude Code session transcripts (and subagent transcripts) of the project and prints
+  time (wall / active / model API), cost, tokens (fresh input, cache read, output, in subagents), startup context size, tool calls, test/typecheck/lint/gate/e2e counts, gate runs served from memory,
+  gatekeeper/scout runs, workflow hook blocks, and **re-runs of a check with nothing written in between** (usually re-running to see more output) plus re-reads of an unchanged file. Local only.
+- First measurements on madison (before the new workflow): startup context 106–119k tokens in every session; in a feature session ~50% of check runs were re-runs with no write in between.
+
 ## 0.6.0 — 2026-10-16
 Measure once, review once.
 - Measured on a real run (one new function): 6 test/gate executions, 4 of them repeats (main agent re-ran the gate, the gatekeeper ran the gate again and then the suite itself).

@@ -5,6 +5,7 @@
 #   checklist <name>          print one review checklist
 #   checklists                list checklist names
 #   checklists-for-diff       checklist names relevant to the current diff (SDLC_CHECKLIST_MAP)
+#   report [session|--list|--compare A B|--since T --until T]   measure a real session: time, tokens, redundant test/gate runs
 #   review status|mark <PASS|BLOCK>   remember which exact code was last reviewed; `diff --since-review` shows only what changed after it
 #   diff [git-diff-args]      diff of this branch vs base (committed + working tree), e.g. diff --stat
 #   rules [path ...]          rule files relevant to the given paths (default: current diff), with status
@@ -37,6 +38,7 @@ app_dir() { eval "local d=\${APP_$1_DIR:-$1}"; printf '%s' "$d"; }
 cmd="${1:-}"; shift || true
 case "$cmd" in
   gate) exec bash "$CORE/gate/sdlc-gate.sh" "$@" ;;
+  report) exec python3 "$CORE/tools/session_report.py" --project-dir "$ROOT" "$@" ;;
   e2e) exec bash "$CORE/gate/e2e.sh" "$@" ;;
   bb)
     sub="${1:-}"
@@ -227,6 +229,6 @@ EOF
       echo "specs:   $(find "$ROOT/ai-sdlc/specs" -name '*.md' ! -name index.md | while IFS= read -r f; do rule_status "$f"; done | sort | uniq -c | awk '{printf "%s %s · ", $1, $2}')(sdlc specs status)"
     else echo "specs:   none (sdlc specs scaffold)"; fi
     for h in pre-commit pre-push; do p="$(git -C "$ROOT" rev-parse --git-path "hooks/$h")"; case "$p" in /*) ;; *) p="$ROOT/$p";; esac; [ -x "$p" ] && echo "git hook $h: installed" || echo "git hook $h: missing (bash ai-sdlc/bin/sdlc install-git-hooks)"; done ;;
-  ""|-h|--help|help) sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//' ;;
+  ""|-h|--help|help) sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//' ;;
   *) echo "unknown command: $cmd"; exit 1 ;;
 esac

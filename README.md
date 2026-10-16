@@ -28,6 +28,7 @@ plan (intake) → test (RED) → implement (GREEN/EDGE) → verify (gate) → in
 | `bin/sdlc` | dispatcher called through each project's `ai-sdlc/bin/sdlc` shim |
 | `pr/bitbucket.sh` | the only Bitbucket API client (token from `.env.sdlc`) |
 | `templates/` | project adapter, task folder, `rules/` and `specs/` templates |
+| `tools/` | `session_report.py` — measures real sessions (`sdlc report`) |
 | `evals/` | `run.py` automated behaviour evals + `scenarios.md` (manual checklist) |
 
 ## Install (per project, local scope)
@@ -70,6 +71,11 @@ A failing scenario keeps its fixture and transcript (`_transcript.jsonl`) for in
 Run the full gate once, after your last edit: lint/typecheck/tests are remembered for the identical code (`cached`), so the gatekeeper and any later call are free. Only changed code is measured again.
 The gatekeeper reviews each piece of code once; after a BLOCK and a fix it reviews just the delta (`sdlc diff --since-review`). Touching any source file means at least one gatekeeper review (the Stop hook enforces it).
 Change dependencies? `sdlc gate --no-cache` for one fresh measurement.
+
+## Measuring (does it really save time and tokens?)
+`bash ai-sdlc/bin/sdlc report` analyses the latest Claude Code session of the project (`report --list`, `report <id>`, `report --compare <idA> <idB>`, `--since/--until` to cut one task out of a long session).
+Watch: startup context · tokens · re-runs with nothing written in between · gate runs served from memory · gatekeeper runs (≈1 per task) · workflow hook blocks.
+Compare tasks of similar size, over several tasks; one session proves nothing. Session cost totals depend on session length, so compare ratios, not dollars.
 
 ## Cost and context
 Judging or writing agents (`dev`, `gatekeeper`, `fixer`) use the model you chose. Mechanical reading goes to `scout` (Haiku, read-only). Router and references load per step;

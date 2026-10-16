@@ -16,7 +16,10 @@ if [ -n "$tdir" ]; then
 fi
 
 # ── gate bypass & history rewriting ──────────────────────────────────────────
-m "(^|$S)--no-verify$E" && deny "--no-verify bypasses the gate. Fix what the gate reports; only the user may bypass (SKIP_SDLC_GATE=1)."
+m "(^|$S)--no-verify$E" && deny "--no-verify bypasses the gate. Fix what the gate reports; only the user may bypass it."
+m "git($S+-[Cc]$S+[^[:space:]]+)*$S+commit($S[^;&|]*)?$S-[a-zA-Z]*n[a-zA-Z]*$E" && deny "git commit -n is --no-verify: it bypasses the gate. Fix what the gate reports; only the user may bypass it."
+m "SKIP_SDLC_GATE" && deny "SKIP_SDLC_GATE switches the gate's git hooks off — it is the user's emergency switch. Fix what the gate reports."
+m "core\.hooksPath" && deny "Changing core.hooksPath switches the gate's git hooks off. Fix what the gate reports; only the user may bypass it."
 m "git$S+push($S[^;&|]*)?$S(-f|--force)$E" && deny "Force push is blocked. If the user explicitly asked, use --force-with-lease on your own feature branch."
 if [ "$SDLC_ACTIVE" = 1 ]; then
   for b in ${SDLC_PROTECTED_BRANCHES:-main master}; do
@@ -32,8 +35,11 @@ m "git$S+(checkout|restore)$S+(--[a-z-]+$S+)*(--$S+)?\.$E" && deny "This discard
 m "git$S+clean$S+-[a-zA-Z]*f" && deny "git clean -f deletes untracked files. Ask the user to run it if intended."
 m "git$S+stash$S+(drop|clear)" && deny "Dropping stashes loses work. Ask the user."
 
-# ── rules: only the user promotes drafts to confirmed ───────────────────────────
+# ── steps reserved for the user (confirm, waive, reset) or for the gatekeeper (review verdict) ─
 m "(sdlc|sdlc-gate)[^;&|]*--reset-baseline" && deny "Only the user can accept existing debt by resetting the baseline. Say which gate is red, that it is identical on the base branch, and let the user run the command."
+if m "sdlc[^;&|]*[[:space:]]review[[:space:]]+mark"; then   # agent_type is set by Claude Code when the call comes from a subagent
+  case "$(jget agent_type)" in gatekeeper|*:gatekeeper) ;; *) deny "Only the gatekeeper agent records a review verdict. Spawn ai-sdlc:gatekeeper; it marks the review it did." ;; esac
+fi
 m "sdlc[^;&|]*[[:space:]]e2e[[:space:]]+waive" && deny "Only the user can waive e2e. Report what is blocking it (NEEDS_HUMAN) instead."
 m "sdlc[^;&|]*[[:space:]](rules|specs)[[:space:]]+confirm" && deny "Only the user confirms rule/spec files. Tell them to run it themselves (in Claude Code: ! bash ai-sdlc/bin/sdlc <rules|specs> confirm <name|all>)."
 m "sed[^;&|]*status:[[:space:]]*confirmed" && m "ai-sdlc/(rules|specs)" && deny "Do not edit status by shell; only the user confirms rule/spec files."
@@ -44,12 +50,53 @@ mi "prisma$S+migrate$S+reset" && deny "prisma migrate reset wipes the database. 
 mi "prisma$S+db$S+push[^;&|]*(--force-reset|--accept-data-loss)" && deny "This prisma db push can drop data. Ask the user."
 mi "(drop$S+(table|database|schema)|truncate$S+(table$S+)?[a-z_\"]+)" && deny "Destructive SQL (DROP/TRUNCATE) needs explicit user approval."
 
-# ── secrets: never read .env* into the transcript ────────────────────────────
-for tok in $(printf '%s' "$c" | grep -oE '[^[:space:]"'"'"';|&<>]*\.env(\.[A-Za-z0-9_-]+)?([[:space:];|&]|$)' | tr -d ' ;|&'); do
-  case "$tok" in *.example|*.sample|*.template|baseline.env|*/baseline.env|ai-sdlc/*|*/ai-sdlc/*) continue ;; esac
-  m "(^|[;&|(]$S*|$S)(cat|less|more|head|tail|bat|strings|xxd|od|grep|rg|ag|awk|sed|source|\.|nl|cut|sort|diff|base64)$S[^;&|]*$(printf '%s' "$tok" | sed 's/[.[\*^$/]/\\&/g')" \
-    && deny "Reading '$tok' would put secrets into the transcript. Use the variable names only, or ask the user."
-done
+# ── secrets (.env*) and workflow state (ai-sdlc/.state, baseline) in shell commands ──
+# Best effort on the command text: each simple command is judged by its name. A segment naming a secret file may only
+# list/test it; one naming workflow state may only read it. Interpreters, copies and redirects into either are denied.
+SEGS="$(printf '%s\n' "$c" | sed -E 's/[0-9]*>&[0-9-]+//g; s/&?[0-9]*>[[:space:]]*\/dev\/null//g' | awk '{ gsub(/\$\(|`|\|\||&&|[;|&]/, "\n"); print }')"
+BLN="$(basename "${SDLC_BASELINE_FILE:-ai-sdlc/baseline.env}")"
+here() { case "$1" in "~"*) printf '%s' "$HOME${1#\~}" ;; /*) printf '%s' "$1" ;; *) printf '%s' "${tdir:-$CWD}/$1" ;; esac; }
+is_secret() { # <word> → 0 when it names an env/secret file (examples and templates are fine; <name>.env only if it exists — not process.env)
+  local w="${1%.}"
+  case "${w##*/}" in .env.example|.env.sample|.env.template|.env.defaults|baseline.env) return 1 ;; esac
+  case "$w" in ai-sdlc/*|*/ai-sdlc/*) return 1 ;; esac
+  case "${w##*/}" in .env|.env.*) return 0 ;; *.env) [ -f "$(here "$w")" ] ;; *) return 1 ;; esac
+}
+is_state() { # <word> → 0 when it names state that only the sdlc tools write
+  [ "$SDLC_ACTIVE" = 1 ] || return 1
+  case "$1" in *ai-sdlc/.state|*ai-sdlc/.state/*|"$BLN"|*/"$BLN") return 0 ;; esac
+  case "$1" in .state|.state/*|./.state|./.state/*) case "${tdir:-$CWD}" in */ai-sdlc) return 0 ;; esac ;; esac
+  return 1
+}
+head2() { # <segment> → "name arg1", without leading ( { ! and VAR=value prefixes
+  local s re='^[A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*[[:space:]]+(.*)$'
+  s="$(printf '%s' "$1" | sed -E 's/^[[:space:](){!]+//')"
+  while [[ $s =~ $re ]]; do s="${BASH_REMATCH[1]}"; done
+  printf '%s' "$s" | awk '{print $1, $2}'
+}
+while IFS= read -r seg; do
+  case "$seg" in *.env*|*.state*|*"$BLN"*) ;; *) continue ;; esac
+  sec=""; st=""; tgt=""
+  for w in $(printf '%s\n' "$seg" | LC_ALL=C tr -c 'A-Za-z0-9_./~@+-' '\n'); do
+    [ -z "$sec" ] && is_secret "$w" && sec="$w"
+    [ -z "$st" ] && is_state "$w" && st="$w"
+  done
+  [ -z "$sec$st" ] && continue
+  for t in $(printf '%s\n' "$seg" | grep -oE '>>?[[:space:]]*[^[:space:]<>|;&]+' | sed -E "s/^>>?[[:space:]]*//; s/[\"']//g"); do
+    { is_secret "$t" || is_state "$t"; } && tgt="$t"
+  done
+  read -r h1 h2 <<< "$(head2 "$seg")"
+  if [ -n "$sec" ]; then
+    case "$h1" in ls|stat|test|"["|"[["|file|wc|du) ok_sec=1 ;; git) case "$h2" in check-ignore|ls-files|status|commit) ok_sec=1 ;; *) ok_sec=0 ;; esac ;; *) ok_sec=0 ;; esac
+    { [ "$ok_sec" = 0 ] || [ -n "$tgt" ] || m "(^|$S|[|;&])xargs$E"; } \
+      && deny "'$sec' holds secrets: reading, copying or writing it by shell would put them into the transcript. Use the variable names only, or ask the user."
+  fi
+  if [ -n "$st" ]; then
+    case "$h1" in cat|ls|head|tail|wc|stat|file|grep|rg|diff|less|more|test|"["|"[[") ok_st=1 ;; *) ok_st=0 ;; esac
+    { [ "$ok_st" = 0 ] || [ -n "$tgt" ]; } \
+      && deny "'$st' is workflow state that only the sdlc tools write (gate, review, e2e, rules). Run the sdlc command; baselines move only with  gate --update-baseline  (tightens) or the user's  --reset-baseline ."
+  fi
+done <<< "$SEGS"
 
 # ── dependencies: adding a package needs the user's OK (asks, does not forbid) ──
 if ! hook_off DEPS; then

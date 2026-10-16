@@ -38,6 +38,7 @@ ask_dep() { # SDLC_DEPS_MODE=deny for non-interactive runs (scheduled agents, ev
   ask "$1"
 }
 mtime() { stat -f %m "$1" 2>/dev/null || stat -c %Y "$1" 2>/dev/null || echo 0; }
+hhmm() { date -r "$1" '+%H:%M' 2>/dev/null || date -d "@$1" '+%H:%M' 2>/dev/null; }   # epoch → HH:MM (BSD date -r, GNU date -d)
 
 # Re-evaluate project context for the repo a command really runs in (`cd <dir> && …`, `git -C <dir>`).
 # Outside any ai-sdlc project the branch/project rules switch off; universal safety rules still apply.

@@ -24,7 +24,7 @@ Everything this writes is **local**: never commit it, never edit the team's `.gi
      add a guardrail only with a file path proving it), `ai-sdlc/queue.md`, `ai-sdlc/data-state.md` if data-state is on.
    - `ai-sdlc/bin/sdlc` from `sdlc-shim` (chmod +x), `ai-sdlc/.gitignore` containing `.state/`.
    - `CLAUDE.local.md` from the template (≤ 40 lines: repo map + workflow pointer). If one exists, merge — keep the user's rules.
-   - `.claude/settings.local.json`: merge the template's permissions; if `CLAUDE.md` auto-load is large (detect output),
+   - `.claude/settings.local.json`: merge the template's permissions (both `allow` and the `.env` `deny` rules); if `CLAUDE.md` auto-load is large (detect output),
      propose adding it to `claudeMdExcludes` and listing it in `SDLC_WATCH_FILES` — only with the user's OK.
 4. **Keep it out of git:** for every path the detect output marks `NO` under ignored-by-git, append it to `.git/info/exclude`.
 5. **History for the adapter:** `git init` inside `ai-sdlc/` (local only, no remote) and commit the initial state.

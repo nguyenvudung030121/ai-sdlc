@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.7.3 — 2026-10-16
+Closed ways around the guards (each one reproduced by feeding the hook the command first), plus portability fixes.
+- **Gate bypass:** the Bash guard now also denies `SKIP_SDLC_GATE` (the user's emergency switch), `git commit -n` (= `--no-verify`) and changing `core.hooksPath`.
+- **Workflow state is written only by the sdlc tools:** a shell command that names `ai-sdlc/.state/` or `baseline.env` may only read it (`cat`, `ls`, `grep`, …);
+  redirects, `tee`, `sed -i`, `cp`, `touch`, interpreters are denied. The Edit/Write guard denies `ai-sdlc/.state/` too. Before, an agent could write
+  `e2e-waiver`, `reviewed-tree` or a looser baseline directly.
+- **`sdlc review mark` only inside the gatekeeper** (the hook reads `agent_type`, which Claude Code sets for subagent calls). The main agent could mark its own
+  code reviewed and silence the Stop hook.
+- **Secrets in shell commands:** each simple command is judged by its name; one that names a `.env*` file (examples excepted; `<name>.env` only when it exists, so `process.env` is fine) may only list/test it.
+  Interpreter one-liners (`python3 -c "open('.env')"`, `node -e …`), copies, `$(cat .env)` and `xargs` no longer get through. The project template adds native
+  `Read(.env…)` deny rules (they also cover `cat`/`head`/redirects in Bash). Still best effort: the sandbox is in `BACKLOG.md`.
+- `tools/test-hooks.sh`: deterministic deny/ask/allow checks for guard-bash and guard-edit (all the cases above, plus false-positive guards such as `process.env`, `.env.example`).
+- **Portability:** `date -r <epoch>` is BSD-only — on Linux the "cached … at HH:MM" time and the PreCompact gate time were empty (`hhmm` helper with a GNU fallback).
+  `tools/lint-shell.sh` used `grep -P`, which macOS grep does not have, so its bash-3.2 check silently never ran on macOS; it uses perl now.
+- **Worktrees:** `levels.md` advised worktree isolation for parallel `dev` agents, but Claude Code worktrees check out tracked files only (the local `ai-sdlc/` is
+  missing) and branch from the default branch. FULL subtasks now run one after another on the task branch; parallel worktrees are in `BACKLOG.md`.
+- `BACKLOG.md`: additions deliberately not built yet (skills, agents, GitHub PRs, CI mode, stacks, evals).
+
 ## 0.7.2 — 2026-10-16
 Someone else's red gate no longer blocks your branch (found on madison: 4 type errors merged into `dev` by another dev made every branch red and stopped e2e).
 - **G4 typecheck compares with the merge base.** Above the baseline it re-runs the typecheck once per base commit in a throw-away worktree (cached in `ai-sdlc/.state/`) and fails only for

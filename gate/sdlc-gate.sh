@@ -47,6 +47,7 @@ warn() { printf '[ WARN ] %s\n' "$*"; WARNS=$((WARNS+1)); RAN=$((RAN+1)); }
 skip() { [ "$QUIET" = 1 ] || printf '[ SKIP ] %s\n' "$*"; }
 hdr()  { [ "$QUIET" = 1 ] || printf '\n── %s\n' "$*"; }
 strip_ansi() { LC_ALL=C sed -e $'s/\x1b\\[[0-9;]*[A-Za-z]//g'; }
+hhmm() { date -r "$1" '+%H:%M' 2>/dev/null || date -d "@$1" '+%H:%M' 2>/dev/null; }   # epoch → HH:MM (BSD date -r, GNU date -d)
 appvar() { eval "printf '%s' \"\${APP_$1_$2:-}\""; }   # appvar <app> <FIELD>
 basevar() { eval "printf '%s' \"\${BASELINE_$1_$2:-}\""; }  # basevar <METRIC> <app>
 
@@ -224,7 +225,7 @@ if [ "$RANK" -ge 2 ] && [ "$NO_CACHE" = 0 ] && [ "$UPDATE_BASELINE" = 0 ]; then
 fi
 if [ "$CACHE_HIT" = 1 ]; then
   hdr "G3 LINT · G4 TYPECHECK · G5 TEST — remembered"
-  RAN=$((RAN+1)); printf '[ OK ]   %s\n' "G3/G4/G5: cached — this exact code, config and baseline already passed ${CACHE_HIT_INFO#*|} at $(date -r "${CACHE_HIT_INFO%%|*}" '+%H:%M' 2>/dev/null) (key $CACHE_KEY). Not measured again; --no-cache forces it"
+  RAN=$((RAN+1)); printf '[ OK ]   %s\n' "G3/G4/G5: cached — this exact code, config and baseline already passed ${CACHE_HIT_INFO#*|} at $(hhmm "${CACHE_HIT_INFO%%|*}") (key $CACHE_KEY). Not measured again; --no-cache forces it"
 else
 # ── G3 LINT (changed files only) ───────────────────────────────────────────────
 hdr "G3 LINT — changed files must be lint-clean (never a --fix script)"

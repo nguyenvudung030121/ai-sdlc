@@ -4,7 +4,7 @@
 |---|---|---|---|
 | When | **no source file touched**: docs, config, assets, i18n JSON, comments in non-source files | 1 surface · risk `none` · no UNKNOWN data-state area · one session | ≥2 surfaces · OR risk ≠ `none` · OR touches UNKNOWN area · OR multi-session |
 | Paperwork | none | none — the branch name is the id | task folder: `index.md` + `PROGRESS.md` + `Snn-*.md` |
-| Who codes | you | you | one `dev` agent per subtask (parallel only if independent; use worktree isolation for parallel runs) |
+| Who codes | you | you | one `dev` agent per subtask, one after another on the task branch — not in worktrees (they check out tracked files only, so the local `ai-sdlc/` is missing, and they branch from the default branch) |
 | Tests | none required | test-first where the app has a runner | test-first + edge branches; impact analysis |
 | Plan approval | no | no | **yes** — present the plan at the end of INTAKE, wait for the user's ok |
 | Gate | `--fast` | `--full` | `--full` |

@@ -24,8 +24,8 @@ Already correct (SKIP): `<file:line>` — why.
 |---|---|---|---|---|---|---|
 | S01-backend-<slug> | backend | NEW | REAL | none | — | TODO |
 
-## 4. Order / parallelism
-<S01 → S02 …; which can run in parallel (worktree)>
+## 4. Order
+<S01 → S02 …; subtasks run one after another on the task branch>
 
 ## 5. Done when
 - [ ] Every subtask DONE · nothing in the request left uncovered · no extra components

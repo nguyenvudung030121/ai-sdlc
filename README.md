@@ -28,7 +28,7 @@ plan (intake) → test (RED) → implement (GREEN/EDGE) → verify (gate) → in
 | `bin/sdlc` | dispatcher called through each project's `ai-sdlc/bin/sdlc` shim |
 | `pr/bitbucket.sh` | the only Bitbucket API client (token from `.env.sdlc`) |
 | `templates/` | project adapter, task folder, `rules/` and `specs/` templates |
-| `tools/` | `session_report.py` — measures real sessions (`sdlc report`) |
+| `tools/` | `session_report.py` — measures real sessions (`sdlc report`) · `lint-shell.sh`, `test-gate.sh`, `test-hooks.sh` — checks for the core's own scripts |
 | `evals/` | `run.py` automated behaviour evals + `scenarios.md` (manual checklist) |
 
 ## Install (per project, local scope)
@@ -85,12 +85,16 @@ rules/specs are listed by touched path; long logs and PR threads are digested by
 Lint (G3) and typecheck (G4) fail only for errors a change **adds**, judged against the merge base: G3 per changed file, G4 by re-running the typecheck once per base commit in a
 throw-away worktree (`APP_<id>_TYPECHECK_BASE_LINKS`, default `node_modules`, links installed/generated folders into it). Errors already on the base branch are a WARN that names the files and
 their last author, so someone else's debt neither blocks the branch nor its e2e run. The test baseline (G5) is a ratchet; a baseline is reset only by the user with
-`bash ai-sdlc/bin/sdlc gate --full --reset-baseline` (agents are blocked from doing it). Before committing a change to the core's scripts run `bash tools/lint-shell.sh` and `bash tools/test-gate.sh`.
+`bash ai-sdlc/bin/sdlc gate --full --reset-baseline` (agents are blocked from doing it). Before committing a change to the core's scripts run `bash tools/lint-shell.sh`, `bash tools/test-gate.sh` and `bash tools/test-hooks.sh`.
 
 ## Hook switches
 In non-interactive runs (scheduled agents, evals, CI) set `SDLC_DEPS_MODE=deny` — the dependency hook then denies instead of asking, because nobody can answer a prompt there.
 `SDLC_HOOKS=off` disables all hooks; `SDLC_HOOK_<BASH|EDIT|READ|DEPS|RULESREAD|POSTLINT|SESSION|COMPACT|STOPGATE|REVIEWNAG>=off` disables one
-(set in `.claude/settings.local.json` → `env`). Git hooks: `SKIP_SDLC_GATE=1 git commit …` (humans only).
+(set in `.claude/settings.local.json` → `env`). Git hooks: `SKIP_SDLC_GATE=1 git commit …` (humans only — the Bash guard denies it to agents, like `--no-verify`, `commit -n` and `core.hooksPath`).
+
+What the guards hold for agents: a shell command that names a secret file (`.env*`, examples excepted) may only list or test it; workflow state (`ai-sdlc/.state/`,
+`baseline.env`) is written only by the `sdlc` tools; `sdlc review mark` works only inside the gatekeeper (hooks get `agent_type` from Claude Code). The project template
+also denies `Read(.env…)` natively. The Bash guard reads the command text, so it is best effort — OS-level enforcement is the Claude Code sandbox (see `BACKLOG.md`).
 
 ## Gates
 G0 env · G1 trace tag · G2 secrets · G3 lint (changed files) · G4 typecheck ratchet · G5 test ratchet ·

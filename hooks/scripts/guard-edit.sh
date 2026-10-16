@@ -32,6 +32,8 @@ case "$REL" in
     fi ;;
 esac
 
+case "$REL" in ai-sdlc/.state/*) deny "ai-sdlc/.state/ is written only by the sdlc tools (gate, review, e2e, rules). Run the sdlc command instead of editing its state." ;; esac
+
 if [ "$REL" = "${SDLC_BASELINE_FILE:-ai-sdlc/baseline.env}" ] && [ "${SDLC_ALLOW_BASELINE_EDIT:-0}" != 1 ]; then
   deny "baseline.env is ratchet-only: run 'bash ai-sdlc/bin/sdlc gate --full --update-baseline' (it never loosens). Raising a baseline needs the user's OK."
 fi

@@ -20,7 +20,7 @@ Load only the reference for the step you are on (`references/…` paths are unde
 | 3 | BUILD | RED → GREEN → EDGE. LIGHT: do it yourself. FULL: one `ai-sdlc:dev` agent per subtask/surface, give it a context pack. | `references/tdd-loop.md` |
 | 4 | VERIFY | **Once, after your last edit:** `sdlc gate --full --e2e --quiet` — unit gates first, then e2e runs automatically when applicable; read G0 first. The result is remembered for identical code, so the gatekeeper and later calls do not repeat it. | `references/verify.md` |
 | 5 | RECORD | LIGHT/FULL: save what you learned (user's answers, rules found in code, behavior this task changed) into `ai-sdlc/specs/` as draft, each line with its source. | `references/record-specs.md` |
-| 6 | GATEKEEP | LIGHT/FULL: spawn the `ai-sdlc:gatekeeper` agent (independent context). BLOCK ⇒ fix (or `ai-sdlc:fixer`) and repeat 4-6. | — |
+| 6 | GATEKEEP | LIGHT/FULL: spawn the `ai-sdlc:gatekeeper` agent (independent context) and wait for it — not in the background; a hook records its verdict when it finishes. BLOCK ⇒ fix (or `ai-sdlc:fixer`) and repeat 4-6. | — |
 | 7 | HAND-OFF | Commit on the feature branch. PR only if `SDLC_PR=bitbucket` or the user asks. Bot review comments ⇒ `ai-sdlc:fixer`. | `references/pr-bitbucket.md` · `references/review-fix.md` |
 
 Agents that judge or write (`ai-sdlc:dev`, `ai-sdlc:gatekeeper`, `ai-sdlc:fixer`) inherit the session model — the user controls it with `/model` or `CLAUDE_CODE_SUBAGENT_MODEL`.

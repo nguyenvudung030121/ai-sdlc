@@ -38,32 +38,5 @@ if [ "$REL" = "${SDLC_BASELINE_FILE:-ai-sdlc/baseline.env}" ] && [ "${SDLC_ALLOW
   deny "baseline.env is ratchet-only: run 'bash ai-sdlc/bin/sdlc gate --full --update-baseline' (it never loosens). Raising a baseline needs the user's OK."
 fi
 
-IMMUTABLE="${SDLC_IMMUTABLE_GLOBS:-}"
-[ -n "${PRISMA_MIGRATIONS:-}" ] && IMMUTABLE="$IMMUTABLE $PRISMA_MIGRATIONS/*/migration.sql"
-if [ -n "$IMMUTABLE" ]; then
-  # Immutable = already on the base branch; files added on this feature branch stay editable until merged.
-  REF="$(git -C "$ROOT" merge-base HEAD "${SDLC_BASE_BRANCH:-main}" 2>/dev/null || echo HEAD)"
-  for g in $IMMUTABLE; do
-    # shellcheck disable=SC2254
-    case "$REL" in $g)
-      git -C "$ROOT" cat-file -e "$REF:$REL" 2>/dev/null && deny "$REL is already on ${SDLC_BASE_BRANCH:-main} and immutable. Add a new migration instead." ;;
-    esac
-  done
-fi
-
-git -C "$ROOT" check-ignore -q "$REL" 2>/dev/null && exit 0
-if ! hook_off RULESREAD && [ -d "$ROOT/ai-sdlc/rules" ]; then
-  case "$REL" in
-    *.md|*.txt|ai-sdlc/*|*.json|*.yml|*.yaml|*.lock) ;;
-    *)
-      if grep -rqE '^status:[[:space:]]*(draft|confirmed)' "$ROOT/ai-sdlc/rules" 2>/dev/null \
-         && [ ! -f "$ROOT/ai-sdlc/.state/rules-read.$(printf '%s' "$BRANCH" | tr '/' '_')" ]; then
-        deny "Read this project's rules before changing code: run  bash ai-sdlc/bin/sdlc rules $REL  (and  bash ai-sdlc/bin/sdlc specs $REL ), follow the golden files and conventions it lists, then retry this edit."
-      fi ;;
-  esac
-fi
-if [ -n "$BRANCH" ] && is_protected "$BRANCH"; then
-  case "$REL" in *.md) exit 0 ;; esac
-  deny "On protected branch '$BRANCH'. First: git checkout -b ${SDLC_BRANCH_PREFIX:-feat/}<slug> (from an up-to-date ${SDLC_BASE_BRANCH:-main})."
-fi
+edit_path_checks "$REL"   # immutable files, rules read first, protected branch (shared with shell writes: lib.sh)
 exit 0

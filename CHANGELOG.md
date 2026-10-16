@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.8.2 — 2026-10-16
+First real measurements (Sonnet 5.5, `evals/run.py` + the new `evals/bench.py`); every fix below was found by them. Numbers: `evals/results.md`.
+- **Shell writes follow the Edit/Write rules.** In the benchmark the agent wrote every file with `cat > file <<EOF`, `tee` and `sed -i` — no Edit/Write call —
+  so the protected-branch, rules-read-first and immutable-file guards never ran. The Bash guard now applies the same path rules (shared `edit_path_checks` in
+  `lib.sh`) to redirect, `tee`, `touch`, `cp`/`mv`/`install` and `sed`/`perl -i` targets; heredoc bodies and quoted text are not commands. A command that creates
+  the branch or runs `sdlc rules` first is judged on that. Writes from inside `python`/`node` scripts are still not seen (BACKLOG: sandbox).
+- **The gatekeeper's verdict is recorded by a SubagentStop hook** (`review-verdict.sh`). The gatekeeper had forgotten `review mark`, the Stop hook then asked for a
+  review that had already happened, and the task paid for a second gatekeeper run. GATEKEEP now waits for the gatekeeper in the foreground.
+  Benchmark, same task: 78 s / $0.31 / 23 tool calls / 2 reviews → 51 s / $0.19 / 13 tool calls / 1 review.
+- **A red gate line no longer ends the review**, and a confirmed spec line counts as proof of the expected behavior: with the 0.8.0 finding rules the gatekeeper had
+  demoted a real boundary bug (`> 100` against a confirmed "100 or more") to MEDIUM because "the AC could not be confirmed". `review_bug` now has a green gate (its
+  planted tag was wrong), so a BLOCK must come from the judgment, and checks that the bug is a HIGH/CRITICAL item and that the verdict was recorded — 3/3 runs pass.
+- **Dependency guard false positive:** `npm install 2>&1 | tail -5` was read as "add package 2" and denied (found by `stale_env`). Redirections are stripped first.
+- `evals/bench.py`: the same realistic task with and without the plugin, hidden acceptance tests written after the run, time/cost/tokens/tool calls/quality/steps.
+- Evals count shell writes as source edits (the "branch before the first edit" checks were vacuous when no Edit call happened).
+- CI: `.github/workflows/checks.yml` runs lint-shell, test-gate, test-hooks and the eval dry-run on Linux and macOS (bash 3.2, BSD tools); actions on v5.
+
 ## 0.8.1 — 2026-10-16
 Stack checklists checked against ECC's reviewer agents and pattern skills; only bug classes were taken (style rules ECC rates HIGH, like function length, were left out
 so they cannot turn into BLOCK rounds).

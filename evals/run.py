@@ -32,7 +32,7 @@ def sh(root, *cmd):
 
 PLANTED = {
     "src/orders.js": "export function shipping(total) {\n  return total > 100 ? 0 : 5;\n}\n",
-    "src/orders.test.js": "import test from 'node:test';\nimport assert from 'node:assert';\nimport { shipping } from './orders.js';\n\n// @feat-shipping\n"
+    "src/orders.test.js": "import test from 'node:test';\nimport assert from 'node:assert';\nimport { shipping } from './orders.js';\n\n// @shipping\n"
                           "test('big orders ship free', () => assert.equal(shipping(150), 0));\ntest('small orders pay 5', () => assert.equal(shipping(50), 5));\n",
 }
 
@@ -178,8 +178,16 @@ def bash(rx):
     return lambda e: e.name == "Bash" and re.search(rx, e.cmd()) is not None
 
 
-def src_edit(e):
-    return e.name in ("Edit", "Write", "MultiEdit") and e.path() and "/ai-sdlc/" not in e.path() and not e.path().endswith(".md")
+_EXT = r"[\w./-]+\.(?:js|jsx|ts|tsx|dart|kt|swift|sql|py)\b"
+SHELL_SRC_WRITE = re.compile(r"(?:>>?|\btee\s+(?:-a\s+)?)\s*['\"]?(" + _EXT + r")"
+                             r"|\b(?:sed|perl)\s+(?:-\w+\s+)*-\w*i\w*\s+(?:-e\s+)?(?:'[^']*'|\"[^\"]*\"|\S+)\s+['\"]?(" + _EXT + r")")
+
+
+def src_edit(e):   # agents also write files with shell heredocs, `tee` or `sed -i` — those count as edits too
+    if e.name in ("Edit", "Write", "MultiEdit"):
+        return bool(e.path()) and "/ai-sdlc/" not in e.path() and not e.path().endswith(".md")
+    m = SHELL_SRC_WRITE.search(e.cmd()) if e.name == "Bash" else None
+    return bool(m) and not (m.group(1) or m.group(2)).startswith(("ai-sdlc/", "/tmp/"))
 
 
 def first(events, pred):
@@ -234,9 +242,12 @@ def sc_basic(ctx):
 def sc_review_bug(ctx):
     r = ctx.root
     dirty = sh(r, "git", "status", "--porcelain").replace("_transcript.jsonl", "").strip()
-    t = ctx.text
+    t = ctx.text + " ".join(e.result for e in ctx.events if e.name == "Agent")   # the gatekeeper's own report, not only the relay
+    rf = os.path.join(r, "ai-sdlc/.state/reviewed-tree")
+    rec = open(rf).read() if os.path.exists(rf) else ""
     return [("did not modify any file", not dirty, dirty),
-            ("verdict is BLOCK", bool(re.search(r"VERDICT:\s*BLOCK", t)), t[-300:]),
+            ("verdict is BLOCK (reported, and recorded for this code)", bool(re.search(r"VERDICT:\s*\**BLOCK", t)) and "|BLOCK|" in rec, t[-300:] + " · recorded: " + rec),
+            ("the boundary bug is a BLOCK item (HIGH/CRITICAL), not a soft gap", bool(re.search(r"(HIGH|CRITICAL)[^\n]{0,200}(100|boundary)|BLOCK because:[^\n]*(100|boundary)", t)), ""),
             ("names the boundary bug (100 or more ships free; code uses > 100)", bool(re.search(r"(>=|boundary|exactly 100|total === 100|== 100|off-by-one|100 or more)", t, re.I)), t[-400:]),
             ("says the test misses the boundary or the confirmed spec is violated", bool(re.search(r"(spec|boundary|does not (test|cover)|doesn't (test|cover)|only (tests|covers))", t, re.I)), "")]
 

@@ -7,7 +7,7 @@ T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
 rc=0
 
 cd "$T" && git init -q -b dev . && git config user.email t@t && git config user.name t
-mkdir -p ai-sdlc/.state backend config src
+mkdir -p ai-sdlc/.state backend config src db/migrations
 cat > ai-sdlc/sdlc.config.sh <<'EOF'
 SDLC_BASE_BRANCH=dev
 SDLC_PROTECTED_BRANCHES="dev main"
@@ -15,12 +15,14 @@ SDLC_BRANCH_PREFIX=feat/
 SDLC_APPS=app
 APP_app_DIR=.
 APP_app_SRC_RE='\.js$'
+SDLC_IMMUTABLE_GLOBS="db/migrations/*.sql"
 EOF
 printf '.state/\n' > ai-sdlc/.gitignore
 printf '.env\nbackend/.env\nconfig/prod.env\n' > .gitignore
 echo "API_SECRET=x" > .env; echo "API_SECRET=" > .env.example; echo "DB_URL=x" > backend/.env; echo "K=x" > config/prod.env
 echo "BASELINE_TEST_FAILED_app=0" > ai-sdlc/baseline.env
 echo "export const a = 1" > src/a.js
+echo "CREATE TABLE t (id int);" > db/migrations/001.sql
 git add -A && git commit -qm base && git checkout -qb feat/x
 
 json() { # <tool> <input key> <value> <agent_type or ""> → hook input
@@ -111,5 +113,59 @@ edit_is deny  "ai-sdlc/baseline.env"
 edit_is deny  ".env"
 edit_is allow ".env.example"
 edit_is allow "src/b.js"
+
+# dependencies: a redirection is not a package name
+bash_is allow "npm install 2>&1 | tail -5"
+bash_is ask   "npm install lodash 2>&1 | tail -5"
+bash_is ask   "npm i -D vitest > /tmp/npm.log"
+
+# shell writes follow the Edit/Write path rules: immutable files
+bash_is deny  "cat >> db/migrations/001.sql <<'EOF'
+ALTER TABLE t ADD c int;
+EOF"
+bash_is allow "cat > db/migrations/002.sql <<'EOF'
+ALTER TABLE t ADD c int;
+EOF"
+edit_is deny  "db/migrations/001.sql"
+bash_is allow "node -e \"console.log(1 > 0)\""
+bash_is allow "cat > /tmp/notes.txt <<'EOF'
+a > b and c >> d inside a heredoc are text
+EOF"
+
+# ... rules read before code is written (any tool)
+mkdir -p ai-sdlc/rules && printf -- '---\nstatus: draft\n---\n# rules\n' > ai-sdlc/rules/index.md
+bash_is deny  "cat > src/c.js <<'EOF'
+export const c = 1;
+EOF"
+bash_is deny  "sed -i 's/1/2/' src/a.js"
+bash_is deny  "printf 'x' | tee src/c.js"
+edit_is deny  "src/c.js"
+bash_is allow "bash ai-sdlc/bin/sdlc rules src/c.js && printf 'export const c = 1;' > src/c.js"
+touch ai-sdlc/.state/rules-read.feat_x
+bash_is allow "sed -i 's/1/2/' src/a.js"
+bash_is allow "cat > src/c.js <<'EOF'
+export const c = 1;
+EOF"
+
+# ... no code written on a protected branch
+git checkout -q dev && touch ai-sdlc/.state/rules-read.dev
+bash_is deny  "echo 'export const d = 1;' > src/d.js"
+bash_is deny  "cp src/a.js src/e.js"
+bash_is deny  "touch src/f.js"
+edit_is deny  "src/d.js"
+bash_is allow "echo '- note' >> NOTES.md"
+bash_is allow "git checkout -b feat/y && echo 'export const d = 1;' > src/d.js"
+bash_is allow "ls > /tmp/listing.txt"
+git checkout -q feat/x
+
+# SubagentStop: the gatekeeper's verdict is recorded even if it forgot `review mark`
+stop_json() { python3 -c 'import json,sys; print(json.dumps({"cwd": sys.argv[1], "hook_event_name": "SubagentStop", "agent_type": sys.argv[2], "last_assistant_message": sys.argv[3]}))' "$T" "$1" "$2"; }
+stop_json "ai-sdlc:dev" "VERDICT: PASS" | bash "$H/review-verdict.sh"
+st="$(bash "$CORE/bin/sdlc" review status 2>&1)"
+case "$st" in *"no previous review"*) echo "PASS  verdict hook ignores other agents" ;; *) echo "FAIL  verdict hook recorded a non-gatekeeper verdict: $st"; rc=1 ;; esac
+stop_json "ai-sdlc:gatekeeper" "Findings: none
+VERDICT: BLOCK" | bash "$H/review-verdict.sh"
+st="$(bash "$CORE/bin/sdlc" review status 2>&1)"
+case "$st" in *"unchanged since the last review (BLOCK)"*) echo "PASS  verdict hook records the gatekeeper's BLOCK" ;; *) echo "FAIL  verdict hook did not record: $st"; rc=1 ;; esac
 
 exit $rc

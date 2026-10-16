@@ -40,6 +40,41 @@ ask_dep() { # SDLC_DEPS_MODE=deny for non-interactive runs (scheduled agents, ev
 mtime() { stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null || echo 0; }   # GNU first: GNU `stat -f` prints file-system info
 hhmm() { date -r "$1" '+%H:%M' 2>/dev/null || date -d "@$1" '+%H:%M' 2>/dev/null; }   # epoch → HH:MM (BSD date -r, GNU date -d)
 
+# Path rules for writing a file — used by guard-edit (Edit/Write) and guard-bash (redirects, tee, sed -i, cp/mv/touch targets).
+# <path relative to ROOT>. Denies (and exits) on a violation. EDIT_SKIP_BRANCH=1 / EDIT_SKIP_RULES=1 when the same shell command
+# first creates the feature branch or runs `sdlc rules` (the hook sees the state before the command runs).
+edit_path_checks() {
+  local rel="${1#./}" g ref imm="${SDLC_IMMUTABLE_GLOBS:-}"
+  [ "$SDLC_ACTIVE" = 1 ] || return 0
+  [ -n "${PRISMA_MIGRATIONS:-}" ] && imm="$imm $PRISMA_MIGRATIONS/*/migration.sql"
+  if [ -n "$imm" ]; then
+    # Immutable = already on the base branch; files added on this feature branch stay editable until merged.
+    ref="$(git -C "$ROOT" merge-base HEAD "${SDLC_BASE_BRANCH:-main}" 2>/dev/null || echo HEAD)"
+    for g in $imm; do
+      # shellcheck disable=SC2254
+      case "$rel" in $g)
+        git -C "$ROOT" cat-file -e "$ref:$rel" 2>/dev/null && deny "$rel is already on ${SDLC_BASE_BRANCH:-main} and immutable. Add a new migration instead." ;;
+      esac
+    done
+  fi
+  git -C "$ROOT" check-ignore -q "$rel" 2>/dev/null && return 0
+  if ! hook_off RULESREAD && [ "${EDIT_SKIP_RULES:-0}" != 1 ] && [ -d "$ROOT/ai-sdlc/rules" ]; then
+    case "$rel" in
+      *.md|*.txt|ai-sdlc/*|*.json|*.yml|*.yaml|*.lock) ;;
+      *)
+        if grep -rqE '^status:[[:space:]]*(draft|confirmed)' "$ROOT/ai-sdlc/rules" 2>/dev/null \
+           && [ ! -f "$ROOT/ai-sdlc/.state/rules-read.$(printf '%s' "$BRANCH" | tr '/' '_')" ]; then
+          deny "Read this project's rules before changing code: run  bash ai-sdlc/bin/sdlc rules $rel  (and  bash ai-sdlc/bin/sdlc specs $rel ), follow the golden files and conventions it lists, then retry this edit."
+        fi ;;
+    esac
+  fi
+  if [ "${EDIT_SKIP_BRANCH:-0}" != 1 ] && [ -n "$BRANCH" ] && is_protected "$BRANCH"; then
+    case "$rel" in *.md) return 0 ;; esac
+    deny "On protected branch '$BRANCH'. First: git checkout -b ${SDLC_BRANCH_PREFIX:-feat/}<slug> (from an up-to-date ${SDLC_BASE_BRANCH:-main})."
+  fi
+  return 0
+}
+
 # Re-evaluate project context for the repo a command really runs in (`cd <dir> && …`, `git -C <dir>`).
 # Outside any ai-sdlc project the branch/project rules switch off; universal safety rules still apply.
 retarget() {

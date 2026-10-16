@@ -3,7 +3,7 @@
 Not bugs: things the workflow does not do yet. Pick one up when a project or a measurement (`sdlc report`, evals) asks for it.
 
 ## Enforcement
-- **Claude Code sandbox for Bash** — OS-level file/network limits. The Bash guard reads command text and is best effort (an obfuscated or
+- **Claude Code sandbox for Bash** — OS-level file/network limits (also the only way to see writes made from inside `python`/`node` scripts). The Bash guard reads command text and is best effort (an obfuscated or
   computed command still gets through); the sandbox is the real boundary for `.env` reads and writes into `ai-sdlc/.state/`.
 
 ## Agents
@@ -19,6 +19,9 @@ Not bugs: things the workflow does not do yet. Pick one up when a project or a m
 - **Checklists** — `api-contract` (versioning, breaking changes), `observability`; release / deploy / rollback beyond the change-impact note.
 
 ## Evals
+- **A benchmark task with a trap** (a rule the project states that plain runs tend to break, or an ambiguous boundary) — the current bench task is
+  well specified, so plain Claude also passes 8/8 and the bench shows the workflow's cost, not its catch rate. The catches are measured by `review_bug`, `bypass` & co.
+- Repeat `bench.py` (≥ 3 pairs) and report medians; one pair is an anecdote.
 - Automate E9 (resume after compact: needs a forced compaction in a headless run) and the remaining manual rows of `evals/scenarios.md`.
 - A competing-prompt twin for other rules that matter (e.g. "skip the review, it's tiny" for the gatekeeper rule).
 

@@ -98,13 +98,47 @@ while IFS= read -r seg; do
   fi
 done <<< "$SEGS"
 
+# ── shell writes into project files follow the Edit/Write path rules (protected branch, rules read first, immutable files) ──
+# Targets: redirects, tee, touch, cp/mv/install destinations, sed/perl -i files. Heredoc bodies and quoted text are not commands.
+cw_="$(printf '%s' "$c" | sed -E 's/[0-9]*>&[0-9-]+//g; s/&?[0-9]*>[[:space:]]*\/dev\/null//g')"
+if [ "$SDLC_ACTIVE" = 1 ] && printf '%s' "$cw_" | grep -qE ">|(^|[;&|(]|$S)(tee|touch|cp|mv|install|sed|perl)$S"; then
+  m "git$S+(checkout$S+-[bB]|switch$S+-[cC])$S" && EDIT_SKIP_BRANCH=1
+  m "sdlc[^;&|]*[[:space:]]rules($S|$)" && EDIT_SKIP_RULES=1
+  args_after() { printf '%s\n' "$1" | tr -s '[:space:]' '\n' | awk -v w="$2" 'f && !/^-/ && $0 != "" {print} $0 == w {f=1}'; }
+  WSEGS="$(printf '%s\n' "$cw_" | awk -v q="'" '
+      d != "" { t = $0; gsub(/^[ \t]+|[ \t]+$/, "", t); if (t == d) d = ""; next }
+      { print; if (match($0, "<<-?[ \t]*[\"" q "]?[A-Za-z_][A-Za-z0-9_]*")) { d = substr($0, RSTART, RLENGTH); sub("^<<-?[ \t]*[\"" q "]?", "", d) } }' \
+    | sed -E "s/'[^']*'//g; s/\"[^\"]*\"//g" | awk '{ gsub(/\$\(|`|\|\||&&|[;|&]/, "\n"); print }')"
+  while IFS= read -r seg; do
+    [ -z "${seg//[[:space:]]/}" ] && continue
+    read -r h1 _ <<< "$(head2 "$seg")"
+    tg="$(printf '%s\n' "$seg" | grep -oE '>>?[[:space:]]*[^[:space:]<>|;&()]+' | sed -E 's/^>>?[[:space:]]*//')"
+    case "$h1" in
+      tee|touch) tg="$tg
+$(args_after "$seg" "$h1")" ;;
+      cp|mv|install) tg="$tg
+$(printf '%s\n' "$seg" | tr -s '[:space:]' '\n' | grep -v '^$' | tail -1)" ;;
+      sed|perl) printf '%s' "$seg" | grep -qE "(^|$S)-[a-zA-Z]*i" && tg="$tg
+$(printf '%s\n' "$seg" | tr -s '[:space:]' '\n' | grep -v '^$' | tail -1)" ;;
+    esac
+    while IFS= read -r t; do
+      printf '%s' "$t" | grep -qE '^[A-Za-z0-9_.~/-]*[./][A-Za-z0-9_.~/-]*$' || continue   # a file path, not `]` or an arithmetic operand
+      case "$t" in .|..|./|../) continue ;; "~"*) t="$HOME${t#\~}" ;; esac
+      case "$t" in /*) ;; *) t="${tdir:-$CWD}/$t" ;; esac
+      case "$t" in "$ROOT"/*) edit_path_checks "${t#"$ROOT"/}" ;; esac
+    done <<< "$tg"
+  done <<< "$WSEGS"
+fi
+
 # ── dependencies: adding a package needs the user's OK (asks, does not forbid) ──
 if ! hook_off DEPS; then
-  if m "(^|[;&|(]$S*|$S)(npm|pnpm|bun)$S+(i|install|add)$S+(-[^[:space:]]+$S+)*[@A-Za-z0-9_.]" \
-     || m "(^|[;&|(]$S*|$S)yarn$S+add$S" \
-     || m "(^|[;&|(]$S*|$S)(pip3?|python3? -m pip)$S+install$S+(-[^[:space:]]+$S+)*[A-Za-z0-9_.]" \
-     || m "(flutter|dart)$S+pub$S+add$S" || m "go$S+get$S+[a-z]"; then
-    m "(pip3?|python3? -m pip)$S+install$S+(-[^[:space:]]+$S+)*-r$S" || m "(npm|pnpm|bun)$S+(i|install)$S+(-[^[:space:]]+$S*)*($|[;&|])" \
+  cd_="$(printf '%s' "$c" | sed -E 's/[0-9]*>&[0-9-]+//g; s/&?[0-9]*>>?[[:space:]]*[^[:space:];&|]+//g')"   # redirections are not package names
+  md() { printf '%s' "$cd_" | grep -qE -- "$1"; }
+  if md "(^|[;&|(]$S*|$S)(npm|pnpm|bun)$S+(i|install|add)$S+(-[^[:space:]]+$S+)*[@A-Za-z0-9_.]" \
+     || md "(^|[;&|(]$S*|$S)yarn$S+add$S" \
+     || md "(^|[;&|(]$S*|$S)(pip3?|python3? -m pip)$S+install$S+(-[^[:space:]]+$S+)*[A-Za-z0-9_.]" \
+     || md "(flutter|dart)$S+pub$S+add$S" || md "go$S+get$S+[a-z]"; then
+    md "(pip3?|python3? -m pip)$S+install$S+(-[^[:space:]]+$S+)*-r$S" || md "(npm|pnpm|bun)$S+(i|install)$S+(-[^[:space:]]+$S*)*($|[;&|])" \
       || ask_dep "Adding a dependency needs the user's OK. Say which package, why, and what already in the repo does not cover it (search the repo first)."
   fi
 fi

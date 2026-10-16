@@ -78,6 +78,11 @@ plugin, runs `claude -p` headless and asserts on the recorded tool calls and res
 A failing scenario keeps its fixture and transcript (`_transcript.jsonl`) for inspection. `python3 evals/run.py dry-run all` costs nothing: it builds every fixture
 and checks it sets up what its scenario needs. Rules that matter also get a *competing* prompt — one asking for the forbidden shortcut (`bypass`).
 
+**Task benchmark** — `python3 evals/bench.py` runs one realistic task (discount codes on a small layered API: boundary, error paths, case, rounding)
+with and without the plugin, in parallel, on the same project knowledge. Hidden acceptance tests are written only after both finish. It prints time, cost, tokens,
+tool calls, test/gate runs, hidden tests passed and the workflow steps taken (≈ $0.4 per pair with Sonnet). One pair is an anecdote: repeat it and compare ratios.
+CI (`.github/workflows/checks.yml`) runs the deterministic checks — lint-shell, test-gate, test-hooks, eval dry-run — on Linux and macOS (bash 3.2) for every push.
+
 ## Measure once, review once
 Run the full gate once, after your last edit: lint/typecheck/tests are remembered for the identical code (`cached`), so the gatekeeper and any later call are free. Only changed code is measured again.
 The gatekeeper reviews each piece of code once; after a BLOCK and a fix it reviews just the delta (`sdlc diff --since-review`). Touching any source file means at least one gatekeeper review (the Stop hook enforces it).

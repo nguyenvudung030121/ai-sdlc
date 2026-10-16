@@ -15,6 +15,7 @@ Read only what you need.
 `bash ai-sdlc/bin/sdlc gate --full --quiet` — read **G0 first**. G0 red ⇒ BLOCK immediately (results below it are untrustworthy).
 - A line saying **cached** means this exact code (same files, config and baseline) already passed lint, typecheck and tests earlier. That is a valid measurement:
   **do not run the test suite, linter or typechecker yourself** (no `npx jest`, `node --test`, `vitest`, `flutter test`, `gradlew test`…). Use `--no-cache` only if you have a concrete reason to doubt it (dependencies changed).
+- A red line (other than G0) is a BLOCK item, not the end of the review: still do sections 2–3, so one fix round gets every finding.
 - A red line is real: report it, don't re-run to "see if it passes". You may still return PASS with a red gate **only** when every red line is demonstrably not caused by this change
   (the same errors exist at the merge base — say how you checked: e.g. `git show <base>:<file> | npx eslint --stdin --stdin-filename <file>`, or the same error in a file the diff does not touch).
   Then write `Machine gate: RED — pre-existing: <lines>` in the verdict and list it as a follow-up for the user. Anything you cannot show is pre-existing ⇒ BLOCK.
@@ -25,7 +26,7 @@ Read only what you need.
 - **changed since the last review** ⇒ review **only the delta**: `bash ai-sdlc/bin/sdlc diff --since-review`, and check that every earlier BLOCK item (given in your prompt) is fixed.
   Look wider only if the delta touches shared code the earlier review relied on. Do not re-read or re-judge unchanged code.
 - **unchanged** ⇒ say so and return the previous verdict; there is nothing to review.
-When you finish: `bash ai-sdlc/bin/sdlc review mark PASS` or `… mark BLOCK`.
+When you finish: `bash ai-sdlc/bin/sdlc review mark PASS` or `… mark BLOCK` (a SubagentStop hook also records your `VERDICT:` line).
 
 ## 3. What to check
 - `bash ai-sdlc/bin/sdlc checklists-for-diff` → for each name: `bash ai-sdlc/bin/sdlc checklist <name>`. Apply only those (a FULL task's risk `rbac`/`secret`/`public-exposure`/`ai` adds `security`, and `ai-features` for `ai`).
@@ -40,6 +41,7 @@ When you finish: `bash ai-sdlc/bin/sdlc review mark PASS` or `… mark BLOCK`.
 
 ### Correctness and test-quality pass (the part a machine cannot do)
 - Does the change actually satisfy each AC / the user's request — including the boundaries (`>` vs `>=`, empty, null, one item, many, off-by-one, time zones, rounding)?
+  The expected behavior comes from the request/ACs and the `confirmed` specs (`sdlc specs`): code that contradicts a confirmed spec line is HIGH — the spec line is the proof.
 - Would the tests **fail if the behavior broke**? A test that only asserts "no error", mocks the thing under test, or misses the boundary the rule is about is a finding.
 - Error paths: failure of the upstream call / missing record / no permission handled, and visible rather than swallowed?
 - Contract drift: a changed API response, DTO or type updated on **both** sides (backend and client)?
@@ -49,7 +51,7 @@ Never edit code.
 
 ### Before you write a finding (every false BLOCK costs a fix round)
 - A BLOCK item names the `file:line`, the trigger (input or state), the wrong outcome, and why existing guards (types, validation, the caller, the framework) do not
-  already catch it. Missing one of these ⇒ demote it (INFO) or drop it.
+  already catch it (the expected outcome may come from an AC or a confirmed spec line). Missing one of these ⇒ demote it (INFO) or drop it.
 - Read the surrounding code and at least one caller before flagging "missing check/handling" — it is often handled one frame up.
 - Zero findings is a valid review. Do not add nits or "consider X" to justify the run; consolidate repeats into one finding.
 - Usually false positives — skip unless this code base proves otherwise: error handling the caller or framework already does · validation on internal functions whose

@@ -10,12 +10,13 @@ Stack khác: xem mục [Làm bằng tay](#làm-bằng-tay).
 
 ```
 DB dev:   madison        ← backend chạy bình thường (npm run start:dev)
-DB test:  madison_e2e    ← backend chạy qua `sdlc testdb run` (cùng port), e2e chỉ chạy khi backend đang ở chế độ này
+DB test:  madison_e2e    ← lúc VERIFY, agent bật backend trên DB này (`sdlc e2e up`, cùng port); e2e chỉ chạy khi backend ở chế độ này
 ```
 
 - `sdlc testdb create` tạo `madison_e2e`, chạy migration, chạy seed, rồi ghi URL vào `backend/.env.e2e`. File này có quyền 600, không vào git và không bao giờ được in ra.
-- Khi muốn chạy e2e, bạn tắt backend dev rồi bật lại bằng `sdlc testdb run`. Backend vẫn chạy ở port cũ, nên frontend không cần đổi gì.
-- Trước mỗi lần chạy e2e, gate kiểm tra backend có đang chạy qua `sdlc testdb run` không. Nếu không, gate dừng với `NOTREADY` và nói rõ cần bật gì.
+- `create` cũng ghi lệnh start (`APP_backend_START`) và `SDLC_E2E_START="agent"`. Từ đó, lúc VERIFY gate tự bật backend trên DB test (`sdlc e2e up`), ở port cũ,
+  nên frontend không cần đổi gì. Việc agent bật server được ghi vào `ai-sdlc/decisions.log`.
+- Trước mỗi lần chạy e2e, gate kiểm tra backend có đang chạy trên DB test không. Nếu backend dev của bạn đang giữ port, agent không tự tắt nó mà nhờ bạn tắt.
   Vì vậy e2e không bao giờ ghi vào DB dev.
 
 ## Trường hợp 1 — project mới, đang chạy `/ai-sdlc:init`
@@ -54,19 +55,20 @@ bash ai-sdlc/bin/sdlc testdb create backend            # hoặc: create backend 
 
 | Việc | Lệnh |
 |---|---|
-| Chạy e2e (hoặc để agent chạy e2e lúc VERIFY) | tắt backend dev, rồi `bash ai-sdlc/bin/sdlc testdb run backend -- npm run start:dev` |
-| Quay lại phát triển trên DB dev | tắt nó, bật backend như bình thường |
+| Chạy e2e | không cần làm gì: lúc VERIFY agent tự bật (`sdlc e2e up`). Chỉ cần tắt backend dev nếu nó đang chạy |
+| Bật tay (khi muốn tự test) | `bash ai-sdlc/bin/sdlc e2e up` |
+| Quay lại phát triển trên DB dev | `bash ai-sdlc/bin/sdlc e2e down`, rồi bật backend như bình thường |
 | Kiểm tra backend có đang ở DB test không | `bash ai-sdlc/bin/sdlc testdb check` |
-| Dữ liệu test bị rác, muốn làm sạch | tắt server test, rồi `bash ai-sdlc/bin/sdlc testdb refresh backend` (xoá, migrate và seed lại DB test; chỉ bạn chạy được, agent bị chặn) |
+| Dữ liệu test bị rác, muốn làm sạch | nhắn agent "làm sạch DB test": agent chạy `sdlc testdb refresh backend`, bạn bấm **Yes** ở hộp xác nhận (xoá, migrate và seed lại DB test; có ghi log) |
 | Sau khi pull migration mới | `bash ai-sdlc/bin/sdlc testdb create backend` (áp phần migration còn thiếu và chạy lại seed; seed không chạy lại được, ví dụ không dùng upsert, thì dùng `refresh`) |
 
-Agent không bao giờ tự bật server. Khi e2e cần backend ở chế độ test, agent dừng lại và nhắc lệnh ở dòng đầu bảng.
+Server do `sdlc e2e up` bật vẫn chạy sau khi task xong, để lần VERIFY sau nhanh hơn. Agent nhắc điều này khi bàn giao.
 
 ## An toàn
 
 - Chỉ tạo DB trên máy local (`localhost`, `127.0.0.1`, `::1`, `host.docker.internal`). Server test khác phải được thêm vào `SDLC_TESTDB_HOSTS`.
 - Từ chối nếu tên DB test trùng tên DB dev.
-- Không bao giờ xoá gì, trừ khi bạn chạy `refresh`, và lệnh đó chỉ tác động lên DB test ghi trong `.env.e2e`.
+- Không bao giờ xoá gì, trừ `refresh` sau khi bạn bấm Yes, và lệnh đó chỉ tác động lên DB test ghi trong `.env.e2e`.
 - Mật khẩu không xuất hiện trong output. Agent không đọc file `.env*`.
 
 ## Lỗi thường gặp
@@ -78,7 +80,7 @@ Agent không bao giờ tự bật server. Khi e2e cần backend ở chế độ 
 | `refused: the database host … is not local` | DB dev nằm trên server khác | thêm host vào `SDLC_TESTDB_HOSTS` nếu đó là server test |
 | `migrating the test DB failed` | DB server tắt, sai quyền, hoặc migration lỗi | đọc các dòng kèm theo, sửa rồi chạy lại `create` |
 | `no seed script` | project chưa có `prisma.seed` | e2e phải tự tạo dữ liệu nó cần (trong setup của test) |
-| e2e `NOTREADY: backend: not running on the test DB` | backend đang chạy bình thường | tắt nó, bật bằng `sdlc testdb run` |
+| `… does not run on the test DB — the dev backend server holds the port` | backend dev của bạn đang giữ port | tắt nó; agent bật lại trên DB test |
 
 ## Làm bằng tay
 
@@ -90,6 +92,8 @@ Dùng khi không có Prisma hoặc URL không đọc được:
    ```bash
    SDLC_E2E_DB="dedicated"
    SDLC_TESTDB_APPS="backend"
-   SDLC_E2E_NOTE="e2e runs on the test DB: stop the dev backend, then run  bash ai-sdlc/bin/sdlc testdb run backend -- <start command>"
+   APP_backend_START="<start command>"
+   APP_backend_START_URL="http://localhost:3001/api"
+   SDLC_E2E_START="agent"
    ```
-4. Bật server bằng `bash ai-sdlc/bin/sdlc testdb run backend -- <start command>`. Lệnh này nạp `<app>/.env.e2e` cho mọi stack.
+4. `sdlc e2e up` bật server qua `sdlc testdb run`. Lệnh này nạp `<app>/.env.e2e` cho mọi stack.

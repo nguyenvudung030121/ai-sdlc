@@ -19,6 +19,6 @@ Rules:
 - **Mechanical rule, not a judgement call:** changing any source file (an app's `SRC_RE`) is at least LIGHT, however small or "trivial" — it gets one gatekeeper review. MICRO is only for changes that touch no source file.
 - **A covering e2e spec lifts the level to at least LIGHT**: before choosing MICRO run `bash ai-sdlc/bin/sdlc e2e plan <paths you expect to touch>`; if it says e2e applies, the change gets the full VERIFY (`gate --full --e2e`) even if it is only a label or style tweak — specs assert on text and layout.
 - MICRO that turns out to touch logic ⇒ upgrade to LIGHT, add tests.
-- Unsure between two levels ⇒ ask one question stating what each choice costs.
+- Unsure between two levels ⇒ pick the one whose criteria fit best, say which and why in one line, and log it (`sdlc log agent`). The user can redirect.
 - MICRO skips RECORD; LIGHT/FULL record what they learned (`references/record-specs.md`).
 - FULL: update `PROGRESS.md` **before** each step change so a crashed session can resume.

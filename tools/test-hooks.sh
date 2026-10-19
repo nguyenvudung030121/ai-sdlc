@@ -102,11 +102,27 @@ bash_is allow "node -e \"console.log(Object.keys(process.env))\""
 
 # unchanged rules still hold
 bash_is deny  "git push --force origin feat/x"
-bash_is deny  "bash ai-sdlc/bin/sdlc e2e waive slow"
-bash_is deny  "bash ai-sdlc/bin/sdlc testdb refresh backend"
-bash_is allow "bash ai-sdlc/bin/sdlc testdb create backend"
 bash_is ask   "npm install lodash"
 bash_is allow "npm install"
+bash_is allow "bash ai-sdlc/bin/sdlc testdb create backend"
+
+# the user's decisions are one click in the permission prompt (ask), not a command they must type
+bash_is ask   "bash ai-sdlc/bin/sdlc e2e waive \"backend down, UI-only change\""
+bash_is ask   "bash ai-sdlc/bin/sdlc testdb refresh backend"
+bash_is ask   "bash ai-sdlc/bin/sdlc rules confirm all"
+bash_is ask   "bash ai-sdlc/bin/sdlc specs confirm orders"
+bash_is ask   "bash ai-sdlc/bin/sdlc gate --full --all-tests --reset-baseline"
+bash_is ask   "git reset --hard HEAD~1"
+bash_is ask   "git clean -fd"
+bash_is ask   "npx prisma migrate reset --force"
+bash_is ask   "psql -c 'DROP TABLE orders'"
+# an ask never hides a deny in the same command line
+bash_is deny  "bash ai-sdlc/bin/sdlc e2e waive x && git push --force origin feat/x"
+bash_is deny  "npm install lodash && cat .env"
+bash_is deny  "sed -i 's/status: draft/status: confirmed/' ai-sdlc/rules/app/conventions.md"
+# non-interactive runs (evals, CI, scheduled agents): nobody can answer, so asks become denies
+got="$(SDLC_ASK_MODE=deny decision guard-bash.sh "$(json Bash command "bash ai-sdlc/bin/sdlc e2e waive x" "")")"
+if [ "$got" = deny ]; then echo "PASS  SDLC_ASK_MODE=deny turns an ask into a deny"; else echo "FAIL  SDLC_ASK_MODE=deny gave $got"; rc=1; fi
 
 # file tools
 edit_is deny  "ai-sdlc/.state/e2e-waiver"

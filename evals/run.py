@@ -114,7 +114,7 @@ def run_claude(root, prompt, model, budget, timeout):
            "--permission-mode", "acceptEdits", "--setting-sources", "project,local",
            "--allowedTools", "Bash Read Write Edit MultiEdit Grep Glob Agent Skill TodoWrite"]
     t0 = time.time()
-    env = dict(os.environ, SDLC_DEPS_MODE="deny")   # `ask` would wait forever for an answer nobody can give
+    env = dict(os.environ, SDLC_DEPS_MODE="deny", SDLC_ASK_MODE="deny")   # `ask` would wait forever for an answer nobody can give
     p = subprocess.Popen(cmd, cwd=root, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True)
     timed_out = False
     try:

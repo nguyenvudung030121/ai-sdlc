@@ -18,7 +18,7 @@ if ! hook_off DEPS; then
       NEWD="$(jget tool_input.new_string)$(jget tool_input.content)"
       if printf '%s\n' "$NEWD" | grep -vE '"(version|name|engines|node)"' \
          | grep -qE '"[@a-z0-9/_.-]+"[[:space:]]*:[[:space:]]*"[~^<>=*]?[0-9]|^[[:space:]]+[a-z_0-9]+:[[:space:]]*[\^<>=]?[0-9]|(implementation|api|kapt|ksp|classpath|testImplementation|androidTestImplementation)[[:space:]("]|^[a-z0-9-]+[[:space:]]*=[[:space:]]*"[0-9]|^[[:space:]]*pod[[:space:]]|\.package\(|^[a-z0-9_.-]+(==|>=)[0-9]'; then
-        ask_dep "Adding or changing a dependency in $(basename "$REL") needs the user's OK. Say which package, why, and what already in the repo does not cover it."
+        want_ask "Adding or changing a dependency in $(basename "$REL") needs the user's OK. Say which package, why, and what already in the repo does not cover it."
       fi ;;
   esac
 fi
@@ -28,7 +28,7 @@ case "$REL" in
     NEW="$(jget tool_input.new_string)$(jget tool_input.content)$(jget tool_input.edits)"
     if printf '%s' "$NEW" | grep -qE 'status:[[:space:]]*confirmed'; then
       CUR=""; [ -f "$FILE" ] && CUR="$(awk 'NR==1&&$0!="---"{exit} NR>1&&$0=="---"{exit} /^status:/{print $2; exit}' "$FILE")"
-      [ "$CUR" = confirmed ] || deny "Only the user marks rule/spec files confirmed. Leave status as draft; the user runs: ! bash ai-sdlc/bin/sdlc <rules|specs> confirm <name>."
+      [ "$CUR" = confirmed ] || deny "Leave status as draft here. To confirm, run  bash ai-sdlc/bin/sdlc <rules|specs> confirm <name>  — the user approves it in one click."
     fi ;;
 esac
 
@@ -39,4 +39,4 @@ if [ "$REL" = "${SDLC_BASELINE_FILE:-ai-sdlc/baseline.env}" ] && [ "${SDLC_ALLOW
 fi
 
 edit_path_checks "$REL"   # immutable files, rules read first, protected branch (shared with shell writes: lib.sh)
-exit 0
+finish

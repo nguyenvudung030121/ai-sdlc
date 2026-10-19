@@ -61,20 +61,21 @@ They are `disable-model-invocation: true`: their descriptions are not in the con
 ## Project rules (architecture, conventions, golden files)
 Each project gets `ai-sdlc/rules/` (scaffolded and filled by `/ai-sdlc:init`, or by hand): `index.md`, `shared.md` (when 2+ apps),
 and per app `architecture.md`, `conventions.md`, `golden-files.md`, `testing.md`. Facts with paths, ≤ ~1.5 KB each.
-`status:` in the front matter — `empty` (ignored) · `draft` (agent-scanned hint) · `confirmed` (binding; only the user sets it with
-`! bash ai-sdlc/bin/sdlc rules confirm <app|file|all>`). Agents run `sdlc rules <paths>` to read just what applies to the code they touch.
+`status:` in the front matter — `empty` (ignored) · `draft` (agent-scanned hint) · `confirmed` (binding; set by `sdlc rules confirm <app|file|all>`,
+which the user approves in a yes/no prompt). Agents run `sdlc rules <paths>` to read just what applies to the code they touch.
 Decisions, guardrails and traps stay in `ai-sdlc/project.md`.
 
 ## Behavior specs (what the product does)
 `ai-sdlc/specs/<module>.md`, created on demand with `sdlc specs new <module> <path-prefix>…` and filled while working from three sources only:
 what the user said, what the code does, what a task decided. One line per fact with a source tag; unsure items go under *Open questions*.
-Agents find the relevant specs by touched path (`sdlc specs <paths>`), record at step 5 (RECORD), and the user confirms with
-`! bash ai-sdlc/bin/sdlc specs confirm <module|all>`. Rules (`ai-sdlc/rules/`) say how the code is built; specs say what it should do.
+Agents find the relevant specs by touched path (`sdlc specs <paths>`), record at step 5 (RECORD), and the user approves
+`sdlc specs confirm <module|all>` in a yes/no prompt. Rules (`ai-sdlc/rules/`) say how the code is built; specs say what it should do.
 
 ## End-to-end tests (web + mobile)
 Configured per app (`APP_<id>_E2E…`), run automatically at VERIFY with `bash ai-sdlc/bin/sdlc gate --full --e2e` after all other gates are green.
 `sdlc e2e plan` shows which suites/specs a change needs · `check` tells whether servers/emulator are up · `status` shows PASS/STALE/FAIL/NOTREADY/NOSPEC/WAIVED.
-Agents never start servers and never waive; when the environment is not ready they stop and say what to start. `init` asks whether e2e uses the local DB or a dedicated test DB.
+With `SDLC_E2E_START=agent` and an `APP_<id>_START` per server, the gate starts what is down (`sdlc e2e up`, logged; `sdlc e2e down` stops it); otherwise the agent says what to start.
+Skipping e2e on a branch is the user's yes to `sdlc e2e waive "<why>"`. `init` asks whether e2e uses the local DB or a test DB it creates.
 
 ## Test database (e2e)
 e2e runs on whatever database the running backend uses. `SDLC_E2E_DB="local"` means the dev DB; a dedicated one is set up by `sdlc testdb` (Prisma apps:
@@ -83,9 +84,9 @@ postgresql, mysql, sqlite, sqlserver, cockroachdb). Init offers it; an existing 
 - `sdlc testdb create <app> [name]` — `prisma migrate deploy` (or `db push`) against the test URL creates and migrates it, `prisma db seed` seeds it; writes
   `<dir>/.env.e2e` (mode 600, kept out of git) and `SDLC_E2E_DB=dedicated`, `SDLC_TESTDB_APPS`, `SDLC_E2E_NOTE` in the config. Refuses a non-local host
   (`SDLC_TESTDB_HOSTS` adds test servers) and a name equal to the dev DB.
-- `sdlc testdb run <app> -- npm run start:dev` — the user starts the server on the test DB, on its usual port; `e2e check` (and so G10) is NOTREADY until a server
-  started this way runs. Back to development: stop it, start as usual.
-- `sdlc testdb refresh <app>` — wipe, migrate and seed the test DB again (user only; the Bash guard denies it to agents).
+- `sdlc testdb run <app> -- npm run start:dev` — runs a server on the test DB, on its usual port; `e2e check` (and so G10) is NOTREADY until a server
+  started this way runs. `create` also writes `APP_<app>_START` and `SDLC_E2E_START=agent`, so the gate does this itself (`sdlc e2e up`). Back to development: `sdlc e2e down`.
+- `sdlc testdb refresh <app>` — wipe, migrate and seed the test DB again (the user approves it in a prompt; logged).
 The tool reads the env file itself and never prints a password; agents never read `.env*` and never run prisma against a database by hand.
 
 ## Performance (on demand only)
@@ -134,10 +135,23 @@ their last author, so someone else's debt neither blocks the branch nor its e2e 
 failure count stays within the baseline. `TEST_PARSER=exit` prints no test names, so there a failing run stays red. The counts in `baseline.env` are a ratchet and the fallback when the base
 cannot be measured; a baseline is reset only by the user with `bash ai-sdlc/bin/sdlc gate --full --all-tests --reset-baseline` (agents are blocked from doing it). Before committing a change to the core's scripts run `bash tools/lint-shell.sh`, `bash tools/test-gate.sh`, `bash tools/test-hooks.sh`, `bash tools/test-perf.sh` and `bash tools/test-testdb.sh`.
 
+## Who decides
+Nothing in the flow asks the user to type a command. Three kinds of decisions, all visible afterwards in `sdlc log` (`ai-sdlc/decisions.log`, per branch) and in the hand-off:
+
+| Who | What | How |
+|---|---|---|
+| User, in chat | ambiguous business rule · PENDING decision · implied architecture choice · the FULL plan · won't-fix of a CRITICAL/HIGH finding | the agent asks; `sdlc log user …` when it shapes the task |
+| User, one click | new dependency · `sdlc e2e waive "<why>"` · `sdlc rules/specs confirm` · `gate --reset-baseline` · `sdlc testdb refresh` · `git reset --hard`, `clean -f`, `prisma migrate reset`, DROP/TRUNCATE | the agent runs it; the Bash hook answers `ask`, so Claude Code shows a yes/no prompt; the `sdlc` ones log themselves |
+| Agent, then tells | level when unsure · code vs stale docs · new code follows a confirmed rule old code breaks · `--all-tests` · starting e2e servers (`sdlc e2e up`) · optional findings | decides, says it in one line, `sdlc log agent "<what>" "<why>"` |
+| Nobody | reading/editing `.env*` · gate bypass flags · pushing/merging protected branches · hand-editing `ai-sdlc/.state/`, `baseline.env` | denied; the `sdlc` command for the job exists |
+
+Every hook rule that asks is decided after all deny rules, so one command line cannot hide a denied part behind an asked one.
+
 ## Hook switches
-In non-interactive runs (scheduled agents, evals, CI) set `SDLC_DEPS_MODE=deny` — the dependency hook then denies instead of asking, because nobody can answer a prompt there.
+In non-interactive runs (scheduled agents, evals, CI) set `SDLC_ASK_MODE=deny` (the older `SDLC_DEPS_MODE=deny` works too) — every hook question then becomes a denial, because nobody can answer a prompt there.
 `SDLC_HOOKS=off` disables all hooks; `SDLC_HOOK_<BASH|EDIT|READ|DEPS|RULESREAD|POSTLINT|SESSION|COMPACT|STOPGATE|REVIEWNAG>=off` disables one
-(set in `.claude/settings.local.json` → `env`). Git hooks: `SKIP_SDLC_GATE=1 git commit …` (humans only — the Bash guard denies it to agents, like `--no-verify`, `commit -n` and `core.hooksPath`).
+(set in `.claude/settings.local.json` → `env`). Git hooks: `SKIP_SDLC_GATE=1 git commit …` (humans only — the Bash guard denies it to agents, like `--no-verify`, `commit -n` and `core.hooksPath`;
+the legitimate ways past a red line are the user's one-click waive / reset-baseline).
 
 What the guards hold for agents: a shell command that names a secret file (`.env*`, examples excepted) may only list or test it; workflow state (`ai-sdlc/.state/`,
 `baseline.env`) is written only by the `sdlc` tools; `sdlc review mark` works only inside the gatekeeper (hooks get `agent_type` from Claude Code). The project template

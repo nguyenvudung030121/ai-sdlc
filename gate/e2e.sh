@@ -4,10 +4,14 @@
 #   e2e.sh check  [--machine]              is the environment ready (servers answering, device/simulator present)
 #   e2e.sh run                             check, then run the applicable e2e (writes ai-sdlc/.state/last-e2e)
 #   e2e.sh status [--machine]              PASS | FAIL | STALE | MISSING | NOTREADY | NOSPEC | WAIVED | NA  per app
-#   e2e.sh waive "<reason>"                HUMAN ONLY (hooks block agents): excuse this branch from e2e
+#   e2e.sh up                              start the apps' dev servers for e2e (APP_<id>_START, in the background; test-DB apps through `testdb run`)
+#   e2e.sh down                            stop what `up` started
+#   e2e.sh waive "<reason>"                the user's call (the Bash hook asks them): excuse this branch from e2e — logged in ai-sdlc/decisions.log
 # Config (ai-sdlc/sdlc.config.sh):  SDLC_E2E=auto|off · SDLC_E2E_MAP="changed-file-regex|spec-path-prefix" lines ·
 #   APP_<id>_E2E (command; "{files}" = specs relative to the app dir) · _E2E_RE (spec file regex) · _E2E_AFFECTS (source regex, default SRC_RE) ·
 #   _E2E_URLS (must answer HTTP) · _E2E_CHECK (command, exit 0 = ready) · packs may add pack_<name>_e2e_check.
+#   SDLC_E2E_START=agent|user (agent: `run` starts what is down with `up` first) · APP_<id>_START (command, run in the app dir) · _START_URL (answers once up) ·
+#   SDLC_E2E_START_TIMEOUT (seconds, default 120).
 # Exit: 0 ok · 1 e2e failed · 3 environment not ready · 4 no spec covers the change
 set -uo pipefail
 ROOT="$(git rev-parse --show-toplevel 2>/dev/null)" || { echo "not inside a git repo"; exit 2; }
@@ -16,6 +20,7 @@ CORE="$(cd "$(dirname "$0")/.." && pwd)"
 STATE="ai-sdlc/.state"; mkdir -p "$STATE"; LAST="$STATE/last-e2e"; WAIVER="$STATE/e2e-waiver"
 BASE="${SDLC_BASE_BRANCH:-main}"
 for p in "$CORE"/gate/packs/*.sh; do . "$p"; done   # shellcheck source=/dev/null
+. "$CORE/gate/decisions.sh"   # shellcheck source=/dev/null
 
 sub="${1:-status}"; shift || true
 MACHINE=0; PATHS=""
@@ -127,6 +132,27 @@ status_of() { # app → "STATE|detail"
 }
 
 apps_with_e2e() { local a; for a in ${SDLC_APPS:-}; do [ -n "$(ev "$a" E2E)" ] && echo "$a"; done; }
+start_apps() { local a; for a in ${SDLC_APPS:-}; do [ -n "$(ev "$a" START)" ] && echo "$a"; done; }
+answers() { local code; code="$(curl -s -o /dev/null -m 3 -w '%{http_code}' "$1" 2>/dev/null)"; [ -n "$code" ] && [ "$code" != 000 ]; }
+alive() { [ -n "$1" ] && kill -0 "$1" 2>/dev/null; }
+on_testdb() { [ "${SDLC_E2E_DB:-}" = dedicated ] && case " ${SDLC_TESTDB_APPS:-} " in *" $1 "*) return 0 ;; esac; return 1; }
+up_app() { # <app> → 0 already running · 10 started now · 3 cannot (prints why)
+  local app="$1" st="$STATE/e2e-up.$1" pid url cmd dir
+  pid="$(cut -d'|' -f1 "$st" 2>/dev/null)"; alive "$pid" && { echo "$app: running (started by sdlc e2e up, pid $pid)"; return 0; }
+  url="$(ev "$app" START_URL)"; cmd="$(ev "$app" START)"; dir="$ROOT/$(adir "$app")"
+  if on_testdb "$app"; then
+    bash "$CORE/gate/testdb.sh" check "$app" >/dev/null 2>&1 && { echo "$app: running on the test DB"; return 0; }
+    if [ -n "$url" ] && answers "$url"; then
+      echo "$app: $url answers, but that server does not run on the test DB — the dev $app server holds the port; stop it, then run e2e again"; return 3
+    fi
+    cmd="bash \"$CORE/gate/testdb.sh\" run $app -- $cmd"; dir="$ROOT"   # testdb run loads <dir>/.env.e2e and changes into the app dir itself
+  elif [ -n "$url" ] && answers "$url"; then echo "$app: running ($url)"; return 0
+  fi
+  # A session of its own (setsid), so it outlives this command and `down` can stop the whole process group.
+  (cd "$dir" && exec python3 -c 'import os, sys; os.setsid(); os.execvp("bash", ["bash", "-c", sys.argv[1]])' "$cmd" </dev/null >"$ROOT/$STATE/e2e-up-$app.log" 2>&1) &
+  printf '%s|%s\n' "$!" "$(date +%s)" > "$st"
+  echo "$app: starting ($(ev "$app" START)$(on_testdb "$app" && printf ', test DB')) — log $STATE/e2e-up-$app.log"; return 10
+}
 
 case "$sub" in
   plan)
@@ -150,8 +176,41 @@ case "$sub" in
     [ "$n" = 0 ] && echo "e2e: not applicable to this change — nothing to check"
     [ "$rc" = 3 ] && [ -n "${SDLC_E2E_NOTE:-}" ] && echo "  note: $SDLC_E2E_NOTE"
     exit $rc ;;
+  up)
+    apps="$(start_apps)"
+    [ -n "$apps" ] || { echo "no app has APP_<id>_START — the servers are started by hand${SDLC_E2E_NOTE:+: $SDLC_E2E_NOTE}"; exit 3; }
+    rc=0; started=""
+    for app in $apps; do up_app "$app"; r=$?; [ "$r" = 3 ] && rc=3; [ "$r" = 10 ] && started="$started $app"; done
+    if [ -n "$started" ]; then
+      decision_log agent "started the servers for e2e:$started" "SDLC_E2E_START=agent; stop them with: sdlc e2e down"
+      end=$(( $(date +%s) + ${SDLC_E2E_START_TIMEOUT:-120} ))
+      for app in $started; do
+        url="$(ev "$app" START_URL)"; pid="$(cut -d'|' -f1 "$STATE/e2e-up.$app")"
+        while :; do
+          if ! alive "$pid"; then echo "$app: the server stopped — last lines of $STATE/e2e-up-$app.log:"; tail -15 "$STATE/e2e-up-$app.log" | sed 's/^/    /'; rc=3; break; fi
+          if [ -z "$url" ]; then sleep 3; alive "$pid" && echo "$app: started (no START_URL to wait for)"; break; fi
+          answers "$url" && { echo "$app: up ($url)"; break; }
+          [ "$(date +%s)" -ge "$end" ] && { echo "$app: no answer from $url after ${SDLC_E2E_START_TIMEOUT:-120}s — log $STATE/e2e-up-$app.log"; rc=3; break; }
+          sleep 2
+        done
+      done
+    fi
+    exit $rc ;;
+  down)
+    n=0
+    for st in "$STATE"/e2e-up.*; do
+      [ -f "$st" ] || continue; app="${st##*/e2e-up.}"; pid="$(cut -d'|' -f1 "$st")"
+      if alive "$pid"; then kill -- "-$pid" 2>/dev/null || kill "$pid" 2>/dev/null; echo "$app: stopped (pid $pid)"; n=$((n+1)); fi
+      rm -f "$st"
+    done
+    [ "$n" = 0 ] && echo "nothing started by sdlc e2e up is running"
+    exit 0 ;;
   run)
     worst=0; ran=0
+    if [ "${SDLC_E2E_START:-user}" = agent ] && [ -n "$(start_apps)" ]; then   # bring up what is down before judging readiness
+      need=0; if ! waived >/dev/null; then for app in $(apps_with_e2e); do applicable "$app" && [ -n "$(problems "$app")" ] && need=1; done; fi
+      [ "$need" = 1 ] && bash "$0" up
+    fi
     for app in $(apps_with_e2e); do applicable "$app" || continue
       if r="$(waived)"; then echo "$app: waived by the user ($r)"; continue; fi
       d="$(adir "$app")"; cmd="$(ev "$app" E2E)"; specs=""
@@ -181,6 +240,7 @@ case "$sub" in
     done ;;
   waive)
     reason="$(printf '%s' "$PATHS" | sed 's/^ *//')"; [ -n "$reason" ] || { echo "usage: e2e waive \"<reason>\""; exit 1; }
-    printf '%s|%s|%s\n' "$(branch)" "$reason" "$(date +%s)" > "$WAIVER"; echo "e2e waived for branch $(branch): $reason" ;;
+    printf '%s|%s|%s\n' "$(branch)" "$reason" "$(date +%s)" > "$WAIVER"; echo "e2e waived for branch $(branch): $reason"
+    decision_log user "e2e waived" "$reason" ;;
   *) sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
 esac

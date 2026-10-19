@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.12.0 — 2026-10-19
+Fewer stops for the user: nothing in the flow asks them to type a command any more, and every decision taken along the way is logged.
+- **One click instead of a command.** `sdlc e2e waive`, `sdlc rules|specs confirm`, `gate --reset-baseline`, `sdlc testdb refresh`, `git reset --hard`,
+  `git checkout|restore .`, `git clean -f`, `git stash drop|clear`, `prisma migrate reset`, `prisma db push --force-reset|--accept-data-loss` and DROP/TRUNCATE
+  were denied to agents ("ask the user to run it"); the Bash hook now answers `ask`, so Claude Code shows the user a yes/no prompt and the agent runs the command.
+  Asks are decided after every deny rule (one command line cannot hide a denied part behind an asked one — this also fixes the dependency ask, which used to
+  end the guard early). `SDLC_ASK_MODE=deny` (or the older `SDLC_DEPS_MODE=deny`) turns them into denials for non-interactive runs.
+- **Decision log** `ai-sdlc/decisions.log` + `sdlc log`: the `sdlc` commands above log themselves (who, what, why, branch); the agent logs what it decided alone
+  with `sdlc log agent "<what>" "<why>"` and what the user decided in chat with `sdlc log user …`; `sdlc status` shows the count; the hand-off lists them.
+- **The agent starts the e2e servers:** `sdlc e2e up|down` with `APP_<id>_START` / `_START_URL` and `SDLC_E2E_START=agent` — `e2e run` (so `gate --full --e2e`)
+  brings up what is down first, test-DB apps through `testdb run`, waits for the URLs, logs it; a dev server holding a test-DB app's port is named, not killed;
+  a waived branch starts nothing. `testdb create` writes `APP_<app>_START` and `SDLC_E2E_START=agent`.
+- **Decided by the agent, then told** (were questions): the level when unsure; code vs stale docs (code wins); new code follows a confirmed rule that old code breaks
+  (the old code is a follow-up). Router: a *Who decides* table (user in chat · user one click · agent then tells · nobody).
+- Checks: hook tests for every ask, compound lines and non-interactive mode; `tools/test-testdb.sh` covers `e2e up/down`, auto-start, waiver and the log.
+
 ## 0.11.0 — 2026-10-19
 - **`sdlc testdb` — e2e on its own database** (`gate/testdb.sh`, Prisma apps: postgresql, mysql, sqlite, sqlserver, cockroachdb). `plan` shows where the URL comes
   from and the test DB it would create (`<dev db>_e2e`), masked; `create <app> [name]` creates and migrates it with `prisma migrate deploy` (or `db push`) against

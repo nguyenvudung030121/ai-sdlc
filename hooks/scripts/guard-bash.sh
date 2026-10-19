@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# PreToolUse(Bash): deny destructive, gate-bypassing or secret-leaking commands.
+# PreToolUse(Bash): deny gate-bypassing, secret-leaking or irreversible commands; ask the user (permission prompt) for decisions that are theirs to make.
 . "$(dirname "$0")/lib.sh"
 hook_off BASH && exit 0
 c="$(jget tool_input.command)"; [ -z "$c" ] && exit 0
@@ -30,20 +30,21 @@ if [ "$SDLC_ACTIVE" = 1 ] && [ -n "$BRANCH" ] && is_protected "$BRANCH"; then
   m "git$S+push($E|$S)" && ! m "${SDLC_BRANCH_PREFIX:-feat/}" && deny "You are on protected branch '$BRANCH'; pushing it is blocked. Work on ${SDLC_BRANCH_PREFIX:-feat/}<slug>."
   m "git$S+(merge|rebase|cherry-pick)$S" && deny "Merging/rebasing into protected branch '$BRANCH' is a PR step, not a local one."
 fi
-m "git$S+reset$S+[^;&|]*--hard" && deny "git reset --hard discards work. Ask the user to run it if intended."
-m "git$S+(checkout|restore)$S+(--[a-z-]+$S+)*(--$S+)?\.$E" && deny "This discards all uncommitted changes. Ask the user to run it if intended."
-m "git$S+clean$S+-[a-zA-Z]*f" && deny "git clean -f deletes untracked files. Ask the user to run it if intended."
-m "git$S+stash$S+(drop|clear)" && deny "Dropping stashes loses work. Ask the user."
+m "git$S+reset$S+[^;&|]*--hard" && want_ask "git reset --hard discards uncommitted work. Approve only if that work can go."
+m "git$S+(checkout|restore)$S+(--[a-z-]+$S+)*(--$S+)?\.$E" && want_ask "This discards all uncommitted changes. Approve only if they can go."
+m "git$S+clean$S+-[a-zA-Z]*f" && want_ask "git clean -f deletes untracked files. Approve only if they can go."
+m "git$S+stash$S+(drop|clear)" && want_ask "Dropping a stash loses that work. Approve only if it can go."
 
-# ── steps reserved for the user (confirm, waive, reset) or for the gatekeeper (review verdict) ─
-m "(sdlc|sdlc-gate)[^;&|]*--reset-baseline" && deny "Only the user can accept existing debt by resetting the baseline. Say which gate is red, that it is identical on the base branch, and let the user run the command."
+# ── the user's decisions (confirm, waive, accept debt, wipe the test DB): one click in the permission prompt, recorded in ai-sdlc/decisions.log ──
+# ── the gatekeeper's verdict stays the gatekeeper's ─
+m "(sdlc|sdlc-gate)[^;&|]*--reset-baseline" && want_ask "Accept what the gate measures now (type errors, failing tests) as the new baseline? They stop failing the gate from now on. Recorded in ai-sdlc/decisions.log."
 if m "sdlc[^;&|]*[[:space:]]review[[:space:]]+mark"; then   # agent_type is set by Claude Code when the call comes from a subagent
   case "$(jget agent_type)" in gatekeeper|*:gatekeeper) ;; *) deny "Only the gatekeeper agent records a review verdict. Spawn ai-sdlc:gatekeeper; it marks the review it did." ;; esac
 fi
-m "sdlc[^;&|]*[[:space:]]testdb[[:space:]]+refresh" && deny "Only the user wipes the test database. Say why it needs a refresh; they run: ! bash ai-sdlc/bin/sdlc testdb refresh <app>"
-m "sdlc[^;&|]*[[:space:]]e2e[[:space:]]+waive" && deny "Only the user can waive e2e. Report what is blocking it (NEEDS_HUMAN) instead."
-m "sdlc[^;&|]*[[:space:]](rules|specs)[[:space:]]+confirm" && deny "Only the user confirms rule/spec files. Tell them to run it themselves (in Claude Code: ! bash ai-sdlc/bin/sdlc <rules|specs> confirm <name|all>)."
-m "sed[^;&|]*status:[[:space:]]*confirmed" && m "ai-sdlc/(rules|specs)" && deny "Do not edit status by shell; only the user confirms rule/spec files."
+m "sdlc[^;&|]*[[:space:]]testdb[[:space:]]+refresh" && want_ask "Wipe the test database and migrate + seed it again? Only the test DB in <app>/.env.e2e is touched. Recorded in ai-sdlc/decisions.log."
+m "sdlc[^;&|]*[[:space:]]e2e[[:space:]]+waive" && want_ask "Skip e2e on this branch? G10 then passes as WAIVED with the reason given. Recorded in ai-sdlc/decisions.log."
+m "sdlc[^;&|]*[[:space:]](rules|specs)[[:space:]]+confirm" && want_ask "Mark these rule/spec files confirmed? Confirmed files bind the agents, and the gatekeeper can block on them. Recorded in ai-sdlc/decisions.log."
+m "sed[^;&|]*status:[[:space:]]*confirmed" && m "ai-sdlc/(rules|specs)" && deny "Do not edit status by shell: run  bash ai-sdlc/bin/sdlc <rules|specs> confirm <name>  — the user approves it in one click."
 
 # ── load tests never target production: k6 only against SDLC_PERF_HOSTS (sdlc perf run checks the same) ──
 if m "(^|[;&|(]$S*|$S)k6$S+(run|cloud)$S"; then
@@ -56,9 +57,9 @@ fi
 
 # ── filesystem / database destruction ────────────────────────────────────────
 m "rm$S+(-[a-zA-Z]*[rR][a-zA-Z]*$S+)*(-[a-zA-Z]*$S+)*(/|/\*|~/?|\\\$HOME/?|\./?|\.\./?|\*|\.git/?)$E" && deny "Refusing a recursive delete of a root/home/repo-level path."
-mi "prisma$S+migrate$S+reset" && deny "prisma migrate reset wipes the database. Ask the user."
-mi "prisma$S+db$S+push[^;&|]*(--force-reset|--accept-data-loss)" && deny "This prisma db push can drop data. Ask the user."
-mi "(drop$S+(table|database|schema)|truncate$S+(table$S+)?[a-z_\"]+)" && deny "Destructive SQL (DROP/TRUNCATE) needs explicit user approval."
+mi "prisma$S+migrate$S+reset" && want_ask "prisma migrate reset wipes the database it points at. Approve only for a database whose data can go (the test DB has: sdlc testdb refresh)."
+mi "prisma$S+db$S+push[^;&|]*(--force-reset|--accept-data-loss)" && want_ask "This prisma db push can drop data. Approve only if that data can go."
+mi "(drop$S+(table|database|schema)|truncate$S+(table$S+)?[a-z_\"]+)" && want_ask "Destructive SQL (DROP/TRUNCATE). Approve only if that data can go."
 
 # ── secrets (.env*) and workflow state (ai-sdlc/.state, baseline) in shell commands ──
 # Best effort on the command text: each simple command is judged by its name. A segment naming a secret file may only
@@ -149,7 +150,7 @@ if ! hook_off DEPS; then
      || md "(^|[;&|(]$S*|$S)(pip3?|python3? -m pip)$S+install$S+(-[^[:space:]]+$S+)*[A-Za-z0-9_.]" \
      || md "(flutter|dart)$S+pub$S+add$S" || md "go$S+get$S+[a-z]"; then
     md "(pip3?|python3? -m pip)$S+install$S+(-[^[:space:]]+$S+)*-r$S" || md "(npm|pnpm|bun)$S+(i|install)$S+(-[^[:space:]]+$S*)*($|[;&|])" \
-      || ask_dep "Adding a dependency needs the user's OK. Say which package, why, and what already in the repo does not cover it (search the repo first)."
+      || want_ask "Adding a dependency needs the user's OK. Say which package, why, and what already in the repo does not cover it (search the repo first)."
   fi
 fi
 
@@ -168,4 +169,4 @@ if [ "$SDLC_ACTIVE" = 1 ] && [ -n "${SDLC_DENY_BASH:-}" ]; then
     [ "$in_dir" = 1 ] && m "$re" && deny "$reason"
   done <<< "$SDLC_DENY_BASH"
 fi
-exit 0
+finish

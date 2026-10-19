@@ -6,7 +6,7 @@
 #   --full     before PR  : + G5 G10        (default) — G5 runs only the tests related to the change when APP_<id>_TEST_SCOPED is set
 #   --all-tests (with --full) G5 runs the app's whole suite (APP_<id>_TEST) even when a scoped command is set
 #   --quiet    print only FAIL/WARN lines and the summary
-#   --reset-baseline  HUMAN ONLY: set typecheck/test baselines to what is measured now, even if worse (accepting existing debt)
+#   --reset-baseline  the user's call (the Bash hook asks them): set typecheck/test baselines to what is measured now, even if worse — logged in ai-sdlc/decisions.log
 #   --no-cache measure lint/typecheck/tests again even if this exact code already passed (use after changing dependencies)
 #   --e2e      (with --full) run the applicable e2e suites after every other gate is green, then judge G10
 #   --update-baseline  ratchet baseline.env toward measured values (never loosens it)
@@ -63,7 +63,9 @@ set_baseline() { # <var> <value>  (writes/replaces one line)
     printf '%s=%s\n' "$var" "$val" >> "$BASELINE_FILE"
   fi
   printf '        ↳ baseline: %s=%s\n' "$var" "$val"
+  CHANGED_BL="$CHANGED_BL $var=$val"
 }
+CHANGED_BL=""
 
 # ── changed files ──────────────────────────────────────────────────────────────
 MERGE_BASE="$(git merge-base HEAD "$BASE_BRANCH" 2>/dev/null || true)"
@@ -584,6 +586,7 @@ fi
 
 # ── summary ────────────────────────────────────────────────────────────────────
 printf '\n── SUMMARY: ran %s · FAIL %s · WARN %s\n' "$RAN" "$FAILS" "$WARNS"
+if [ "$RESET_BASELINE" = 1 ] && [ -n "$CHANGED_BL" ]; then . "$CORE/gate/decisions.sh"; decision_log user "baseline reset (existing debt accepted):$CHANGED_BL"; fi   # shellcheck source=/dev/null
 mkdir -p "$STATE_DIR" 2>/dev/null && printf '%s %s %s\n' "$(date +%s)" "$MODE" "$FAILS" > "$STATE_DIR/last-gate"
 [ "$MODE" = "--full" ] && [ "$G5_SCOPED" = 0 ] && RANK=4   # every touched suite ran whole: serves --all-tests too
 [ "$FAILS" -eq 0 ] && [ "$CACHE_HIT" = 0 ] && [ -n "$CACHE_KEY" ] && printf '%s|%s|%s|%s\n' "$CACHE_KEY" "$RANK" "$(date +%s)" "$MODE$([ "$G5_SCOPED" = 1 ] && printf ' (related tests)')" >> "$CACHE_FILE"

@@ -82,8 +82,9 @@ review_tier_reason() { # → why this diff needs the gatekeeper; empty = a self-
   files="$(changed_files | grep -vE '^ai-sdlc/')"
   risky="$(printf '%s\n' "$files" | grep -iE "${SDLC_REVIEW_RISK_RE:-$RISK_RE_DEFAULT}" | head -1)"
   [ -n "$risky" ] && { echo "risky path: $risky (SDLC_REVIEW_RISK_RE)"; return; }
+  # captured, not piped into grep -q: with pipefail, grep quitting early SIGPIPEs the writer and the match reads as a miss
   # shellcheck disable=SC2086
-  if bash "$0" specs $(printf '%s\n' "$files" | tr '\n' ' ') 2>/dev/null | grep -q '\[confirmed\]'; then echo "a confirmed spec covers the change"; return; fi
+  case "$(bash "$0" specs $(printf '%s\n' "$files" | tr '\n' ' ') 2>/dev/null)" in *'[confirmed]'*) echo "a confirmed spec covers the change"; return ;; esac
 }
 gate_green_now() { # a green `gate --full` measured exactly this code
   [ -f "$ROOT/ai-sdlc/.state/last-green-tree" ] && [ "$(cat "$ROOT/ai-sdlc/.state/last-green-tree")" = "$(tree_hash "$ROOT")" ]

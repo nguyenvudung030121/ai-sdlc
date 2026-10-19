@@ -313,7 +313,9 @@ check "review self is refused for a risky path" 3 'refused: this diff needs the 
 rm -r src/auth; mkdir -p ai-sdlc/specs
 printf -- '---\nstatus: confirmed\nsource: recorded\npaths: src/math.js\n---\n# math\n- RULE add sums [user 2026-10-19]\n' > ai-sdlc/specs/math.md
 out="$(bash "$CORE/bin/sdlc" review tier 2>&1)"; ec=$?
-check "review tier: a confirmed spec covering the change goes to the gatekeeper" 3 'a confirmed spec covers the change' "$ec" "$out"
+check "review tier: a confirmed spec covering the change goes to the gatekeeper" 3 'a confirmed spec covers the change' "$ec" "$out
+--- specs src/math.js:
+$(bash "$CORE/bin/sdlc" specs src/math.js 2>&1)"
 rm -r ai-sdlc/specs; mkdir -p ai-sdlc/tasks/s && echo "# Task s" > ai-sdlc/tasks/s/index.md
 out="$(bash "$CORE/bin/sdlc" review tier 2>&1)"; ec=$?
 check "review tier: a FULL task goes to the gatekeeper" 3 'FULL task' "$ec" "$out"

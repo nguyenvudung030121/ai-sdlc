@@ -1,14 +1,16 @@
 #!/usr/bin/env bash
 # AI-SDLC gate engine. Project behaviour comes from ai-sdlc/sdlc.config.sh; numbers from ai-sdlc/baseline.env.
 # Usage: sdlc-gate.sh [--fast|--prepush|--full] [--quiet] [--update-baseline]
-#   --fast     pre-commit : G0 G1 G2 G3 G6 G8
+#   --fast     pre-commit : G0 G1 G2 G3 G6 G8   (the staged files when something is staged, else the branch diff)
 #   --prepush  before push: + G4 G7 G9
-#   --full     before PR  : + G5            (default)
+#   --full     before PR  : + G5 G10        (default) — G5 runs only the tests related to the change when APP_<id>_TEST_SCOPED is set
+#   --all-tests (with --full) G5 runs the app's whole suite (APP_<id>_TEST) even when a scoped command is set
 #   --quiet    print only FAIL/WARN lines and the summary
 #   --reset-baseline  HUMAN ONLY: set typecheck/test baselines to what is measured now, even if worse (accepting existing debt)
 #   --no-cache measure lint/typecheck/tests again even if this exact code already passed (use after changing dependencies)
 #   --e2e      (with --full) run the applicable e2e suites after every other gate is green, then judge G10
 #   --update-baseline  ratchet baseline.env toward measured values (never loosens it)
+# G4 and G5 judge errors and failing tests against the merge base: what already fails there is a WARN naming its owner, only what the branch adds fails.
 # Exit: 0 pass · 1 failed gate · 2 blind gate (nothing was measured) or config error
 # Bash 3.2 compatible (macOS default shell).
 set -uo pipefail
@@ -21,12 +23,13 @@ CONFIG="${SDLC_CONFIG:-ai-sdlc/sdlc.config.sh}"
 . "$CONFIG"
 CORE="$(cd "$(dirname "$0")/.." && pwd)"
 
-MODE="--full"; QUIET=0; UPDATE_BASELINE=0; RUN_E2E=0; NO_CACHE=0; RESET_BASELINE=0
+MODE="--full"; QUIET=0; UPDATE_BASELINE=0; RUN_E2E=0; NO_CACHE=0; RESET_BASELINE=0; ALL_TESTS=0; G5_SCOPED=0
 for a in "$@"; do
   case "$a" in
     --fast|--prepush|--full) MODE="$a" ;;
     --quiet) QUIET=1 ;;
     --e2e) RUN_E2E=1 ;;
+    --all-tests) ALL_TESTS=1 ;;
     --no-cache) NO_CACHE=1 ;;
     --reset-baseline) RESET_BASELINE=1 ;;
     --update-baseline) UPDATE_BASELINE=1 ;;
@@ -64,8 +67,11 @@ set_baseline() { # <var> <value>  (writes/replaces one line)
 
 # ── changed files ──────────────────────────────────────────────────────────────
 MERGE_BASE="$(git merge-base HEAD "$BASE_BRANCH" 2>/dev/null || true)"
+SCOPE_NOTE=""
+# --fast is the pre-commit mode (the staged files); with nothing staged it is the cheap inner-loop check of the branch diff.
+[ "$MODE" = "--fast" ] && [ -n "$(git diff --cached --name-only 2>/dev/null)" ] && SCOPE_NOTE=" (staged)"
 collect() {
-  if [ "$MODE" = "--fast" ]; then
+  if [ -n "$SCOPE_NOTE" ]; then
     git diff --cached --name-only --diff-filter=ACMR
   else
     [ -n "$MERGE_BASE" ] && git diff --name-only --diff-filter=ACMR "$MERGE_BASE"...HEAD
@@ -77,7 +83,7 @@ collect() {
 FILES="$(collect 2>/dev/null | grep -v '^$' | sort -u || true)"
 BRANCH="$(git rev-parse --abbrev-ref HEAD)"
 FILE_CNT="$(printf '%s\n' "$FILES" | grep -c . || true)"
-printf 'AI-SDLC gate · mode=%s · branch=%s · base=%s · files=%s\n' "$MODE" "$BRANCH" "$BASE_BRANCH" "${FILE_CNT:-0}"
+printf 'AI-SDLC gate · mode=%s · branch=%s · base=%s · files=%s%s\n' "$MODE" "$BRANCH" "$BASE_BRANCH" "${FILE_CNT:-0}" "$SCOPE_NOTE"
 
 app_dir() { local d; d="$(appvar "$1" DIR)"; printf '%s' "${d:-$1}"; }
 touched() { local d; d="$(app_dir "$1")"; [ "$d" = "." ] && [ -n "$FILES" ] && return 0; printf '%s\n' "$FILES" | grep -qE "^$d/"; }
@@ -119,25 +125,40 @@ type_owners() { # <app> <err_re>, stdin = typecheck log → " file (last author)
     printf ' %s (%s)' "$f" "${who:-?}"
   done
 }
-base_type_sigs() { # <app> <cmd> <err_re> → prints the path of the error signatures measured at the merge base; 1 = could not measure
-  # Runs the typecheck in a throw-away worktree of the merge base, with the app's installed dependencies linked in
-  # (APP_<id>_TYPECHECK_BASE_LINKS, default node_modules). Cached per merge base + command, so it runs once per base commit.
-  local app="$1" cmd="$2" re="$3" d key out tmp wt l links
+base_links() { # <app> → folders linked into the merge-base worktree (APP_<id>_BASE_LINKS, else TYPECHECK_BASE_LINKS, default node_modules)
+  local l; l="$(appvar "$1" BASE_LINKS)"; [ -z "$l" ] && l="$(appvar "$1" TYPECHECK_BASE_LINKS)"
+  printf '%s' "${l:-node_modules}"
+}
+strip_dir() { # <dir> — removes "<dir>/" (logical and physical path) from stdin, so logs from different checkouts compare; empty dir = no change
+  local p; [ -n "$1" ] || { cat; return; }
+  p="$(cd "$1" 2>/dev/null && pwd -P)"
+  awk -v a="$1/" -v b="$p/" '{ if (b != "/") while ((i = index($0, b)) > 0) $0 = substr($0, 1, i - 1) substr($0, i + length(b))
+                               while ((i = index($0, a)) > 0) $0 = substr($0, 1, i - 1) substr($0, i + length(a)); print }'
+}
+run_at_base() { # <app> <cmd> <log> → runs <cmd> inside the app dir of a throw-away worktree of the merge base; 1 = could not
+  # The app's installed dependencies are linked in (base_links). Paths of the worktree are stripped from the log.
+  local app="$1" cmd="$2" log="$3" d tmp wt l
   [ -n "$MERGE_BASE" ] || return 1
-  links="$(appvar "$app" TYPECHECK_BASE_LINKS)"; links="${links:-node_modules}"
   d="$(app_dir "$app")"
-  key="$(printf 'v2|%s|%s|%s|%s' "$MERGE_BASE" "$cmd" "$re" "$links" | shasum | cut -c1-12)"
+  tmp="$(mktemp -d)" || return 1; wt="$tmp/base"
+  git worktree add --detach -q "$wt" "$MERGE_BASE" >/dev/null 2>&1 || { rm -rf "$tmp"; return 1; }
+  for l in $(base_links "$app"); do
+    [ -e "$ROOT/$d/$l" ] && [ ! -e "$wt/$d/$l" ] && ln -s "$ROOT/$d/$l" "$wt/$d/$l"
+  done
+  (cd "$wt/$d" && eval "$cmd") 2>&1 | strip_dir "$(cd "$wt/$d" && pwd)" > "$log"
+  git worktree remove --force "$wt" >/dev/null 2>&1; rm -rf "$tmp"
+  return 0
+}
+base_type_sigs() { # <app> <cmd> <err_re> → prints the path of the error signatures measured at the merge base; 1 = could not measure
+  # Cached per merge base + command, so the typecheck runs once per base commit.
+  local app="$1" cmd="$2" re="$3" key out
+  [ -n "$MERGE_BASE" ] || return 1
+  key="$(printf 'v2|%s|%s|%s|%s' "$MERGE_BASE" "$cmd" "$re" "$(base_links "$app")" | shasum | cut -c1-12)"
   out="$ROOT/$STATE_DIR/g4-base-$app-$key.sigs"
   [ -f "$out.done" ] && { printf '%s' "$out"; return 0; }
   mkdir -p "$ROOT/$STATE_DIR" || return 1
-  tmp="$(mktemp -d)" || return 1; wt="$tmp/base"
-  git worktree add --detach -q "$wt" "$MERGE_BASE" >/dev/null 2>&1 || { rm -rf "$tmp"; return 1; }
-  for l in $links; do
-    [ -e "$ROOT/$d/$l" ] && [ ! -e "$wt/$d/$l" ] && ln -s "$ROOT/$d/$l" "$wt/$d/$l"
-  done
-  (cd "$wt/$d" && eval "$cmd") > "$tmp/log" 2>&1
-  type_sigs "$re" < "$tmp/log" > "$out"
-  git worktree remove --force "$wt" >/dev/null 2>&1; rm -rf "$tmp"
+  run_at_base "$app" "$cmd" "$out.log" || return 1
+  type_sigs "$re" < "$out.log" > "$out"; rm -f "$out.log"
   : > "$out.done"; printf '%s' "$out"
 }
 
@@ -217,8 +238,9 @@ done
 # shellcheck source=/dev/null
 . "$CORE/gate/treehash.sh"
 CACHE_FILE="$STATE_DIR/gate-cache"; CACHE_HIT=0; CACHE_KEY=""
-case "$MODE" in --prepush) RANK=2 ;; --full) RANK=3 ;; *) RANK=1 ;; esac
-if [ "$RANK" -ge 2 ] && [ "$NO_CACHE" = 0 ] && [ "$UPDATE_BASELINE" = 0 ]; then
+# rank: 1 fast · 2 prepush · 3 full with related tests · 4 full with whole suites. A remembered pass serves any request of a lower or equal rank.
+case "$MODE" in --prepush) RANK=2 ;; --full) RANK=3; [ "$ALL_TESTS" = 1 ] && RANK=4 ;; *) RANK=1 ;; esac
+if [ "$RANK" -ge 2 ] && [ "$NO_CACHE" = 0 ] && [ "$UPDATE_BASELINE" = 0 ] && [ "$RESET_BASELINE" = 0 ]; then
   CACHE_KEY="$(printf '%s|%s|%s|%s' "$(tree_hash .)" "$MERGE_BASE" "$(shasum < "$CONFIG" | cut -c1-12)" "$(shasum < "$BASELINE_FILE" 2>/dev/null | cut -c1-12)" | shasum | cut -c1-16)"
   CACHE_HIT_INFO="$(awk -F'|' -v k="$CACHE_KEY" -v r="$RANK" '$1==k && $2>=r{print $3"|"$4; exit}' "$CACHE_FILE" 2>/dev/null)"
   [ -n "$CACHE_HIT_INFO" ] && CACHE_HIT=1
@@ -314,33 +336,175 @@ parse_tests() { # <parser> <log> → "failed passed" (passed may be -)
   esac
   printf '%s %s' "${f:-0}" "${ps:--}"
 }
+test_sigs() { # <parser> <run dir> [single test file], stdin = test log → sorted "test-file > test name", one line per failing test
+  # jest: "FAIL <file>" then "  ● <name>" · vitest: " FAIL  <file> > <name>" · flutter: "<time> +n -m: [<file>: ]<name> [E]"
+  # (flutter omits the file when it runs one file — the third argument names it then)
+  strip_ansi | strip_dir "$2" | case "$1" in
+    jest) awk '/^ *(FAIL|PASS) +[^ ]/ { f = $2; next }
+               /^  ● / && f != "" { n = $0; sub(/^  ● /, "", n); if (n == "Console") next
+                                    if (n ~ /^Test suite failed to run/) n = "(suite failed to run)"; print f " > " n }' ;;
+    vitest) awk '/^ *FAIL +[^ ]/ { l = $0; sub(/^ *FAIL +/, "", l); i = index(l, " > ")
+                                  if (i > 0) print substr(l, 1, i - 1) " > " substr(l, i + 3)
+                                  else { sub(/ .*$/, "", l); print l " > (suite failed to run)" } }' ;;
+    flutter) awk -v one="${3:-?}" '/ \[E\]$/ { l = $0; sub(/ \[E\]$/, "", l); sub(/^[0-9]+:[0-9]+ \+[0-9]+( ~[0-9]+)?( -[0-9]+)?: /, "", l)
+                                  if (l ~ /^loading /) { sub(/^loading /, "", l); print l " > (failed to load)"; next }
+                                  i = index(l, ": "); if (i > 0 && substr(l, 1, i - 1) ~ /\.dart$/) print substr(l, 1, i - 1) " > " substr(l, i + 2)
+                                  else print one " > " l }' ;;
+    *) cat >/dev/null ;;
+  esac | LC_ALL=C sort -u
+}
+test_owners() { # <app>, stdin = failing test signatures → " file (last author)" per test file
+  local d f who; d="$(app_dir "$1")"
+  sed 's/ > .*$//' | sort -u | while IFS= read -r f; do
+    [ -z "$f" ] && continue
+    if [ "$d" = "." ]; then who="$(git log -1 --format=%an -- "$f" 2>/dev/null)"; else who="$(git log -1 --format=%an -- "$d/$f" 2>/dev/null)"; fi
+    printf ' %s (%s)' "$f" "${who:-?}"
+  done
+}
+test_files_cmd() { # <app> → command that runs given test files ({tests}): TEST_FILES, else TEST_SCOPED when it takes {tests}, else TEST + " {tests}"
+  local c; c="$(appvar "$1" TEST_FILES)"
+  [ -z "$c" ] && case "$(appvar "$1" TEST_SCOPED)" in *"{tests}"*) c="$(appvar "$1" TEST_SCOPED)" ;; esac
+  [ -z "$c" ] && [ -n "$(appvar "$1" TEST)" ] && c="$(appvar "$1" TEST) {tests}"
+  printf '%s' "$c"
+}
+base_test_sigs() { # <app> <parser> <failing test files, app-relative> → path of the failing-test signatures of those files at the merge base; 1 = could not measure
+  # Only the files that fail now are run at the base, once per merge base + file set. A file that does not exist there fails only with new tests.
+  local app="$1" parser="$2" cmd d f p exist="" one="" key out bf bp
+  [ -n "$MERGE_BASE" ] || return 1
+  cmd="$(test_files_cmd "$app")"; [ -n "$cmd" ] || return 1
+  d="$(app_dir "$app")"
+  while IFS= read -r f; do
+    [ -z "$f" ] && continue
+    if [ "$d" = "." ]; then p="$f"; else p="$d/$f"; fi
+    git cat-file -e "$MERGE_BASE:$p" 2>/dev/null && exist="$exist $f"
+  done <<< "$3"
+  key="$(printf 'v1|%s|%s|%s|%s|%s' "$MERGE_BASE" "$cmd" "$parser" "$exist" "$(base_links "$app")" | shasum | cut -c1-12)"
+  out="$ROOT/$STATE_DIR/g5-base-$app-$key.sigs"
+  [ -f "$out.done" ] && { printf '%s' "$out"; return 0; }
+  mkdir -p "$ROOT/$STATE_DIR" || return 1
+  if [ -z "$exist" ]; then : > "$out"
+  else
+    run_at_base "$app" "${cmd//\{tests\}/${exist# }}" "$out.log" || return 1
+    case "$exist" in *" "*" "*) ;; *) one="${exist# }" ;; esac
+    test_sigs "$parser" "" "$one" < "$out.log" > "$out"
+    read -r bf bp <<< "$(parse_tests "$parser" "$out.log")"
+    rm -f "$out.log"
+    [ ! -s "$out" ] && [ "$bf" = 0 ] && [ "$bp" = "-" ] && { rm -f "$out"; return 1; }   # the runner printed no result at all
+  fi
+  : > "$out.done"; printf '%s' "$out"
+}
+tests_for() { # <app> → app-relative test files for the change: changed test files + tests named after a changed source file
+  # (orders.service.ts → orders.service.spec.ts / .test.ts, bar.dart → bar_test.dart, Foo.kt → FooTest.kt)
+  local app="$1" re src all f t b stem sfx
+  re="$(appvar "$app" TEST_RE)"; [ -n "$re" ] || return 0
+  src="$(appvar "$app" SRC_RE)"
+  all="$(git ls-files -co --exclude-standard -- "$(app_dir "$app")" 2>/dev/null | grep -E "$re" || true)"
+  { files_in "$app" "$re"
+    files_in "$app" "${src:-.}" | grep -vE "$re" | while IFS= read -r f; do
+      [ -z "$f" ] && continue
+      stem="$(basename "$f")"; stem="${stem%.*}"
+      printf '%s\n' "$all" | while IFS= read -r t; do
+        [ -z "$t" ] && continue
+        b="$(basename "$t")"
+        for sfx in .spec. .test. _test. -test. Test. Tests.; do case "$b" in "$stem$sfx"*) printf '%s\n' "$t"; break ;; esac; done
+      done
+    done
+  } | grep -v '^$' | sort -u | rel_to_app "$app"
+}
+whole_suite_reason() { # <app> → why this change needs the app's whole suite; empty = the scoped run is enough
+  local app="$1" re hit d src tre
+  [ "$ALL_TESTS" = 1 ] && { printf -- '--all-tests'; return; }
+  re="$(appvar "$app" TEST_ALL_RE)"
+  if [ -n "$re" ]; then hit="$(printf '%s\n' "$FILES" | grep -E "$re" | head -1)"; [ -n "$hit" ] && { printf '%s changed' "$hit"; return; }; fi
+  d="$(app_dir "$app")"; src="$(appvar "$app" SRC_RE)"; tre="$(appvar "$app" TEST_RE)"
+  hit="$(printf '%s\n' "$DELETED" | grep -v '^$' | { if [ "$d" = . ]; then cat; else grep -E "^$d/"; fi; } \
+         | grep -E "${src:-.}" | { if [ -n "$tre" ]; then grep -vE "$tre"; else cat; fi; } | head -1)"
+  [ -n "$hit" ] && printf '%s deleted' "$hit"
+}
 if [ "$MODE" != "--full" ]; then skip "G5: runs in --full only"
 else
-  hdr "G5 TEST — failures may not rise; passed-test floor may not drop"
+  hdr "G5 TEST — no failing test added (failures already on the base branch WARN); whole suites also keep the passed-test floor"
   G5_RAN=0
+  # Source files deleted by the branch: their importers are not "related" to any changed file any more, so the whole suite runs.
+  DELETED="$( { [ -n "$MERGE_BASE" ] && git diff --name-only --diff-filter=D "$MERGE_BASE"...HEAD; git diff --name-only --diff-filter=D; git diff --cached --name-only --diff-filter=D; } 2>/dev/null \
+              | sort -u | while IFS= read -r f; do [ -n "$f" ] && [ ! -e "$f" ] && printf '%s\n' "$f"; done)"
   for app in ${SDLC_APPS:-}; do
     cmd="$(appvar "$app" TEST)"; [ -z "$cmd" ] && continue
     touched "$app" || { skip "G5 ($app): not touched"; continue; }
-    G5_RAN=1; LOG="/tmp/sdlc-g5-$app.log"
+    G5_RAN=1; LOG="/tmp/sdlc-g5-$app.log"; PARSER="$(appvar "$app" TEST_PARSER)"
+    SCOPE=all; ONE=""; TAG="$app"; scoped="$(appvar "$app" TEST_SCOPED)"
+    if [ -n "$scoped" ]; then
+      why="$(whole_suite_reason "$app")"
+      if [ -n "$why" ]; then TAG="$app · whole suite: $why"
+      else
+        SCOPE=related; TAG="$app · related tests"
+        case "$scoped" in *"{tests}"*)
+          TL="$(tests_for "$app")"
+          if [ -z "$TL" ]; then warn "G5 ($TAG): no test file belongs to the changed files — nothing ran (add a test, or run the whole suite: --all-tests)"; continue; fi
+          [ "$(printf '%s\n' "$TL" | grep -c .)" = 1 ] && ONE="$TL"
+          scoped="${scoped//\{tests\}/$(printf '%s\n' "$TL" | tr '\n' ' ')}" ;;
+        esac
+        case "$scoped" in *"{files}"*) scoped="${scoped//\{files\}/$(files_in "$app" '.' | rel_to_app "$app" | tr '\n' ' ')}" ;; esac
+        cmd="$scoped"
+      fi
+    fi
+    [ "$SCOPE" = related ] && G5_SCOPED=1
     (cd "$(app_dir "$app")" && eval "$cmd" >"$LOG" 2>&1); RC=$?
-    PARSER="$(appvar "$app" TEST_PARSER)"
     if [ -z "$PARSER" ] || [ "$PARSER" = "exit" ]; then
-      if [ "$RC" = 0 ]; then ok "G5 ($app): tests pass (exit 0)"; else bad "G5 ($app): tests failed (exit $RC) — $LOG"; fi
+      if [ "$RC" = 0 ]; then ok "G5 ($TAG): tests pass (exit 0)"
+      else bad "G5 ($TAG): tests failed (exit $RC) — $LOG ⇒ TEST_PARSER=exit gives no test names, so failures already on $BASE_BRANCH cannot be told from new ones"; fi
+      note="$(appvar "$app" TEST_NOTE)"; [ -n "$note" ] && printf '        ↳ %s\n' "$note"
       continue
+    fi
+    if [ "$SCOPE" = related ] && strip_ansi < "$LOG" | grep -qiE 'no tests? found|no test files found'; then
+      warn "G5 ($TAG): no test covers the changed files — $LOG"; continue
     fi
     read -r F P <<< "$(parse_tests "$PARSER" "$LOG")"
     BF="$(basevar TEST_FAILED "$app")"; BF="${BF:-0}"
     BP="$(basevar TEST_PASSED "$app")"
-    if [ "$F" = 0 ] && [ "$P" = "-" ] && [ "$RC" != 0 ]; then
-      bad "G5 ($app): runner exited $RC and printed no summary — $LOG"
-    elif [ "$F" -gt "$BF" ]; then bad "G5 ($app): $F failing > baseline $BF (passed: $P) — $LOG"
-    elif [ "$P" != "-" ] && [ -n "$BP" ] && [ "$P" -lt "$BP" ]; then bad "G5 ($app): only $P passed < floor $BP ⇒ tests deleted/skipped? — $LOG"
-    else
-      ok "G5 ($app): $F failing ≤ $BF · $P passed ≥ ${BP:-?}"
-      if [ "$UPDATE_BASELINE" = 1 ]; then
-        [ "$F" -lt "$BF" ] && set_baseline "BASELINE_TEST_FAILED_$app" "$F"
-        [ "$P" != "-" ] && { [ -z "$BP" ] || [ "$P" -gt "$BP" ]; } && set_baseline "BASELINE_TEST_PASSED_$app" "$P"
-      fi
+    SIGS="$(test_sigs "$PARSER" "$ROOT/$(app_dir "$app")" "$ONE" < "$LOG")"
+    NS="$(printf '%s\n' "$SIGS" | grep -c . || true)"
+    G5_BAD=0
+    if [ "$F" = 0 ] && [ "$P" = "-" ] && [ "$RC" != 0 ] && [ "$NS" = 0 ]; then
+      bad "G5 ($TAG): runner exited $RC and printed no summary — $LOG"; continue
+    fi
+    UNMEASURED=""
+    if [ "$NS" -gt 0 ]; then
+      # Failing tests: judge them by name against the merge base. Failing there too = someone else's debt (WARN); passing there or new = this change (FAIL).
+      if BSIGS="$(base_test_sigs "$app" "$PARSER" "$(printf '%s\n' "$SIGS" | sed 's/ > .*$//' | sort -u)")"; then
+        NEWSIGS="$(printf '%s\n' "$SIGS" | LC_ALL=C comm -23 - "$BSIGS")"
+        # A file the base could not even load (generated code or links missing in the worktree) says nothing about its tests: unknown, not new.
+        UNK="$(printf '%s\n' "$NEWSIGS" | awk -F' > ' 'NR == FNR { if ($2 ~ /^\((suite failed to run|failed to load)\)$/) nl[$1] = 1; next }
+                                                       ($1 in nl) && $2 !~ /^\((suite failed to run|failed to load)\)$/' "$BSIGS" -)"
+        PROVEN="$(printf '%s\n' "$NEWSIGS" | awk 'NR == FNR { u[$0] = 1; next } $0 != "" && !($0 in u)' <(printf '%s\n' "$UNK") -)"
+        if [ -n "$PROVEN" ]; then
+          bad "G5 ($TAG): $(printf '%s\n' "$PROVEN" | grep -c .) failing test(s) ADDED by this change (they pass on $BASE_BRANCH or are new) — $LOG"
+          printf '%s\n' "$PROVEN" | head -5 | cut -c1-240 | sed 's/^/        ↳ /'; G5_BAD=1
+        elif [ -n "$UNK" ]; then UNMEASURED="$BASE_BRANCH could not load$(printf '%s\n' "$UNK" | sed 's/ > .*$//' | sort -u | tr '\n' ' ' | sed 's/^/ /; s/ $//') (missing generated code or BASE_LINKS?)"
+        else
+          warn "G5 ($TAG): $NS failing test(s), none added by this change (they fail on $BASE_BRANCH too) — owners:$(printf '%s\n' "$SIGS" | test_owners "$app") — $LOG"
+        fi
+      else UNMEASURED="could not run them on $BASE_BRANCH (TEST_FILES?)"; fi
+    elif [ "$F" -gt 0 ]; then UNMEASURED="no test names in the output"
+    fi
+    if [ -n "$UNMEASURED" ]; then
+      # Old failures cannot be told from new ones: whole suites fall back to the failure count in baseline.env, which only the user raises.
+      if [ "$SCOPE" = related ]; then
+        bad "G5 ($TAG): $F failing — $UNMEASURED — $LOG ⇒ the whole suite (--all-tests) falls back to the failure count the user accepted in baseline.env"; G5_BAD=1
+      elif [ "$F" -le "$BF" ]; then warn "G5 ($TAG): $F failing ≤ baseline $BF — $UNMEASURED — $LOG"
+      elif [ "$RESET_BASELINE" = 1 ]; then warn "G5 ($TAG): $F failing > baseline $BF, accepted by the user's decision — $LOG"; set_baseline "BASELINE_TEST_FAILED_$app" "$F"
+      else bad "G5 ($TAG): $F failing > baseline $BF — $UNMEASURED — $LOG ⇒ if they already fail on $BASE_BRANCH the user can accept them with  bash ai-sdlc/bin/sdlc gate --full --all-tests --reset-baseline"; G5_BAD=1; fi
+    fi
+    if [ "$SCOPE" = all ] && [ "$P" != "-" ] && [ -n "$BP" ] && [ "$P" -lt "$BP" ]; then
+      if [ "$RESET_BASELINE" = 1 ]; then warn "G5 ($TAG): $P passed < floor $BP, lowered by the user's decision"; set_baseline "BASELINE_TEST_PASSED_$app" "$P"
+      else bad "G5 ($TAG): only $P passed < floor $BP ⇒ tests deleted/skipped? — $LOG"; G5_BAD=1; fi
+    fi
+    if [ "$G5_BAD" = 0 ] && [ "$NS" = 0 ] && [ -z "$UNMEASURED" ]; then
+      if [ "$SCOPE" = all ]; then ok "G5 ($TAG): $F failing ≤ $BF · $P passed ≥ ${BP:-?}"; else ok "G5 ($TAG): $P passed, none failing"; fi
+    fi
+    if [ "$G5_BAD" = 0 ] && [ "$SCOPE" = all ] && [ "$UPDATE_BASELINE" = 1 ]; then
+      [ "$F" -lt "$BF" ] && set_baseline "BASELINE_TEST_FAILED_$app" "$F"
+      [ "$P" != "-" ] && { [ -z "$BP" ] || [ "$P" -gt "$BP" ]; } && set_baseline "BASELINE_TEST_PASSED_$app" "$P"
     fi
     note="$(appvar "$app" TEST_NOTE)"; [ -n "$note" ] && printf '        ↳ %s\n' "$note"
   done
@@ -421,7 +585,8 @@ fi
 # ── summary ────────────────────────────────────────────────────────────────────
 printf '\n── SUMMARY: ran %s · FAIL %s · WARN %s\n' "$RAN" "$FAILS" "$WARNS"
 mkdir -p "$STATE_DIR" 2>/dev/null && printf '%s %s %s\n' "$(date +%s)" "$MODE" "$FAILS" > "$STATE_DIR/last-gate"
-[ "$FAILS" -eq 0 ] && [ "$CACHE_HIT" = 0 ] && [ -n "$CACHE_KEY" ] && printf '%s|%s|%s|%s\n' "$CACHE_KEY" "$RANK" "$(date +%s)" "$MODE" >> "$CACHE_FILE"
+[ "$MODE" = "--full" ] && [ "$G5_SCOPED" = 0 ] && RANK=4   # every touched suite ran whole: serves --all-tests too
+[ "$FAILS" -eq 0 ] && [ "$CACHE_HIT" = 0 ] && [ -n "$CACHE_KEY" ] && printf '%s|%s|%s|%s\n' "$CACHE_KEY" "$RANK" "$(date +%s)" "$MODE$([ "$G5_SCOPED" = 1 ] && printf ' (related tests)')" >> "$CACHE_FILE"
 if [ "$RAN" -eq 0 ] || [ "${FILE_CNT:-0}" -eq 0 ]; then echo "🔴 BLIND GATE: no changed files in scope (empty diff? nothing staged? wrong base branch?) — nothing was verified."; exit 2; fi
 if [ "$FAILS" -gt 0 ]; then echo "🔴 GATE RED ($FAILS). Fix and re-run; SKIP_SDLC_GATE=1 only for real emergencies."; exit 1; fi
 echo "✅ GATE GREEN ($WARNS warning(s))."

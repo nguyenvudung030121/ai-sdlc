@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Single entry point for project-side tools. Projects call it through their shim: bash ai-sdlc/bin/sdlc <cmd>
-#   gate [--fast|--prepush|--full] [--quiet] [--update-baseline]
+#   gate [--fast|--prepush|--full] [--all-tests] [--e2e] [--quiet] [--update-baseline]
 #   bb <check|create-pr|get|comments|comment|merge> ...      Bitbucket (PR stage)
 #   checklist <name>          print one review checklist
 #   checklists                list checklist names
@@ -257,7 +257,7 @@ EOF
     echo "config:  $CONFIG $([ -f "$CONFIG" ] && echo ok || echo MISSING)"
     echo "apps:    ${SDLC_APPS:-<none>} · base=${SDLC_BASE_BRANCH:-?} · protected=${SDLC_PROTECTED_BRANCHES:-?} · pr=${SDLC_PR:-manual}"
     for app in ${SDLC_APPS:-}; do
-      for f in DIR PACKS LINT TYPECHECK TEST TEST_PARSER; do eval "v=\${APP_${app}_$f:-}"; printf '  %-10s %-12s %s\n' "$app" "$f" "${v:-—}"; done
+      for f in DIR PACKS LINT TYPECHECK TEST TEST_PARSER TEST_SCOPED TEST_ALL_RE; do eval "v=\${APP_${app}_$f:-}"; printf '  %-10s %-12s %s\n' "$app" "$f" "${v:-—}"; done
     done
     if [ -d "$ROOT/ai-sdlc/rules" ]; then
       echo "rules:   $(find "$ROOT/ai-sdlc/rules" -name '*.md' | while IFS= read -r f; do rule_status "$f"; done | sort | uniq -c | awk '{printf "%s %s · ", $1, $2}')(sdlc rules status)"

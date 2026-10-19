@@ -17,8 +17,15 @@ SDLC_APPS="app"                           # space-separated app ids; each needs 
 # LINT         lint command run inside DIR; {files} = changed files relative to DIR (no {files} ⇒ whole app, skipped in --fast). NEVER an auto-fix script.
 #              LINT_STDIN lints one file from stdin ({file} = its path) so G3 can compare with the merge base; derived for eslint, set it for other linters
 # TYPECHECK    command run inside DIR; TYPECHECK_ERR_RE counts error lines (empty ⇒ exit code only)
-#              TYPECHECK_BASE_LINKS folders linked into the merge-base worktree to tell old errors from new (default node_modules; Next.js: 'node_modules .next')
-# TEST         command run inside DIR; TEST_PARSER: jest | vitest | flutter | exit
+# BASE_LINKS   folders linked into the merge-base worktree where G4/G5 tell old errors and failing tests from new ones (default node_modules; Next.js: 'node_modules .next')
+#              (TYPECHECK_BASE_LINKS is the older name and still read)
+# TEST         the app's whole suite, run inside DIR; TEST_PARSER: jest | vitest | flutter | exit (exit gives no test names: failures cannot be compared with the base)
+# TEST_SCOPED  optional: only the tests related to the change — what G5 runs at --full (TEST runs with --all-tests, a TEST_ALL_RE change, or a deleted source file)
+#              {files} = changed files relative to DIR (for runners that follow imports: jest --findRelatedTests, vitest related)
+#              {tests} = changed test files + tests named after a changed source file (orders.service.ts → orders.service.spec.ts, bar.dart → bar_test.dart)
+# TEST_ALL_RE  repo-relative regex: changing a matching file runs the whole suite (dependencies, test config, shared setup)
+# TEST_FILES   runs given test files ({tests}); G5 uses it on the merge base for the tests that fail now. Default: TEST_SCOPED if it takes {tests}, else TEST + " {tests}"
+#              (set it when TEST is an npm script: 'npm test -- {tests}')
 # TEST_RE      regex of test files (repo-relative) — they must carry the trace tag (G1)
 # TEST_NOTE    optional reminder printed after G5 (e.g. "e2e not in gate — run manually")
 APP_app_DIR="."
@@ -29,11 +36,14 @@ APP_app_TYPECHECK='npx tsc --noEmit'
 APP_app_TYPECHECK_ERR_RE='error TS[0-9]+'
 APP_app_TEST='npx jest --silent'
 APP_app_TEST_PARSER='jest'
+APP_app_TEST_SCOPED='npx jest --silent --passWithNoTests --findRelatedTests {files}'
+APP_app_TEST_ALL_RE='(^|/)(package(-lock)?\.json|pnpm-lock\.yaml|yarn\.lock|jest\.config\.[cm]?[jt]s|tsconfig[^/]*\.json)$'
 APP_app_TEST_RE='\.(spec|test)\.(ts|tsx)$'
 
 # ── examples for other stacks (copy, rename the app id) ─────────────────────
+# Vitest:   TEST='npx vitest run' · TEST_PARSER=vitest · TEST_SCOPED='npx vitest related --run --passWithNoTests {files}'
 # Flutter:  PACKS=flutter · SRC_RE='\.dart$' · LINT='flutter analyze {files}' · TYPECHECK='' (analyze covers it)
-#           TEST='flutter test' · TEST_PARSER=flutter · TEST_RE='_test\.dart$'
+#           TEST='flutter test' · TEST_PARSER=flutter · TEST_SCOPED='flutter test {tests}' · TEST_ALL_RE='(^|/)pubspec\.(yaml|lock)$' · TEST_RE='_test\.dart$'
 # Android:  PACKS=android · SRC_RE='\.(kt|kts|java)$' · LINT='./gradlew ktlintCheck' (or detekt; whole-project)
 #           TYPECHECK='./gradlew compileDebugKotlin -q' · TEST='./gradlew testDebugUnitTest -q' · TEST_PARSER=exit · TEST_RE='Test\.(kt|java)$'
 # iOS:      PACKS=ios · SRC_RE='\.swift$' · LINT='swiftlint lint --quiet {files}'

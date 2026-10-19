@@ -1,8 +1,9 @@
 # Step 4 — VERIFY
 
 ```bash
-bash ai-sdlc/bin/sdlc gate --prepush --quiet   # inner loop
-bash ai-sdlc/bin/sdlc gate --full --quiet      # before gatekeeper / hand-off
+bash ai-sdlc/bin/sdlc gate --fast --quiet                     # optional while building: env, trace tags, secrets, lint of the branch diff (seconds)
+bash ai-sdlc/bin/sdlc gate --full --e2e --quiet               # VERIFY, once after the last edit — LIGHT: the tests related to the change
+bash ai-sdlc/bin/sdlc gate --full --e2e --all-tests --quiet   # VERIFY at FULL level: every touched app's whole suite
 ```
 
 | Gate | Checks |
@@ -12,7 +13,7 @@ bash ai-sdlc/bin/sdlc gate --full --quiet      # before gatekeeper / hand-off
 | G2 SECRET | no keys/tokens/.env in the diff (markdown included) |
 | G3 LINT | no lint error added: each changed file vs its merge-base version (old errors WARN; a file new to the branch must be clean) |
 | G4 TYPECHECK | error count ≤ baseline; above it, only errors not at the merge base fail (old ones WARN with their owner) |
-| G5 TEST | failures ≤ baseline, passed ≥ floor (ratchet) |
+| G5 TEST | no failing test added: tests that fail are run again on the merge base — failing there too ⇒ WARN naming the owner, otherwise FAIL. Runs the tests related to the change (`APP_<id>_TEST_SCOPED`); the whole suite with `--all-tests`, when a `TEST_ALL_RE` file changes or a source file is deleted. Whole suites also keep the passed-test floor. |
 | G6 BRANCH | no code changes on protected branches |
 | G7 DATA-STATE | touching an UNKNOWN area ⇒ warn to audit |
 | G8 MIGRATION | schema change ships a new migration; committed migrations untouched |
@@ -21,6 +22,10 @@ bash ai-sdlc/bin/sdlc gate --full --quiet      # before gatekeeper / hand-off
 
 - **Run it once, after the last edit.** The gate remembers a green run for the identical code, config and baseline (`cached`): the gatekeeper's call and any later call cost nothing,
   and touching a file without changing it is free. Changed code ⇒ measured again; a failed run is never remembered. `--no-cache` forces a fresh measurement (after changing dependencies).
+  A pass with related tests does not stand in for `--all-tests`; a whole-suite pass serves both.
+- **Red ⇒ fix and re-run before GATEKEEP.** A red run is not remembered, so a gatekeeper spawned on it measures everything again.
+- `G5 (<app> · related tests)` ran only the tests that import the changed files. If the change can reach code that does not import them (DI wiring, config, global test setup,
+  shared fixtures), run `--all-tests` once, or say in the hand-off why it is not needed.
 - **e2e** (`sdlc e2e status|check|run`): runs automatically with `--e2e` and only when everything else is green (it writes to the e2e database).
   It can take minutes — use the Bash tool's maximum timeout (600000) or run it in the background and wait for it.
   States: `PASS` ok · `STALE` code changed after the last pass ⇒ re-run · `FAIL` read `/tmp/sdlc-e2e-<app>.log`, fix, re-run ·

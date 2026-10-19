@@ -17,7 +17,9 @@ Everything this writes is **local**: never commit it, never edit the team's `.gi
    - `ai-sdlc/sdlc.config.sh` — `SDLC_CORE` = a stable checkout of this repo: the user's local clone if they develop the core,
      else `~/.claude/plugins/marketplaces/ai-sdlc-custom` (never the versioned `plugins/cache/...` path — it changes on update),
      one `APP_<id>_*` block per detected app with commands taken from the project's real scripts. **Never** put an
-     auto-fixing lint script in `LINT` — call the linter directly on `{files}`. Fill `SDLC_CHECKLIST_MAP` from the stack
+     auto-fixing lint script in `LINT` — call the linter directly on `{files}`. Give every app with a jest, vitest or flutter suite a
+     `TEST_SCOPED` (the tests related to the change; examples in the template) and a `TEST_ALL_RE` for its dependency and test-config files;
+     `TEST` stays the whole suite. When `TEST` is an npm script, set `TEST_FILES='npm test -- {tests}'`. Fill `SDLC_CHECKLIST_MAP` from the stack
      (e.g. `^backend/|backend-nestjs security silent-failure`, `prisma/|db-prisma`, `^frontend/.*\.tsx$|web-react-next i18n a11y`,
      `\.dart$|mobile-flutter`, `\.kt$|mobile-android`, `\.swift$|mobile-ios`, AI feature paths `|ai-features`).
    - `ai-sdlc/project.md` (fill Context + Conventions from evidence; leave Decisions with SD-1 only; never invent guardrails —

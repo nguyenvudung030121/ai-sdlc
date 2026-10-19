@@ -69,4 +69,166 @@ echo "// @x" > web/src/flow.e2e.ts
 out="$(bash "$CORE/bin/sdlc" checklists-for-diff 2>&1)"; ec=$?
 check "checklists-for-diff adds e2e-specs for a changed spec" 0 'e2e-specs' "$ec" "$out"
 
+# ── G5: related tests, failing tests judged against the merge base ──────────────────────────────────────────────
+# A fake jest: failing.txt lines "file|test name" fail; it prints jest-shaped output for the given test files (default: all),
+# and with --related maps each changed src/x.ts to src/x.spec.ts like jest --findRelatedTests.
+R="$T/g5"; mkdir -p "$R" && cd "$R" && git init -q -b main . && git config user.email t@t && git config user.name "Base Owner"
+export RAN_LOG="$T/ran.log"
+mkdir -p ai-sdlc web/src
+cat > ai-sdlc/sdlc.config.sh <<'EOF'
+SDLC_APPS="web"
+SDLC_BASE_BRANCH=main
+SDLC_PROTECTED_BRANCHES="main"
+SDLC_E2E=off
+APP_web_DIR=web
+APP_web_SRC_RE='\.ts$'
+APP_web_TEST='bash fakejest.sh'
+APP_web_TEST_PARSER='jest'
+APP_web_TEST_RE='\.spec\.ts$'
+APP_web_TEST_SCOPED='bash fakejest.sh --related {files}'
+APP_web_TEST_ALL_RE='^web/package\.json$'
+EOF
+echo "BASELINE_TEST_FAILED_web=0" > ai-sdlc/baseline.env
+printf 'ai-sdlc/.state/\n' > .gitignore
+cat > web/fakejest.sh <<'EOF'
+[ -n "${RAN_LOG:-}" ] && printf '%s\n' "$*" >> "$RAN_LOG"
+files=""
+if [ "${1:-}" = "--related" ]; then shift
+  for f in "$@"; do case "$f" in *.spec.ts) files="$files $f" ;; *.ts) [ -f "${f%.ts}.spec.ts" ] && files="$files ${f%.ts}.spec.ts" ;; esac; done
+  [ -z "$files" ] && { echo "No tests found, exiting with code 0"; exit 0; }
+else
+  files="$*"; [ -z "$files" ] && files="$(find src -name '*.spec.ts' | sort | tr '\n' ' ')"
+fi
+sf=0; sp=0; tf=0; tp=0
+for f in $files; do
+  fails="$(awk -F'|' -v f="$f" '$1 == f { print $2 }' failing.txt 2>/dev/null)"
+  if [ -n "$fails" ]; then
+    echo "FAIL $f"; printf '%s\n' "$fails" | while IFS= read -r n; do printf '  ● %s\n\n' "$n"; done
+    sf=$((sf + 1)); tf=$((tf + $(printf '%s\n' "$fails" | grep -c .)))
+  else echo "PASS $f"; sp=$((sp + 1)); fi
+  tp=$((tp + 2))
+done
+echo "Test Suites: $sf failed, $sp passed, $((sf + sp)) total"
+echo "Tests:       $tf failed, $tp passed, $((tf + tp)) total"
+[ "$sf" = 0 ]
+EOF
+for m in a b c; do echo "export const $m = 1" > "web/src/$m.ts"; echo "// test $m" > "web/src/$m.spec.ts"; done
+echo "src/b.spec.ts|b › old failure" > web/failing.txt   # already failing on main
+git add -A && git commit -qm base
+git checkout -qb feat/y && git config user.name "Branch Dev"
+gate() { : > "$RAN_LOG"; out="$(bash "$CORE/gate/sdlc-gate.sh" "$@" 2>&1)"; ec=$?; }
+
+echo "export const a2 = 2" >> web/src/a.ts && git commit -qam "a"
+gate --full --no-cache
+check "G5 runs only the tests related to the change" 0 'G5 \(web · related tests\): 2 passed, none failing' "$ec" "$out"
+check "G5 passes the changed files to the scoped command" 0 '^--related src/a.ts$' 0 "$(cat "$RAN_LOG")"
+
+echo "export const b2 = 2" >> web/src/b.ts && git commit -qam "b"
+gate --full --no-cache
+check "G5 failing test that also fails on the base is a WARN naming its owner" 0 '1 failing test\(s\), none added.*src/b.spec.ts \(Base Owner\)' "$ec" "$out"
+check "G5 runs only the failing test file on the merge base" 0 '^src/b.spec.ts$' 0 "$(cat "$RAN_LOG")"
+
+echo "src/a.spec.ts|a › new failure" >> web/failing.txt
+gate --full --no-cache
+check "G5 failing test added by the branch FAILs" 1 '1 failing test\(s\) ADDED by this change' "$ec" "$out"
+check "G5 names the new failure, not the inherited one" 1 '↳ src/a.spec.ts > a › new failure' "$ec" "$out"
+if printf '%s\n' "$out" | grep -q '↳ src/b.spec.ts'; then echo "FAIL  G5 listed the inherited failure as new"; rc=1; fi
+
+# Whole suite: the count stays within the baseline, but one failure was swapped for another — still a new failure.
+echo "src/a.spec.ts|a › new failure" > web/failing.txt; echo "BASELINE_TEST_FAILED_web=1" > ai-sdlc/baseline.env
+gate --full --all-tests --no-cache
+check "G5 --all-tests runs the whole suite" 1 'G5 \(web · whole suite: --all-tests\)' "$ec" "$out"
+check "G5 a swapped failure within the count baseline still FAILs" 1 '1 failing test\(s\) ADDED' "$ec" "$out"
+echo "BASELINE_TEST_FAILED_web=0" > ai-sdlc/baseline.env
+gate --full --all-tests --reset-baseline
+check "G5 --reset-baseline does not accept a failure the base proves new" 1 '1 failing test\(s\) ADDED' "$ec" "$out"
+# The base cannot be measured (its run prints nothing): whole suites fall back to the count the user accepted in baseline.env.
+printf "APP_web_TEST_FILES='true #{tests}'\n" >> ai-sdlc/sdlc.config.sh
+gate --full --all-tests --no-cache
+check "G5 base not measurable: above the count baseline FAILs" 1 '1 failing > baseline 0 — could not run them on main' "$ec" "$out"
+gate --full --no-cache
+check "G5 base not measurable: a related-tests run FAILs and points to the whole suite" 1 'G5 \(web · related tests\): 1 failing — could not run them on main.*--all-tests' "$ec" "$out"
+gate --full --all-tests --reset-baseline
+check "G5 --reset-baseline accepts failures the base cannot judge (user only)" 0 'accepted by the user' "$ec" "$out"
+check "G5 --reset-baseline writes the new count" 0 '^BASELINE_TEST_FAILED_web=1$' 0 "$(cat ai-sdlc/baseline.env)"
+gate --full --all-tests --no-cache
+check "G5 base not measurable: within the accepted count is a WARN" 0 '1 failing ≤ baseline 1 — could not run them' "$ec" "$out"
+# The base cannot load the failing file (e.g. generated code missing in the worktree): unknown, not new.
+git checkout -q -- ai-sdlc/sdlc.config.sh
+printf "APP_web_TEST_FILES='printf \"FAIL %%s\\\\n  ● Test suite failed to run\\\\n\\\\nTest Suites: 1 failed, 1 total\\\\n\" {tests}; exit 1'\n" >> ai-sdlc/sdlc.config.sh
+gate --full --no-cache
+check "G5 a file the base cannot load: its failures are unknown, not ADDED" 1 'main could not load src/a.spec.ts' "$ec" "$out"
+if printf '%s\n' "$out" | grep -q 'ADDED'; then echo "FAIL  G5 counted an unloadable base file as new failures"; rc=1; fi
+git checkout -q -- ai-sdlc/sdlc.config.sh
+echo "BASELINE_TEST_FAILED_web=0" > ai-sdlc/baseline.env; git checkout -q -- web/failing.txt
+
+echo '{}' > web/package.json
+gate --full --no-cache
+check "G5 a TEST_ALL_RE file runs the whole suite" 0 'G5 \(web · whole suite: web/package.json changed\)' "$ec" "$out"
+rm web/package.json
+git rm -q web/src/c.ts
+gate --full --no-cache
+check "G5 a deleted source file runs the whole suite" 0 'G5 \(web · whole suite: web/src/c.ts deleted\)' "$ec" "$out"
+git checkout -q HEAD -- web/src/c.ts
+
+gate --full
+gate --full
+check "G5 a related-tests pass is remembered for --full" 0 'cached' "$ec" "$out"
+gate --full --all-tests
+if printf '%s\n' "$out" | grep -q 'cached'; then echo "FAIL  G5 a related-tests pass served --all-tests"; rc=1; else echo "PASS  G5 a related-tests pass does not serve --all-tests"; fi
+
+# {tests}: changed test files + tests named after a changed source file; a change no test belongs to runs nothing.
+git checkout -qb feat/z main
+printf "APP_web_TEST_SCOPED='bash fakejest.sh {tests}'\n" >> ai-sdlc/sdlc.config.sh
+echo "export const d = 1" > web/src/d.ts
+gate --full --no-cache
+check "G5 {tests}: no test belongs to the change is a WARN" 0 'no test file belongs to the changed files' "$ec" "$out"
+echo "export const a3 = 3" >> web/src/a.ts
+gate --full --no-cache
+check "G5 {tests} maps a.ts to a.spec.ts" 0 '^src/a.spec.ts$' 0 "$(cat "$RAN_LOG")"
+
+# TEST_PARSER=exit has no test names: a failure stays a FAIL even if the base fails too.
+printf "APP_web_TEST_PARSER='exit'\n" >> ai-sdlc/sdlc.config.sh
+echo "export const b3 = 3" >> web/src/b.ts
+gate --full --no-cache
+check "G5 exit parser: failing tests FAIL" 1 'G5 \(web · related tests\): tests failed \(exit 1\)' "$ec" "$out"
+
+# --fast: the staged files when something is staged, else the branch diff (the inner-loop check, not a blind gate).
+gate --fast --quiet
+check "--fast with nothing staged checks the branch diff" 0 'mode=--fast .* files=[1-9][0-9]*$' "$ec" "$out"
+git add web/src/a.ts
+gate --fast --quiet
+check "--fast with staged files checks only those" 0 'files=1 \(staged\)' "$ec" "$out"
+git reset -q
+
+# vitest and flutter output: test names parsed from recorded logs (base.log = what the base prints for the failing files).
+# flutter prints absolute paths, and no path at all when it runs a single file.
+git checkout -q -- ai-sdlc/sdlc.config.sh && rm -f web/src/d.ts && git checkout -q -- web/src && git checkout -q main
+cat > web/vitest.log <<'EOF'
+ ❯ src/new.test.ts (2 tests | 1 failed) 4ms
+   × suite > breaks
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+ FAIL  src/old.test.ts > old > fails
+AssertionError: expected 1 to be 2
+ FAIL  src/new.test.ts > suite > breaks
+AssertionError: expected 1 to be 2
+ Test Files  2 failed | 1 passed (3)
+      Tests  2 failed | 3 passed (5)
+EOF
+printf ' FAIL  src/old.test.ts > old > fails\n Test Files  1 failed (1)\n      Tests  1 failed (1)\n' > web/vitest.base.log
+printf '00:02 +0 -1: old fails [E]\n00:02 +0 -1: Some tests failed.\n' > web/flutter.base.log
+for f in src/old.test.ts test/old_test.dart; do mkdir -p "web/$(dirname "$f")"; echo "// old" > "web/$f"; done
+git add -A && git commit -qm "recorded runner logs" && git checkout -qb feat/p
+printf '00:01 +0: loading %s/web/test/old_test.dart\n00:02 +1 -1: %s/web/test/old_test.dart: old fails [E]\n00:02 +1 -2: test/new_test.dart: new breaks [E]\n00:03 +3 -2: Some tests failed.\n' "$R" "$R" > web/flutter.log
+git add -A && git commit -qm "runs"
+for p in vitest flutter; do
+  printf "APP_web_TEST_PARSER='%s'\nAPP_web_TEST='cat %s.log; exit 1'\nAPP_web_TEST_SCOPED=''\nAPP_web_TEST_FILES='cat %s.base.log; exit 1 #{tests}'\n" "$p" "$p" "$p" >> ai-sdlc/sdlc.config.sh
+  gate --full --no-cache
+  case "$p" in vitest) new='src/new.test.ts > suite > breaks'; old='src/old.test.ts' ;; flutter) new='test/new_test.dart > new breaks'; old='test/old_test.dart' ;; esac
+  check "G5 $p: one failing test ADDED" 1 '1 failing test\(s\) ADDED by this change' "$ec" "$out"
+  check "G5 $p: the new failure is named" 1 "↳ $new" "$ec" "$out"
+  if printf '%s\n' "$out" | grep -q "↳ $old"; then echo "FAIL  G5 $p listed the inherited failure as new"; rc=1; else echo "PASS  G5 $p: the inherited failure is not listed"; fi
+  git checkout -q -- ai-sdlc/sdlc.config.sh
+done
+
 exit $rc

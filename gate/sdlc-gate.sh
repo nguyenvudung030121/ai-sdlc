@@ -132,9 +132,12 @@ base_links() { # <app> → folders linked into the merge-base worktree (APP_<id>
   printf '%s' "${l:-node_modules}"
 }
 strip_dir() { # <dir> — removes "<dir>/" (logical and physical path) from stdin, so logs from different checkouts compare; empty dir = no change
-  local p; [ -n "$1" ] || { cat; return; }
+  local p c; [ -n "$1" ] || { cat; return; }
   p="$(cd "$1" 2>/dev/null && pwd -P)"
-  awk -v a="$1/" -v b="$p/" '{ if (b != "/") while ((i = index($0, b)) > 0) $0 = substr($0, 1, i - 1) substr($0, i + length(b))
+  # macOS: /var, /tmp and /etc are links into /private — a tool may print either spelling of the same directory
+  case "$p" in /private/*) c="${p#/private}/" ;; *) c="" ;; esac
+  awk -v a="$1/" -v b="$p/" -v c="$c" '{ if (b != "/") while ((i = index($0, b)) > 0) $0 = substr($0, 1, i - 1) substr($0, i + length(b))
+                               if (c != "") while ((i = index($0, c)) > 0) $0 = substr($0, 1, i - 1) substr($0, i + length(c))
                                while ((i = index($0, a)) > 0) $0 = substr($0, 1, i - 1) substr($0, i + length(a)); print }'
 }
 run_at_base() { # <app> <cmd> <log> → runs <cmd> inside the app dir of a throw-away worktree of the merge base; 1 = could not

@@ -28,7 +28,7 @@ if ! hook_off REVIEWNAG && [ -f "$CORE/bin/sdlc" ]; then
     rsig="$(printf '%s %s' "$rn" "$(git -C "$ROOT" rev-parse HEAD 2>/dev/null)$(git -C "$ROOT" status --porcelain 2>/dev/null | shasum | cut -c1-8)" | shasum | cut -c1-16)"
     if [ "$(cat "$STATE_DIR/stop-nag-review" 2>/dev/null)" != "$rsig" ]; then
       printf '%s' "$rsig" > "$STATE_DIR/stop-nag-review"
-      R="[ai-sdlc] $rn. Every source change gets one independent review before hand-off: spawn the ai-sdlc:gatekeeper agent now (it records its verdict). Changing a source file is never MICRO — MICRO means no source file touched. After a BLOCK and a fix, the re-review covers only the delta." \
+      R="[ai-sdlc] $rn. Every source change gets one review before hand-off: run  bash ai-sdlc/bin/sdlc review tier  — 'self' (small, low-risk diff): check it against  sdlc checklist self-review  and record  sdlc review self \"<what you checked>\" ; 'gatekeeper': spawn the ai-sdlc:gatekeeper agent (it records its verdict). Changing a source file is never MICRO. After a BLOCK and a fix, the re-review covers only the delta." \
         emit '{"decision":"block","reason":os.environ["R"]}'
       exit 0
     fi

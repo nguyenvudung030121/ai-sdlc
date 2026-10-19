@@ -278,12 +278,13 @@ def measure(side, root, out, wall, core, task):
         "branch": sh(root, "git", "branch", "--show-current"), "dev_untouched": sh(root, "git", "rev-list", "--count", "dev") == "1",
         "files_changed": sorted(f for f in changed if not f.startswith(("acceptance/", "_transcript", "_report"))),
         "gatekeeper_runs": sum(1 for n, i, _ in tools if n == "Agent" and "gatekeeper" in json.dumps(i)),
+        "self_reviews": sum(1 for c in cmds if re.search(r"sdlc\s+review\s+self\s", c)),
         "sdlc_result": (re.findall(r"SDLC_RESULT:\s*(\S+)", text) or ["-"])[-1],
         "fixture": root,
     }
 
 
-NUMERIC = ["wall_s", "cost_usd", "tool_calls", "subagent_tool_calls", "test_runs", "gate_runs", "gatekeeper_runs", "tokens_out", "tokens_in_fresh", "tokens_cache_read"]
+NUMERIC = ["wall_s", "cost_usd", "tool_calls", "subagent_tool_calls", "test_runs", "gate_runs", "gatekeeper_runs", "self_reviews", "tokens_out", "tokens_in_fresh", "tokens_cache_read"]
 
 
 def main():

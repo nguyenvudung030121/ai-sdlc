@@ -1,0 +1,15 @@
+# Checklist: self-review (a small, low-risk diff — `sdlc review tier` said `self`)
+
+Read your own diff once (`bash ai-sdlc/bin/sdlc diff`), as if someone else wrote it. Any "no" below ⇒ fix it, re-run the gate, read again.
+Unsure about one of them ⇒ do not record a self-review: spawn the `ai-sdlc:gatekeeper` agent instead.
+
+1. **The request:** every AC / every sentence of the request is done — not more (scope creep), not less.
+2. **Boundaries:** `>` vs `>=`, empty, null/undefined, 0 / 1 / many, rounding, time zone — the one the request is about is right *and tested*.
+3. **The test would catch it:** break the new behavior in your head — does a test fail? A test that only checks "no error" or mocks the thing under test does not count.
+4. **Error paths:** missing record, upstream failure, bad input are handled where the code around it handles them — not swallowed, not newly thrown to a caller that does not expect it.
+5. **Contract:** a changed response, type or function signature is updated at every caller (backend and client).
+6. **Leftovers:** no debug output, commented-out code, unused imports or dead code added.
+7. **Project:** the touched code follows `sdlc rules` for these paths (layer, golden file) and no guardrail in `ai-sdlc/project.md`.
+
+Then record it, naming what you checked in one line:
+`bash ai-sdlc/bin/sdlc review self "ACs 1-2 done; boundary 100 inclusive tested; error path unchanged; no contract change"`

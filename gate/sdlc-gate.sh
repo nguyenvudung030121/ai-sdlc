@@ -591,6 +591,8 @@ fi
 printf '\n── SUMMARY: ran %s · FAIL %s · WARN %s\n' "$RAN" "$FAILS" "$WARNS"
 if [ "$RESET_BASELINE" = 1 ] && [ -n "$CHANGED_BL" ]; then . "$CORE/gate/decisions.sh"; decision_log user "baseline reset (existing debt accepted):$CHANGED_BL"; fi   # shellcheck source=/dev/null
 mkdir -p "$STATE_DIR" 2>/dev/null && printf '%s %s %s\n' "$(date +%s)" "$MODE" "$FAILS" > "$STATE_DIR/last-gate"
+# the exact code the last green --full run measured (sdlc review self accepts only this code)
+if [ "$MODE" = "--full" ]; then if [ "$FAILS" -eq 0 ]; then tree_hash . > "$STATE_DIR/last-green-tree"; else rm -f "$STATE_DIR/last-green-tree"; fi; fi
 [ "$MODE" = "--full" ] && [ "$G5_SCOPED" = 0 ] && RANK=4   # every touched suite ran whole: serves --all-tests too
 [ "$FAILS" -eq 0 ] && [ "$CACHE_HIT" = 0 ] && [ -n "$CACHE_KEY" ] && printf '%s|%s|%s|%s\n' "$CACHE_KEY" "$RANK" "$(date +%s)" "$MODE$([ "$G5_SCOPED" = 1 ] && printf ' (related tests)')" >> "$CACHE_FILE"
 if [ "$RAN" -eq 0 ] || [ "${FILE_CNT:-0}" -eq 0 ]; then echo "🔴 BLIND GATE: no changed files in scope (empty diff? nothing staged? wrong base branch?) — nothing was verified."; exit 2; fi

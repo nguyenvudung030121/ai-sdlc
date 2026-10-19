@@ -108,6 +108,10 @@ bash_is allow "bash ai-sdlc/bin/sdlc testdb create backend"
 
 # the user's decisions are one click in the permission prompt (ask), not a command they must type
 bash_is ask   "bash ai-sdlc/bin/sdlc e2e waive \"backend down, UI-only change\""
+# review: the agent may record a self-review (the tool checks it is allowed); it may not move the thresholds or mark a gatekeeper verdict
+bash_is allow "bash ai-sdlc/bin/sdlc review self \"ACs done, boundary tested\""
+bash_is deny  "SDLC_SELF_REVIEW_MAX_LINES=9999 bash ai-sdlc/bin/sdlc review self \"x\""
+bash_is deny  "SDLC_REVIEW_RISK_RE=none bash ai-sdlc/bin/sdlc review tier"
 bash_is ask   "bash ai-sdlc/bin/sdlc testdb refresh backend"
 bash_is ask   "bash ai-sdlc/bin/sdlc rules confirm all"
 bash_is ask   "bash ai-sdlc/bin/sdlc specs confirm orders"

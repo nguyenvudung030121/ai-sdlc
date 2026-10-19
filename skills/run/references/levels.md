@@ -8,7 +8,7 @@
 | Tests | none required | test-first where the app has a runner | test-first + edge branches; impact analysis |
 | Plan approval | no | no | **yes** — present the plan at the end of INTAKE, wait for the user's ok |
 | Gate | `--fast` | `--full --e2e` (tests related to the change) | `--full --e2e --all-tests` (whole suites) |
-| Gatekeeper | no | yes | yes |
+| Review | no | `sdlc review tier`: a self-review for a small, low-risk diff, else the gatekeeper | gatekeeper |
 | Test tag | — | `@<branch without prefix>` | `@<TASK-ID>-<shortname>` (= branch without prefix) |
 
 **Risk classes:** `rbac` (permissions/auth) · `secret` (keys, tokens, encryption) · `public-exposure` (unauthenticated routes, share links) · `ai` (AI features that read/write user data) · `data-migration` (schema/data changes) · `none`.
@@ -16,9 +16,9 @@
 A surface is one deployable app (`SDLC_APPS` in config), plus `e2e` when cross-app tests are needed.
 
 Rules:
-- **Mechanical rule, not a judgement call:** changing any source file (an app's `SRC_RE`) is at least LIGHT, however small or "trivial" — it gets one gatekeeper review. MICRO is only for changes that touch no source file.
+- **Mechanical rule, not a judgement call:** changing any source file (an app's `SRC_RE`) is at least LIGHT, however small or "trivial" — it gets one review (a small, low-risk diff: your own checklist review, `sdlc review tier`). MICRO is only for changes that touch no source file.
 - **A covering e2e spec lifts the level to at least LIGHT**: before choosing MICRO run `bash ai-sdlc/bin/sdlc e2e plan <paths you expect to touch>`; if it says e2e applies, the change gets the full VERIFY (`gate --full --e2e`) even if it is only a label or style tweak — specs assert on text and layout.
 - MICRO that turns out to touch logic ⇒ upgrade to LIGHT, add tests.
 - Unsure between two levels ⇒ pick the one whose criteria fit best, say which and why in one line, and log it (`sdlc log agent`). The user can redirect.
-- MICRO skips RECORD; LIGHT/FULL record what they learned (`references/record-specs.md`).
+- MICRO skips RECORD; LIGHT/FULL record only when the user stated a rule or the task changed product behavior (`references/record-specs.md`).
 - FULL: update `PROGRESS.md` **before** each step change so a crashed session can resume.

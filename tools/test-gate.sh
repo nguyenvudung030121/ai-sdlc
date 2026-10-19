@@ -265,4 +265,60 @@ check "the written config still loads and reads back" 0 'TEST_SCOPED +npx jest -
 out="$(bash "$CORE/bin/sdlc" upgrade 2>&1)"; ec=$?
 check "a second upgrade has nothing to add" 0 'config is up to date' "$ec" "$out"
 
+# review tier: a small, low-risk diff gets a self-review; size, risky paths, confirmed specs and FULL tasks send it to the gatekeeper.
+V="$T/rv"; mkdir -p "$V/src" "$V/ai-sdlc" && cd "$V" && git init -q -b main . && git config user.email t@t && git config user.name t
+printf 'ai-sdlc/\n' > .git/info/exclude   # as init sets it up: the workflow's files are not part of the code
+cat > ai-sdlc/sdlc.config.sh <<'CFG'
+SDLC_APPS="app"
+SDLC_BASE_BRANCH=main
+SDLC_PROTECTED_BRANCHES="main"
+SDLC_E2E=off
+APP_app_DIR=.
+APP_app_SRC_RE='\.js$'
+APP_app_TEST_RE='\.test\.js$'
+APP_app_TEST='true'
+CFG
+echo "export const one = 1" > src/one.js && git add -A && git commit -qm base && git checkout -qb feat/s
+printf 'export function add(a, b) {\n  return a + b\n}\n' > src/math.js
+for i in $(seq 1 80); do echo "// @s test line $i"; done > src/math.test.js
+out="$(bash "$CORE/bin/sdlc" review tier 2>&1)"; ec=$?
+check "review tier: a 3-line change is a self-review (test lines do not count)" 0 '^self — 3 changed source line\(s\) in 1 file\(s\)' "$ec" "$out"
+out="$(bash "$CORE/bin/sdlc" review self "ACs done" 2>&1)"; ec=$?
+check "review self is refused before a green gate on this code" 3 'refused: no green  gate --full' "$ec" "$out"
+bash "$CORE/bin/sdlc" gate --full --quiet >/dev/null 2>&1
+out="$(bash "$CORE/bin/sdlc" review self "" 2>&1)"; ec=$?
+check "review self needs a line saying what was checked" 2 'usage' "$ec" "$out"
+out="$(bash "$CORE/bin/sdlc" review self "add: AC done, no boundary, test fails if broken" 2>&1)"; ec=$?
+check "review self records a SELF review after a green gate" 0 'review recorded: SELF on feat/s' "$ec" "$out"
+bash "$CORE/bin/sdlc" review needed >/dev/null 2>&1; ec=$?
+check "a self-reviewed tree needs no other review (Stop hook)" 1 '' "$ec" ""
+check "the self-review is in the decision log" 0 'agent .*self-review instead of the gatekeeper \(3 changed source line' 0 "$(bash "$CORE/bin/sdlc" log 2>&1)"
+echo "export const two = 2" >> src/math.js
+bash "$CORE/bin/sdlc" review needed >/dev/null 2>&1; ec=$?
+check "code changed after the self-review needs a review again" 0 '' "$ec" ""
+out="$(bash "$CORE/bin/sdlc" review self "x" 2>&1)"; ec=$?
+check "review self is refused when the code changed after the gate" 3 'refused: no green' "$ec" "$out"
+for i in $(seq 1 45); do echo "export const v$i = $i"; done >> src/math.js
+out="$(bash "$CORE/bin/sdlc" review tier 2>&1)"; ec=$?
+check "review tier: more than 40 source lines goes to the gatekeeper" 3 '^gatekeeper — [0-9]+ changed source lines > 40' "$ec" "$out"
+git checkout -q -- . 2>/dev/null; printf 'export function add(a, b) {\n  return a + b\n}\n' > src/math.js
+echo "export const x = 1" > src/b.js; echo "export const y = 1" > src/c.js
+out="$(bash "$CORE/bin/sdlc" review tier 2>&1)"; ec=$?
+check "review tier: more than 2 source files goes to the gatekeeper" 3 '3 changed source files > 2' "$ec" "$out"
+rm src/b.js src/c.js; mkdir -p src/auth && echo "export const ok = true" > src/auth/login.js
+out="$(bash "$CORE/bin/sdlc" review tier 2>&1)"; ec=$?
+check "review tier: a risky path goes to the gatekeeper" 3 'risky path: src/auth/login.js' "$ec" "$out"
+out="$(bash "$CORE/bin/sdlc" review self "x" 2>&1)"; ec=$?
+check "review self is refused for a risky path" 3 'refused: this diff needs the gatekeeper' "$ec" "$out"
+rm -r src/auth; mkdir -p ai-sdlc/specs
+printf -- '---\nstatus: confirmed\nsource: recorded\npaths: src/math.js\n---\n# math\n- RULE add sums [user 2026-10-19]\n' > ai-sdlc/specs/math.md
+out="$(bash "$CORE/bin/sdlc" review tier 2>&1)"; ec=$?
+check "review tier: a confirmed spec covering the change goes to the gatekeeper" 3 'a confirmed spec covers the change' "$ec" "$out"
+rm -r ai-sdlc/specs; mkdir -p ai-sdlc/tasks/s && echo "# Task s" > ai-sdlc/tasks/s/index.md
+out="$(bash "$CORE/bin/sdlc" review tier 2>&1)"; ec=$?
+check "review tier: a FULL task goes to the gatekeeper" 3 'FULL task' "$ec" "$out"
+rm -r ai-sdlc/tasks; echo 'SDLC_SELF_REVIEW="off"' >> ai-sdlc/sdlc.config.sh
+out="$(bash "$CORE/bin/sdlc" review tier 2>&1)"; ec=$?
+check "SDLC_SELF_REVIEW=off sends every change to the gatekeeper" 3 'self-review is off' "$ec" "$out"
+
 exit $rc

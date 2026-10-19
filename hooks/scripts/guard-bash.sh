@@ -38,6 +38,7 @@ m "git$S+stash$S+(drop|clear)" && want_ask "Dropping a stash loses that work. Ap
 # ── the user's decisions (confirm, waive, accept debt, wipe the test DB): one click in the permission prompt, recorded in ai-sdlc/decisions.log ──
 # ── the gatekeeper's verdict stays the gatekeeper's ─
 m "(sdlc|sdlc-gate)[^;&|]*--reset-baseline" && want_ask "Accept what the gate measures now (type errors, failing tests) as the new baseline? They stop failing the gate from now on. Recorded in ai-sdlc/decisions.log."
+m "SDLC_(SELF_REVIEW[A-Z_]*|REVIEW_RISK_RE)=" && deny "Who reviews a diff is the project's config (ai-sdlc/sdlc.config.sh), not a command's. Run  bash ai-sdlc/bin/sdlc review tier  and follow it."
 if m "sdlc[^;&|]*[[:space:]]review[[:space:]]+mark"; then   # agent_type is set by Claude Code when the call comes from a subagent
   case "$(jget agent_type)" in gatekeeper|*:gatekeeper) ;; *) deny "Only the gatekeeper agent records a review verdict. Spawn ai-sdlc:gatekeeper; it marks the review it did." ;; esac
 fi

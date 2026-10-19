@@ -1,12 +1,14 @@
-# Step 5 — RECORD: keep what you learned (LIGHT/FULL; skip for MICRO)
+# Step 5 — RECORD: keep what you learned (LIGHT/FULL, only when there is something to keep; skip for MICRO)
 
 Specs are filled lazily from three sources only: what the **user told you**, what you **read in the code**, what **this task decided**.
 Never invent behavior, never copy a document you did not read.
 
-## Record when
+## Record when (otherwise skip the step and say "nothing to record")
 - The user answered a business question, or described a rule/behavior in the request.
-- You found a non-obvious rule in code that matters for this change (validation, state transition, permission, calculation, side effect).
-- The task changed or added behavior.
+- The task changed or added product behavior (what a user, a caller or the data sees).
+- A rule you found in code decided how you built this change (validation, state transition, permission, calculation, side effect) and no spec has it yet.
+
+Skip for: a refactor, a fix that restores behavior a spec or test already states, styling/copy tweaks, dependency or config changes, tests only.
 
 Do NOT record: obvious CRUD, framework behavior, implementation detail (that belongs in `ai-sdlc/rules/`), or anything you are unsure of
 (put unsure items under *Open questions*).

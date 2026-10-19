@@ -4,7 +4,7 @@ A small, reusable workflow layer: one router skill, four agents, a ratchet gate 
 safety hooks, plus a few commands you call by hand. Project specifics live in each project's local `ai-sdlc/` folder — this repo stays generic.
 
 ```
-plan (intake) → test (RED) → implement (GREEN/EDGE) → verify (gate) → independent check (gatekeeper) → hand-off
+plan (intake) → test (RED) → implement (GREEN/EDGE) → verify (gate) → review (gatekeeper, or a checklist self-review for a small, low-risk diff) → hand-off
 ```
 
 ## Design rules
@@ -116,7 +116,12 @@ Run the full gate once, after your last edit: lint/typecheck/tests are remembere
 G5 runs the tests related to the change (`APP_<id>_TEST_SCOPED`, e.g. `jest --findRelatedTests {files}`, `vitest related`, `flutter test {tests}`), not the app's whole suite.
 The whole suite (`APP_<id>_TEST`) runs with `--all-tests` (VERIFY at FULL level), when a `TEST_ALL_RE` file changes (dependencies, test config) or when a source file is deleted.
 While building: only the test files you wrote; a hook lints each edited file; typecheck and suites run once, in the gate. `--fast` is the cheap optional check (staged files in pre-commit, else the branch diff).
-The gatekeeper reviews each piece of code once; after a BLOCK and a fix it reviews just the delta (`sdlc diff --since-review`). Touching any source file means at least one gatekeeper review (the Stop hook enforces it).
+Touching any source file means one review (the Stop hook enforces it). `sdlc review tier` decides who, by a mechanical rule: a small, low-risk diff (≤ `SDLC_SELF_REVIEW_MAX_LINES`
+= 40 changed source lines in ≤ `SDLC_SELF_REVIEW_MAX_FILES` = 2 files, tests excluded; no path matching `SDLC_REVIEW_RISK_RE` — auth, roles, secrets, payments, migrations,
+dependency manifests…; no confirmed spec covering it; no FULL task) gets the agent's own review against `sdlc checklist self-review`, recorded with
+`sdlc review self "<what you checked>"` (refused unless the tier says self and the gate is green on that code; logged). Everything else gets the gatekeeper, which
+reviews each piece of code once and, after a BLOCK and a fix, just the delta (`sdlc diff --since-review`). `SDLC_SELF_REVIEW=off` sends every change to the gatekeeper.
+RECORD writes specs only when the user stated a rule or the task changed product behavior; EDGE tests cover branches with business meaning, not every `if`.
 Change dependencies? `sdlc gate --no-cache` for one fresh measurement.
 
 ## Measuring (does it really save time and tokens?)

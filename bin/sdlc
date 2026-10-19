@@ -6,7 +6,7 @@
 #   checklists                list checklist names
 #   checklists-for-diff       checklist names relevant to the current diff (SDLC_CHECKLIST_MAP)
 #   report [session|--list|--compare A B|--since T --until T]   measure a real session: time, tokens, redundant test/gate runs
-#   review status|mark <PASS|BLOCK>   remember which exact code was last reviewed; `diff --since-review` shows only what changed after it
+#   review status|tier|self "<checked>"|mark <PASS|BLOCK>   remember which exact code was last reviewed; `diff --since-review` shows only what changed after it
 #   diff [git-diff-args]      diff of this branch vs base (committed + working tree), e.g. diff --stat
 #   rules [path ...]          rule files relevant to the given paths (default: current diff), with status
 #   rules status              status of every file in ai-sdlc/rules/
@@ -41,6 +41,53 @@ changed_files() {
 }
 rule_status() { awk 'NR==1&&$0!="---"{exit} NR>1&&$0=="---"{exit} /^status:/{print $2; exit}' "$1" 2>/dev/null; }
 app_dir() { eval "local d=\${APP_$1_DIR:-$1}"; printf '%s' "$d"; }
+
+# ── review tier: a small, low-risk diff gets the agent's own checklist review instead of a gatekeeper run (the costliest step of a LIGHT task) ──
+RISK_RE_DEFAULT='(auth|permission|rbac|role|guard|polic|secret|token|crypt|password|session|payment|billing|invoice|migration|schema\.prisma|\.sql$|(^|/)(package\.json|pubspec\.yaml|build\.gradle(\.kts)?|Podfile|Package\.swift|go\.mod|requirements\.txt)$)'
+is_src() { # <repo path> → 0 when it is an app's source file and not a test file
+  local f="$1" app d re tre
+  for app in ${SDLC_APPS:-}; do
+    d="$(app_dir "$app")"; eval "re=\${APP_${app}_SRC_RE:-}; tre=\${APP_${app}_TEST_RE:-}"
+    { [ "$d" = "." ] || case "$f" in "$d"/*) true ;; *) false ;; esac; } || continue
+    [ -n "$re" ] && printf '%s\n' "$f" | grep -qE "$re" || continue
+    [ -n "$tre" ] && printf '%s\n' "$f" | grep -qE "$tre" && continue
+    return 0
+  done; return 1
+}
+review_size() { # → "<changed source lines> <changed source files>" against the merge base (tests excluded; new untracked files counted whole)
+  local base f n lines=0 files=0
+  base="$(git -C "$ROOT" merge-base HEAD "${SDLC_BASE_BRANCH:-main}" 2>/dev/null)"
+  for f in $(changed_files | grep -vE '^ai-sdlc/'); do
+    is_src "$f" || continue
+    files=$((files+1))
+    if [ -n "$base" ] && git -C "$ROOT" cat-file -e "$base:$f" 2>/dev/null || git -C "$ROOT" ls-files --error-unmatch -- "$f" >/dev/null 2>&1; then
+      n="$(git -C "$ROOT" diff --numstat "$base" -- "$f" 2>/dev/null | awk '{a += $1 + $2} END {print a + 0}')"
+    else n="$(wc -l < "$ROOT/$f" 2>/dev/null | tr -d ' ')"; fi
+    lines=$((lines + ${n:-0}))
+  done
+  printf '%s %s' "$lines" "$files"
+}
+review_size_text() { local l f; read -r l f <<< "$(review_size)"; printf '%s changed source line(s) in %s file(s)' "$l" "$f"; }
+review_tier_reason() { # → why this diff needs the gatekeeper; empty = a self-review is enough
+  local l f maxl maxf risky td files
+  [ "${SDLC_SELF_REVIEW:-on}" = off ] && { echo "self-review is off (SDLC_SELF_REVIEW=off)"; return; }
+  [ -n "$(git -C "$ROOT" merge-base HEAD "${SDLC_BASE_BRANCH:-main}" 2>/dev/null)" ] || { echo "no merge base with ${SDLC_BASE_BRANCH:-main}"; return; }
+  td="$ROOT/ai-sdlc/tasks/$(git -C "$ROOT" rev-parse --abbrev-ref HEAD | sed "s|^${SDLC_BRANCH_PREFIX:-feat/}||")"
+  [ -f "$td/index.md" ] && { echo "FULL task ($td)"; return; }
+  maxl="${SDLC_SELF_REVIEW_MAX_LINES:-40}"; maxf="${SDLC_SELF_REVIEW_MAX_FILES:-2}"
+  read -r l f <<< "$(review_size)"
+  [ "$f" -eq 0 ] && { echo "no source file changed — nothing to self-review"; return; }
+  [ "$l" -gt "$maxl" ] && { echo "$l changed source lines > $maxl"; return; }
+  [ "$f" -gt "$maxf" ] && { echo "$f changed source files > $maxf"; return; }
+  files="$(changed_files | grep -vE '^ai-sdlc/')"
+  risky="$(printf '%s\n' "$files" | grep -iE "${SDLC_REVIEW_RISK_RE:-$RISK_RE_DEFAULT}" | head -1)"
+  [ -n "$risky" ] && { echo "risky path: $risky (SDLC_REVIEW_RISK_RE)"; return; }
+  # shellcheck disable=SC2086
+  if bash "$0" specs $(printf '%s\n' "$files" | tr '\n' ' ') 2>/dev/null | grep -q '\[confirmed\]'; then echo "a confirmed spec covers the change"; return; fi
+}
+gate_green_now() { # a green `gate --full` measured exactly this code
+  [ -f "$ROOT/ai-sdlc/.state/last-green-tree" ] && [ "$(cat "$ROOT/ai-sdlc/.state/last-green-tree")" = "$(tree_hash "$ROOT")" ]
+}
 
 cmd="${1:-}"; shift || true
 case "$cmd" in
@@ -85,12 +132,24 @@ case "$cmd" in
         [ "$src" = 0 ] && exit 1
         if [ -f "$RF" ] && [ "$(cut -d'|' -f4 "$RF")" = "$br" ] && [ "$(cut -d'|' -f1 "$RF")" = "$(tree_hash "$ROOT")" ]; then exit 1; fi
         echo "source files changed and this exact code has no recorded review"; exit 0 ;;
+      tier)   # who reviews this diff: "self" (small, low-risk; the agent reviews it with checklist self-review) or "gatekeeper" — exit 0 / 3
+        why="$(review_tier_reason)"
+        if [ -z "$why" ]; then echo "self — $(review_size_text); review it with: bash ai-sdlc/bin/sdlc checklist self-review, then: bash ai-sdlc/bin/sdlc review self \"<what you checked>\""; exit 0
+        else echo "gatekeeper — $why; spawn the ai-sdlc:gatekeeper agent"; exit 3; fi ;;
+      self)   # record the agent's own review of a small, low-risk diff — refused unless `review tier` says self and the gate is green on this code
+        sum="${2:-}"; [ -n "$sum" ] || { echo 'usage: sdlc review self "<what you checked: ACs, boundaries, error paths, tests>"'; exit 2; }
+        why="$(review_tier_reason)"; [ -z "$why" ] || { echo "refused: this diff needs the gatekeeper — $why"; exit 3; }
+        gate_green_now || { echo "refused: no green  gate --full  on this code yet — run: bash ai-sdlc/bin/sdlc gate --full --e2e --quiet"; exit 3; }
+        mkdir -p "$ROOT/ai-sdlc/.state"
+        decision_log agent "self-review instead of the gatekeeper ($(review_size_text))" "$sum"
+        printf '%s|%s|%s|%s\n' "$(tree_hash "$ROOT")" SELF "$(date +%s)" "$br" > "$RF"
+        echo "review recorded: SELF on $br ($(review_size_text))" ;;
       status)
         if [ ! -f "$RF" ] || [ "$(cut -d'|' -f4 "$RF")" != "$br" ]; then echo "no previous review on this branch — review the whole diff"; exit 0; fi
         old="$(cut -d'|' -f1 "$RF")"; cur="$(tree_hash "$ROOT")"; verdict="$(cut -d'|' -f2 "$RF")"
         if [ "$old" = "$cur" ]; then echo "unchanged since the last review ($verdict) — nothing new to review"
         else echo "last review: $verdict · changed since then:"; git -C "$ROOT" diff --stat "$old" "$cur" | sed 's/^/  /'; echo "review only that delta: bash ai-sdlc/bin/sdlc diff --since-review"; fi ;;
-      *) echo "usage: review status | review mark <PASS|BLOCK> | review needed"; exit 1 ;;
+      *) echo "usage: review status | review tier | review self \"<what you checked>\" | review mark <PASS|BLOCK> (gatekeeper only) | review needed"; exit 1 ;;
     esac ;;
   diff)
     cd "$ROOT" || exit 2

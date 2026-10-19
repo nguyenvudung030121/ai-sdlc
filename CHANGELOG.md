@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.13.0 — 2026-10-19
+Less spent per task where the money bought nothing (measured cost of the workflow: ≈ 3× a plain run on small tasks, the gatekeeper ≈ 25 % of it).
+- **Review by risk.** `sdlc review tier` decides mechanically who reviews a diff: a small, low-risk one (≤ `SDLC_SELF_REVIEW_MAX_LINES` = 40 changed source lines
+  in ≤ `SDLC_SELF_REVIEW_MAX_FILES` = 2 files, tests excluded; no path matching `SDLC_REVIEW_RISK_RE` — auth, roles, secrets, sessions, payments, migrations,
+  dependency manifests; no confirmed spec covering it; no FULL task) gets the agent's own review against the new `self-review` checklist, recorded with
+  `sdlc review self "<what you checked>"` — refused unless the tier says self and a green `gate --full` measured exactly this code (the gate now keeps that tree);
+  logged in `ai-sdlc/decisions.log`; the Stop hook accepts it. Everything else, and every FULL task, still gets the gatekeeper. `SDLC_SELF_REVIEW=off` restores
+  the old behaviour; agents cannot move the thresholds on a command line (Bash guard). `/ai-sdlc:review` always runs the gatekeeper.
+- **RECORD only when there is something to keep:** a rule the user stated or product behavior the task changed. Refactors, fixes that restore stated behavior,
+  styling, config and test-only changes say "nothing to record".
+- **EDGE tests for branches with business meaning** (the request's boundaries, empty/missing input, permission, upstream failure), not one test per technical `if`.
+- Evals: `basic` accepts a recorded self-review; `bench.py` counts self-reviews. Checks: `test-gate` covers the tier rules and `review self`; `test-hooks` the
+  threshold guard.
+
 ## 0.12.0 — 2026-10-19
 Fewer stops for the user: nothing in the flow asks them to type a command any more, and every decision taken along the way is logged.
 - **One click instead of a command.** `sdlc e2e waive`, `sdlc rules|specs confirm`, `gate --reset-baseline`, `sdlc testdb refresh`, `git reset --hard`,

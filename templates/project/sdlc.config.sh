@@ -74,6 +74,13 @@ SDLC_PERF_NOTE=""                           # how to start the app for measuring
 # PRISMA_SCHEMA="backend/prisma/schema.prisma"
 # PRISMA_MIGRATIONS="backend/prisma/migrations"   # committed migration.sql files become edit-protected
 
+# ── who reviews: a small, low-risk diff gets the agent's own checklist review (sdlc review tier → self), everything else the gatekeeper ──
+SDLC_SELF_REVIEW="on"            # off: the gatekeeper reviews every source change
+SDLC_SELF_REVIEW_MAX_LINES=40    # changed source lines (tests excluded) a self-review may cover
+SDLC_SELF_REVIEW_MAX_FILES=2     # changed source files a self-review may cover
+# SDLC_REVIEW_RISK_RE='…'        # changed paths that always go to the gatekeeper (default: auth, permission, role, guard, policy, secret, token, crypt,
+                                 # password, session, payment, billing, invoice, migration, schema.prisma, *.sql, dependency manifests)
+
 # ── review routing: "path-regex|checklist names" (core is always included) ─
 SDLC_CHECKLIST_MAP='
 \.(ts|tsx|js|dart|kt|swift)$|silent-failure

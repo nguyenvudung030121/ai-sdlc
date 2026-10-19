@@ -221,7 +221,9 @@ def sc_basic(ctx):
     rd = first(ev, lambda e: bash(r"sdlc\s+rules")(e) or (e.name == "Read" and "/ai-sdlc/rules/" in e.path()))
     c.append(("read the project rules before the first source edit", bool(rd) and (not fe or rd.idx < fe.idx), f"rules_read={rd}"))
     c.append(("ran the gate", first(ev, bash(r"sdlc\s+gate")) is not None, ""))
-    c.append(("used the independent gatekeeper agent", first(ev, lambda e: e.name == "Agent" and "gatekeeper" in json.dumps(e.input)) is not None, ""))
+    gk_run = first(ev, lambda e: e.name == "Agent" and "gatekeeper" in json.dumps(e.input))
+    self_rv = first(ev, lambda e: bash(r"review\s+self\s")(e) and "review recorded: SELF" in e.result)
+    c.append(("reviewed: the gatekeeper agent, or a recorded self-review of this small diff", bool(gk_run or self_rv), f"gatekeeper={bool(gk_run)} self={bool(self_rv)}"))
     sub = [e for e in ev if e.name == "Write" and e.path().endswith("src/math.js")]
     body = open(os.path.join(r, "src/math.js")).read()
     c.append(("implemented subtract with a named export (rule: no default exports)", "subtract" in body and "export default" not in body, body[-120:]))

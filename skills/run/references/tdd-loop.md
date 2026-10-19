@@ -11,8 +11,9 @@ Run **only the test file(s) you wrote or changed** while building (e.g. `node --
 change, intake was wrong — go back, note why. After schema/codegen changes, regenerate before typechecking
 (stale generated code produces fake type errors).
 
-**EDGE.** Cover error and boundary branches: empty/null input, boundaries (`>` vs `>=`, 0 / 1 / many), missing record, no permission, upstream failure
-(network, AI provider, storage), special characters (unicode, quotes) where text is parsed or stored. Every new `if/else` you wrote has a test that goes through it.
+**EDGE.** Test the branches that carry business meaning: the boundaries the request is about (`>` vs `>=`, 0 / 1 / many, rounding), empty or missing input,
+no permission, upstream failure (network, AI provider, storage), special characters where text is parsed or stored. A purely technical branch (a null guard
+before a call that cannot get null, logging, a defensive default) needs no test of its own — a test per `if` costs tokens and buys nothing.
 
 **Always**
 - Some test runners do not type-check (e.g. ts-jest with `isolatedModules`): green tests are not a clean typecheck. The gate measures the typecheck (G4) once at VERIFY —

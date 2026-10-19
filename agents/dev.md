@@ -19,7 +19,7 @@ In your report, list behavior you learned or changed (user-stated rules, rules f
    App without a test runner ⇒ write "no test gate for <app>" in PROGRESS; never fake tests.
 2. **GREEN** — minimal code in the right layer. Change code, not tests; if a test must change, stop and report why.
    After schema/codegen changes, regenerate before typechecking.
-3. **EDGE** — tests for error/boundary branches (empty, missing, forbidden, upstream failure). Every new branch is exercised.
+3. **EDGE** — tests for the branches with business meaning: the boundaries the ACs name, empty/missing input, forbidden, upstream failure. Purely technical branches (guards, logging, defaults) need no test of their own.
 4. **Measure** — run only the test file(s) you wrote or changed, not the whole suite. A hook lints each file right after you edit it (whole-project linters run in the gate); the typecheck and the test suites
    run once, in the orchestrator's gate after the last subtask — don't run them yourself. Never use a lint script that auto-fixes.
    End with `bash ai-sdlc/bin/sdlc gate --fast --quiet` (env, trace tags, secrets, lint of the branch diff — seconds);

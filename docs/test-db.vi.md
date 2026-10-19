@@ -1,0 +1,95 @@
+# Database riêng cho e2e — hướng dẫn
+
+e2e chạy trên database mà backend **đang kết nối lúc chạy**. Mặc định đó là DB dev của bạn (`SDLC_E2E_DB="local"`), nên dữ liệu test lẫn vào dữ liệu bạn
+đang dùng để phát triển. Hướng dẫn này cho e2e một database riêng (ví dụ `madison_e2e`), nằm cạnh DB dev trên cùng server.
+
+Hỗ trợ tự động: app có Prisma (`postgresql`, `mysql`, `sqlite`, `sqlserver`, `cockroachdb`) và URL nằm trong file env của app (ví dụ `backend/.env`).
+Stack khác: xem mục [Làm bằng tay](#làm-bằng-tay).
+
+## Cách nó hoạt động
+
+```
+DB dev:   madison        ← backend chạy bình thường (npm run start:dev)
+DB test:  madison_e2e    ← backend chạy qua `sdlc testdb run` (cùng port), e2e chỉ chạy khi backend đang ở chế độ này
+```
+
+- `sdlc testdb create` tạo `madison_e2e`, chạy migration, chạy seed, rồi ghi URL vào `backend/.env.e2e`. File này có quyền 600, không vào git và không bao giờ được in ra.
+- Khi muốn chạy e2e, bạn tắt backend dev rồi bật lại bằng `sdlc testdb run`. Backend vẫn chạy ở port cũ, nên frontend không cần đổi gì.
+- Trước mỗi lần chạy e2e, gate kiểm tra backend có đang chạy qua `sdlc testdb run` không. Nếu không, gate dừng với `NOTREADY` và nói rõ cần bật gì.
+  Vì vậy e2e không bao giờ ghi vào DB dev.
+
+## Trường hợp 1 — project mới, đang chạy `/ai-sdlc:init`
+
+Ở bước e2e, agent hỏi e2e chạy trên dữ liệu nào:
+
+- **Test database, tạo ngay (khuyên dùng)** — agent chạy `sdlc testdb create` và báo kết quả. Bạn không phải làm gì thêm.
+- **Local dev DB** — giữ như cũ. Sau này vẫn chuyển được, xem trường hợp 2.
+
+## Trường hợp 2 — project đã init, đang dùng DB local
+
+Trong Claude Code, tại thư mục project:
+
+```
+/ai-sdlc:testdb
+```
+
+Agent sẽ:
+1. Cho bạn xem kế hoạch (`sdlc testdb plan`), ví dụ:
+   ```
+   backend: postgresql · DATABASE_URL from backend/.env
+     dev DB:   postgresql://***@localhost:5432/madison
+     test DB:  postgresql://***@localhost:5432/madison_e2e — not created yet
+   ```
+2. Hỏi bạn có tạo không, và tên DB.
+3. Tạo DB, migrate, seed, cập nhật `ai-sdlc/sdlc.config.sh` (`SDLC_E2E_DB="dedicated"`, `SDLC_TESTDB_APPS="backend"`), rồi ghi lại quyết định.
+
+Không muốn qua agent thì tự chạy:
+
+```bash
+bash ai-sdlc/bin/sdlc testdb plan
+bash ai-sdlc/bin/sdlc testdb create backend            # hoặc: create backend <tên_db>
+```
+
+## Hằng ngày
+
+| Việc | Lệnh |
+|---|---|
+| Chạy e2e (hoặc để agent chạy e2e lúc VERIFY) | tắt backend dev, rồi `bash ai-sdlc/bin/sdlc testdb run backend -- npm run start:dev` |
+| Quay lại phát triển trên DB dev | tắt nó, bật backend như bình thường |
+| Kiểm tra backend có đang ở DB test không | `bash ai-sdlc/bin/sdlc testdb check` |
+| Dữ liệu test bị rác, muốn làm sạch | tắt server test, rồi `bash ai-sdlc/bin/sdlc testdb refresh backend` (xoá, migrate và seed lại DB test; chỉ bạn chạy được, agent bị chặn) |
+| Sau khi pull migration mới | `bash ai-sdlc/bin/sdlc testdb create backend` (áp phần migration còn thiếu và chạy lại seed; seed không chạy lại được, ví dụ không dùng upsert, thì dùng `refresh`) |
+
+Agent không bao giờ tự bật server. Khi e2e cần backend ở chế độ test, agent dừng lại và nhắc lệnh ở dòng đầu bảng.
+
+## An toàn
+
+- Chỉ tạo DB trên máy local (`localhost`, `127.0.0.1`, `::1`, `host.docker.internal`). Server test khác phải được thêm vào `SDLC_TESTDB_HOSTS`.
+- Từ chối nếu tên DB test trùng tên DB dev.
+- Không bao giờ xoá gì, trừ khi bạn chạy `refresh`, và lệnh đó chỉ tác động lên DB test ghi trong `.env.e2e`.
+- Mật khẩu không xuất hiện trong output. Agent không đọc file `.env*`.
+
+## Lỗi thường gặp
+
+| Thông báo | Nghĩa là | Làm gì |
+|---|---|---|
+| `no env file defines DATABASE_URL` | URL không nằm trong `<app>/.env` | đặt `APP_backend_DB_ENV_FILE="backend/.env.development"` trong config |
+| `… is empty or built from other variables` | URL ghép từ biến khác (`${DB_HOST}`…) | làm bằng tay, hoặc ghi URL đầy đủ vào file env |
+| `refused: the database host … is not local` | DB dev nằm trên server khác | thêm host vào `SDLC_TESTDB_HOSTS` nếu đó là server test |
+| `migrating the test DB failed` | DB server tắt, sai quyền, hoặc migration lỗi | đọc các dòng kèm theo, sửa rồi chạy lại `create` |
+| `no seed script` | project chưa có `prisma.seed` | e2e phải tự tạo dữ liệu nó cần (trong setup của test) |
+| e2e `NOTREADY: backend: not running on the test DB` | backend đang chạy bình thường | tắt nó, bật bằng `sdlc testdb run` |
+
+## Làm bằng tay
+
+Dùng khi không có Prisma hoặc URL không đọc được:
+
+1. Tạo DB cạnh DB dev, chạy migration và seed bằng công cụ của project, trỏ vào DB mới.
+2. Ghi biến DB cho nó vào `<app>/.env.e2e`, và thêm `/<app>/.env.e2e` vào `.git/info/exclude`.
+3. Trong `ai-sdlc/sdlc.config.sh`:
+   ```bash
+   SDLC_E2E_DB="dedicated"
+   SDLC_TESTDB_APPS="backend"
+   SDLC_E2E_NOTE="e2e runs on the test DB: stop the dev backend, then run  bash ai-sdlc/bin/sdlc testdb run backend -- <start command>"
+   ```
+4. Bật server bằng `bash ai-sdlc/bin/sdlc testdb run backend -- <start command>`. Lệnh này nạp `<app>/.env.e2e` cho mọi stack.

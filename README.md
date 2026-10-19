@@ -22,14 +22,14 @@ plan (intake) → test (RED) → implement (GREEN/EDGE) → verify (gate) → in
 |---|---|
 | `skills/run/` | `ai-sdlc:run` — router + `references/` (one per step) + `checklists/` (review checklists) |
 | `skills/init/` | `ai-sdlc:init` — bootstrap a project (`scripts/detect.sh` fingerprints the stack) |
-| `skills/{status,review,pr-fix,learn,perf}/` | commands you call by hand (`/ai-sdlc:<name>`) — see *Commands* |
+| `skills/{status,review,pr-fix,learn,perf,testdb}/` | commands you call by hand (`/ai-sdlc:<name>`) — see *Commands* |
 | `agents/` | `dev` (test-first implementer) · `gatekeeper` (read-only verdict) · `fixer` (back to green) · `scout` (Haiku, read-only digests) |
 | `hooks/` | SessionStart state · Bash/Edit guards · post-edit lint · PreCompact snapshot · Stop gate reminder |
-| `gate/` | `sdlc-gate.sh` G0–G10 engine, `e2e.sh` + `packs/` (node, prisma, flutter, android, ios), `perf.sh` (`sdlc perf`, k6 runs) |
+| `gate/` | `sdlc-gate.sh` G0–G10 engine, `e2e.sh` + `packs/` (node, prisma, flutter, android, ios), `perf.sh` (`sdlc perf`, k6 runs), `testdb.sh` (`sdlc testdb`, e2e test database) |
 | `bin/sdlc` | dispatcher called through each project's `ai-sdlc/bin/sdlc` shim |
 | `pr/bitbucket.sh` | the only Bitbucket API client (token from `.env.sdlc`) |
 | `templates/` | project adapter, task folder, `rules/`, `specs/` and `perf/` (module file, k6 http/browser scenarios) templates |
-| `tools/` | `session_report.py` — measures real sessions (`sdlc report`) · `lint-shell.sh`, `test-gate.sh`, `test-hooks.sh`, `test-perf.sh` — checks for the core's own scripts |
+| `tools/` | `session_report.py` — measures real sessions (`sdlc report`) · `lint-shell.sh`, `test-gate.sh`, `test-hooks.sh`, `test-perf.sh`, `test-testdb.sh` — checks for the core's own scripts |
 | `evals/` | `run.py` automated behaviour evals + `scenarios.md` (manual checklist) |
 
 ## Install (per project, local scope)
@@ -55,6 +55,7 @@ They are `disable-model-invocation: true`: their descriptions are not in the con
 | `/ai-sdlc:review [focus]` | only the gatekeeper on the current branch (code written outside the pipeline, a check before hand-off) |
 | `/ai-sdlc:pr-fix <PR>` | one round over a PR's review comments: scout digest → fixer → delta review → reply |
 | `/ai-sdlc:learn [focus]` | after a task: lessons into `project.md` Known traps / rules / specs, overlap-checked, written only with your OK |
+| `/ai-sdlc:testdb [app]` | give e2e its own database: create it (migrated, seeded) from the app's Prisma setup and point the e2e step at it — see *Test database* |
 | `/ai-sdlc:perf <module or feature> [scenario] [--check]` | measure one module/feature: baseline → findings report → fixes you pick (through `ai-sdlc:run`) → before/after — see *Performance* |
 
 ## Project rules (architecture, conventions, golden files)
@@ -74,6 +75,18 @@ Agents find the relevant specs by touched path (`sdlc specs <paths>`), record at
 Configured per app (`APP_<id>_E2E…`), run automatically at VERIFY with `bash ai-sdlc/bin/sdlc gate --full --e2e` after all other gates are green.
 `sdlc e2e plan` shows which suites/specs a change needs · `check` tells whether servers/emulator are up · `status` shows PASS/STALE/FAIL/NOTREADY/NOSPEC/WAIVED.
 Agents never start servers and never waive; when the environment is not ready they stop and say what to start. `init` asks whether e2e uses the local DB or a dedicated test DB.
+
+## Test database (e2e)
+e2e runs on whatever database the running backend uses. `SDLC_E2E_DB="local"` means the dev DB; a dedicated one is set up by `sdlc testdb` (Prisma apps:
+postgresql, mysql, sqlite, sqlserver, cockroachdb). Init offers it; an existing project switches with `/ai-sdlc:testdb`. Guide in Vietnamese: `docs/test-db.vi.md`.
+- `sdlc testdb plan` — per Prisma app: where the URL comes from, the dev DB and the test DB it would create (`<dev db>_e2e`), masked.
+- `sdlc testdb create <app> [name]` — `prisma migrate deploy` (or `db push`) against the test URL creates and migrates it, `prisma db seed` seeds it; writes
+  `<dir>/.env.e2e` (mode 600, kept out of git) and `SDLC_E2E_DB=dedicated`, `SDLC_TESTDB_APPS`, `SDLC_E2E_NOTE` in the config. Refuses a non-local host
+  (`SDLC_TESTDB_HOSTS` adds test servers) and a name equal to the dev DB.
+- `sdlc testdb run <app> -- npm run start:dev` — the user starts the server on the test DB, on its usual port; `e2e check` (and so G10) is NOTREADY until a server
+  started this way runs. Back to development: stop it, start as usual.
+- `sdlc testdb refresh <app>` — wipe, migrate and seed the test DB again (user only; the Bash guard denies it to agents).
+The tool reads the env file itself and never prints a password; agents never read `.env*` and never run prisma against a database by hand.
 
 ## Performance (on demand only)
 `/ai-sdlc:perf orders list` measures one module or feature when you ask — it is not a pipeline step and no gate depends on it. `sdlc perf detect <path>` picks the
@@ -119,7 +132,7 @@ throw-away worktree, G5 by running the tests that fail now on the merge base (on
 (`APP_<id>_BASE_LINKS`, default `node_modules`, links installed/generated folders into the worktree). Errors and failing tests already on the base branch are a WARN that names the files and
 their last author, so someone else's debt neither blocks the branch nor its e2e run. A test that fails on the branch but passes on the base, or is new, fails the gate — also when the
 failure count stays within the baseline. `TEST_PARSER=exit` prints no test names, so there a failing run stays red. The counts in `baseline.env` are a ratchet and the fallback when the base
-cannot be measured; a baseline is reset only by the user with `bash ai-sdlc/bin/sdlc gate --full --all-tests --reset-baseline` (agents are blocked from doing it). Before committing a change to the core's scripts run `bash tools/lint-shell.sh`, `bash tools/test-gate.sh`, `bash tools/test-hooks.sh` and `bash tools/test-perf.sh`.
+cannot be measured; a baseline is reset only by the user with `bash ai-sdlc/bin/sdlc gate --full --all-tests --reset-baseline` (agents are blocked from doing it). Before committing a change to the core's scripts run `bash tools/lint-shell.sh`, `bash tools/test-gate.sh`, `bash tools/test-hooks.sh`, `bash tools/test-perf.sh` and `bash tools/test-testdb.sh`.
 
 ## Hook switches
 In non-interactive runs (scheduled agents, evals, CI) set `SDLC_DEPS_MODE=deny` — the dependency hook then denies instead of asking, because nobody can answer a prompt there.

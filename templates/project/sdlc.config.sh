@@ -51,7 +51,9 @@ APP_app_TEST_RE='\.(spec|test)\.(ts|tsx)$'
 
 # ── end-to-end tests (runs automatically at VERIFY; see skills/init/references/e2e-setup.md) ──
 SDLC_E2E="${SDLC_E2E:-auto}"     # auto: applicable e2e must pass before hand-off · off: disabled (env SDLC_E2E=off overrides for one run)
-SDLC_E2E_DB=""                   # local | dedicated — asked at init, the user decides
+SDLC_E2E_DB=""                   # local | dedicated — asked at init, the user decides; `sdlc testdb create` sets dedicated
+SDLC_TESTDB_APPS=""              # apps whose server must run on the test DB (started with `sdlc testdb run <app> -- …`) before e2e — written by `sdlc testdb create`
+SDLC_TESTDB_HOSTS=""             # database hosts besides localhost/127.0.0.1/::1/host.docker.internal where `sdlc testdb` may create a test DB
 SDLC_E2E_NOTE=""                 # one line shown when the environment is not ready (how to start servers / which DB)
 SDLC_E2E_MAP='
 '                                # cross-app mapping, lines: changed-file-regex|spec-path-prefix  (e.g. ^backend/src/modules/orders/|web/e2e/orders)

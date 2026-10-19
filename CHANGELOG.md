@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.11.0 — 2026-10-19
+- **`sdlc testdb` — e2e on its own database** (`gate/testdb.sh`, Prisma apps: postgresql, mysql, sqlite, sqlserver, cockroachdb). `plan` shows where the URL comes
+  from and the test DB it would create (`<dev db>_e2e`), masked; `create <app> [name]` creates and migrates it with `prisma migrate deploy` (or `db push`) against
+  the test URL, seeds it with `prisma db seed`, writes `<dir>/.env.e2e` (mode 600, kept out of git) and `SDLC_E2E_DB=dedicated`, `SDLC_TESTDB_APPS`,
+  `SDLC_E2E_NOTE`; `run <app> -- <cmd>` starts the user's server on the test DB on its usual port; `check` tells whether it runs; `refresh` (user only) wipes,
+  migrates and seeds it again. Refuses non-local hosts (`SDLC_TESTDB_HOSTS` adds test servers) and a name equal to the dev DB; reads the env file itself and never
+  prints a password.
+- **e2e waits for the test DB:** with `SDLC_E2E_DB=dedicated` and `SDLC_TESTDB_APPS`, `e2e check` (and G10) is NOTREADY until each of those servers was started
+  with `sdlc testdb run` — e2e can no longer write into the dev data by accident.
+- **Init creates the test DB** when the user picks it (the e2e question now offers "test database, created now" first); an initialized project switches with the
+  new `/ai-sdlc:testdb`. The old rule "show the commands, never create the database" is replaced by "only through `sdlc testdb create`, after the user's yes".
+- `docs/test-db.vi.md` — the user guide (Vietnamese); README *Test database*; `sdlc doctor` shows the servers e2e expects on the test DB.
+- Checks: `tools/test-testdb.sh` (fake prisma, in CI), Bash guard denies `sdlc testdb refresh` to agents; tried against PostgreSQL 16 + Prisma 5.22.
+
 ## 0.10.0 — 2026-10-19
 - **G5 runs the tests related to the change**, not the app's whole suite: `APP_<id>_TEST_SCOPED` with `{files}` (runners that follow imports: `jest --findRelatedTests`,
   `vitest related`) or `{tests}` (changed test files + tests named after a changed source file: `flutter test {tests}`). The whole suite (`TEST`) runs with `--all-tests`

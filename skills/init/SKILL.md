@@ -34,7 +34,7 @@ Everything this writes is **local**: never commit it, never edit the team's `.gi
    `ai-sdlc/rules/` with `bash ai-sdlc/bin/sdlc rules scaffold`, scan the code, write drafts, ask the user about conflicts.
    Never mark anything `confirmed`.
    Also `bash ai-sdlc/bin/sdlc specs scaffold` (an empty specs index only — specs are recorded lazily while working, never scanned up front).
-   **E2E:** if any app has or needs an e2e suite, follow `${CLAUDE_SKILL_DIR}/references/e2e-setup.md` — including asking the user whether e2e runs on the local DB or a dedicated test DB.
+   **E2E:** if any app has or needs an e2e suite, follow `${CLAUDE_SKILL_DIR}/references/e2e-setup.md` — including asking the user whether e2e runs on the local dev DB or on a test database that init creates now (`sdlc testdb`).
 7. **Baseline:** `bash ai-sdlc/bin/sdlc doctor`, then on a clean tree measure each app's typecheck/test numbers and write
    `ai-sdlc/baseline.env` (`BASELINE_TYPECHECK_<app>`, `BASELINE_TEST_FAILED_<app>`, `BASELINE_TEST_PASSED_<app>`) — real numbers, never wishes.
    Red G0 first? Fix the environment before measuring.

@@ -103,6 +103,8 @@ bash_is allow "node -e \"console.log(Object.keys(process.env))\""
 # unchanged rules still hold
 bash_is deny  "git push --force origin feat/x"
 bash_is deny  "bash ai-sdlc/bin/sdlc e2e waive slow"
+bash_is deny  "bash ai-sdlc/bin/sdlc testdb refresh backend"
+bash_is allow "bash ai-sdlc/bin/sdlc testdb create backend"
 bash_is ask   "npm install lodash"
 bash_is allow "npm install"
 

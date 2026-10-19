@@ -1,0 +1,191 @@
+#!/usr/bin/env bash
+# Test database for e2e (Prisma apps). The only code that reads the app's env file: it prints URLs masked, never a password.
+#   testdb.sh plan                       per Prisma app: provider, where the URL comes from, dev DB (masked), the test DB it would create
+#   testdb.sh create <app> [name]        create + migrate (+ seed) the test DB, write <dir>/.env.e2e, point e2e at it (sdlc.config.sh)
+#   testdb.sh run <app> [--] <cmd...>    run a command in the app dir with the test DB (e.g. the dev server for e2e) — the user starts servers
+#   testdb.sh check [app...]             exit 0 when each app's server was started with `testdb run` and is still running
+#   testdb.sh refresh <app>              HUMAN ONLY (hooks block agents): wipe the test DB, migrate and seed again
+# Config: SDLC_TESTDB_APPS (apps whose server must run on the test DB for e2e) · SDLC_TESTDB_HOSTS (extra hosts allowed besides localhost) ·
+#   APP_<id>_DB_ENV_FILE (env file holding the dev URL, default <dir>/.env) · APP_<id>_TESTDB_NAME (default <dev db>_e2e) · PRISMA_SCHEMA.
+# Never touches a database on a non-local host, never one named like the dev DB, never drops anything except through `refresh`.
+# Exit: 0 ok · 1 failed · 2 usage/config · 3 not ready / not supported
+set -uo pipefail
+ROOT="$(git rev-parse --show-toplevel 2>/dev/null)" || { echo "not inside a git repo"; exit 2; }
+cd "$ROOT" || exit 2
+CONFIG="${SDLC_CONFIG:-ai-sdlc/sdlc.config.sh}"
+[ -f "$CONFIG" ] || { echo "missing $CONFIG — run /ai-sdlc:init first"; exit 2; }
+# shellcheck source=/dev/null
+. "$CONFIG"
+STATE="ai-sdlc/.state"
+ENV_NAME=".env.e2e"
+
+ev() { eval "printf '%s' \"\${APP_$1_$2:-}\""; }
+adir() { local d; d="$(ev "$1" DIR)"; printf '%s' "${d:-$1}"; }
+has_prisma() { case " $(ev "$1" PACKS) " in *" prisma "*) [ -f "$(schema_of "$1")" ] ;; *) return 1 ;; esac; }
+schema_of() { printf '%s' "${PRISMA_SCHEMA:-$(adir "$1")/prisma/schema.prisma}"; }
+in_dir() { local d; d="$(adir "$1")"; if [ "$d" = . ]; then printf '%s' "$2"; else printf '%s' "${2#"$d"/}"; fi; }   # repo path → path inside the app dir
+provider_of() { awk '/^[[:space:]]*datasource[[:space:]]/{f=1} f && /provider[[:space:]]*=/{gsub(/.*=[[:space:]]*"|".*/, ""); print; exit}' "$1"; }
+urlvar_of() { awk '/^[[:space:]]*datasource[[:space:]]/{f=1} f && /^[[:space:]]*url[[:space:]]*=/{ if ($0 ~ /env\(/) { gsub(/.*env\([[:space:]]*"|".*/, ""); print } exit }' "$1"; }
+env_file_of() { # <app> → the env file that defines the dev URL (first that has it)
+  local app="$1" var="$2" d f; d="$(adir "$app")"
+  f="$(ev "$app" DB_ENV_FILE)"; [ -n "$f" ] && { printf '%s' "$f"; return; }
+  for f in "$d/.env" "$(dirname "$(schema_of "$app")")/.env" ".env"; do
+    [ -f "$f" ] && grep -qE "^(export[[:space:]]+)?$var=" "$f" && { printf '%s' "${f#./}"; return; }
+  done
+}
+read_var() { # <file> <var> → value (quotes stripped)
+  grep -E "^(export[[:space:]]+)?$2=" "$1" | tail -1 | sed -E "s/^(export[[:space:]]+)?$2=//; s/[[:space:]]+#.*$//; s/^\"(.*)\"$/\\1/; s/^'(.*)'$/\\1/"
+}
+# URL helpers in python (urllib handles user:pass@host, %-encoding, ?params). The URL comes in through the environment, not argv.
+url() { # <mode> [arg] with $U set → mask | db | host | with-db <name>
+  U="$U" python3 -I -c '
+import os, sys, urllib.parse as u
+mode = sys.argv[1]; s = os.environ["U"]
+if s.startswith("file:"):                       # sqlite: file:./dev.db
+    path = s[5:].split("?")[0]
+    if mode == "mask": print(s)
+    elif mode == "db": print(os.path.splitext(os.path.basename(path))[0])
+    elif mode == "host": print("localhost")
+    elif mode == "with-db":
+        d = os.path.dirname(path); print("file:" + (d + "/" if d else "") + sys.argv[2] + ".db")
+    sys.exit(0)
+p = u.urlsplit(s)
+db = p.path.lstrip("/")
+host = p.hostname or ""
+if not host: host = dict(u.parse_qsl(p.query)).get("host", "localhost")   # unix socket
+if mode == "db": print(db)
+elif mode == "host": print(host)
+elif mode == "mask":
+    hp = (p.hostname or "") + (":%d" % p.port if p.port else "")
+    print("%s://%s%s/%s" % (p.scheme, "***@" if p.username else "", hp, db))
+elif mode == "with-db":
+    print(u.urlunsplit((p.scheme, p.netloc, "/" + sys.argv[2], p.query, p.fragment)))
+' "$@"
+}
+local_host() { case " localhost 127.0.0.1 ::1 host.docker.internal ${SDLC_TESTDB_HOSTS:-} " in *" $1 "*) return 0 ;; esac; return 1; }
+set_config() { # <KEY> <value> — replaces the line KEY=… in sdlc.config.sh or appends it
+  local k="$1" v="$2" tmp
+  tmp="$(mktemp)" || return 1
+  if grep -qE "^$k=" "$CONFIG"; then awk -v k="$k" -v line="$k=\"$v\"" 'index($0, k "=") == 1 { print line; next } { print }' "$CONFIG" > "$tmp"
+  else { cat "$CONFIG"; printf '%s="%s"\n' "$k" "$v"; } > "$tmp"; fi
+  cat "$tmp" > "$CONFIG"; rm -f "$tmp"
+}
+start_cmd() { # <app> → the npm script that starts its dev server
+  local d s; d="$(adir "$1")"
+  for s in start:dev dev start; do
+    [ -f "$d/package.json" ] && node -e 'process.exit(require(process.argv[1]).scripts?.[process.argv[2]] ? 0 : 1)' "$ROOT/$d/package.json" "$s" 2>/dev/null \
+      && { printf 'npm run %s' "$s"; return; }
+  done
+  printf '<the command that starts %s>' "$1"
+}
+resolve() { # <app> → sets SCHEMA PROVIDER VAR ENVF DEV_URL TEST_NAME TEST_URL TEST_ENV, or prints why not and returns 3
+  local app="$1"
+  has_prisma "$app" || { echo "$app: no Prisma schema (pack prisma, $(schema_of "$app")) — set up its test database by hand (README › Test database)"; return 3; }
+  SCHEMA="$(schema_of "$app")"; PROVIDER="$(provider_of "$SCHEMA")"; VAR="$(urlvar_of "$SCHEMA")"
+  case "$PROVIDER" in postgresql|postgres|mysql|sqlite|sqlserver|cockroachdb) ;; *) echo "$app: provider '$PROVIDER' is not supported here — set it up by hand"; return 3 ;; esac
+  [ -n "$VAR" ] || { echo "$app: the datasource url in $SCHEMA is not env(\"…\") — set it up by hand"; return 3; }
+  ENVF="$(env_file_of "$app" "$VAR")"
+  [ -n "$ENVF" ] || { echo "$app: no env file defines $VAR (looked in $(adir "$app")/.env, next to the schema, and .env; or set APP_${app}_DB_ENV_FILE)"; return 3; }
+  DEV_URL="$(read_var "$ENVF" "$VAR")"
+  case "$DEV_URL" in *'${'*|'') echo "$app: $VAR in $ENVF is empty or built from other variables — set it up by hand"; return 3 ;; esac
+  TEST_NAME="$(ev "$app" TESTDB_NAME)"; [ -z "$TEST_NAME" ] && TEST_NAME="$(U="$DEV_URL" url db)_e2e"
+  TEST_URL="$(U="$DEV_URL" url with-db "$TEST_NAME")"
+  TEST_ENV="$(adir "$app")/$ENV_NAME"; TEST_ENV="${TEST_ENV#./}"
+}
+prisma_in() { # <app> <url> <args...> — runs prisma in the app dir with the datasource variable set to <url>
+  local app="$1" u="$2"; shift 2
+  (cd "$(adir "$app")" && env "$VAR=$u" npx --no-install prisma "$@" --schema "$(in_dir "$app" "$SCHEMA")")
+}
+mask_out() { awk -v a="$DEV_URL" -v b="$TEST_URL" '{ while ((i = index($0, a)) > 0) $0 = substr($0, 1, i - 1) "<dev url>" substr($0, i + length(a))
+                                                       while ((i = index($0, b)) > 0) $0 = substr($0, 1, i - 1) "<test url>" substr($0, i + length(b)); print }'; }
+safe_target() { # refuses a test DB that is not local, or named like the dev DB
+  local h; h="$(U="$TEST_URL" url host)"
+  local_host "$h" || { echo "refused: the database host '$h' is not local (allowed: localhost 127.0.0.1 ::1 host.docker.internal ${SDLC_TESTDB_HOSTS:-}) — add it to SDLC_TESTDB_HOSTS only if it is a test server"; return 1; }
+  printf '%s' "$TEST_NAME" | grep -qE '^[A-Za-z0-9_]+$' || { echo "refused: test DB name '$TEST_NAME' — use letters, digits and _"; return 1; }
+  [ "$TEST_NAME" != "$(U="$DEV_URL" url db)" ] || { echo "refused: the test DB would be the dev DB ($TEST_NAME)"; return 1; }
+}
+migrate_seed() { # <app> → migrate (creates the DB when missing) and seed
+  local app="$1" d mig out
+  d="$(adir "$app")"; mig="${PRISMA_MIGRATIONS:-$(dirname "$SCHEMA")/migrations}"
+  if [ -d "$mig" ] && ls "$mig" | grep -q .; then out="$(prisma_in "$app" "$TEST_URL" migrate deploy 2>&1)"
+  else out="$(prisma_in "$app" "$TEST_URL" db push --skip-generate 2>&1)"; fi
+  [ $? = 0 ] || { echo "migrating the test DB failed:"; printf '%s\n' "$out" | mask_out | tail -15 | sed 's/^/  /'; return 1; }
+  printf '%s\n' "$out" | mask_out | grep -E 'applied|in sync|created|No pending' | tail -2 | sed 's/^/  /'
+  if [ -f "$d/package.json" ] && node -e 'const p=require(process.argv[1]); process.exit(p.prisma && p.prisma.seed ? 0 : 1)' "$ROOT/$d/package.json" 2>/dev/null; then
+    if out="$(prisma_in "$app" "$TEST_URL" db seed 2>&1)"; then echo "  seeded (prisma db seed)"
+    else echo "  WARN seed failed — the DB is migrated but empty:"; printf '%s\n' "$out" | mask_out | tail -8 | sed 's/^/    /'; fi
+  else echo "  no seed script (package.json \"prisma\": { \"seed\": … }) — e2e setup must create the data it needs"; fi
+}
+
+sub="${1:-plan}"; shift || true
+case "$sub" in
+  plan)
+    n=0
+    for app in ${SDLC_APPS:-}; do
+      has_prisma "$app" || continue; n=$((n+1))
+      if ! resolve "$app"; then continue; fi
+      echo "$app: $PROVIDER · $VAR from $ENVF"
+      echo "  dev DB:   $(U="$DEV_URL" url mask)"
+      if [ -f "$TEST_ENV" ]; then echo "  test DB:  $(U="$TEST_URL" url mask) — set up ($TEST_ENV)"
+      else echo "  test DB:  $(U="$TEST_URL" url mask) — not created yet ⇒ bash ai-sdlc/bin/sdlc testdb create $app"; fi
+      safe_target >/dev/null || echo "  $(safe_target)"
+    done
+    [ "$n" = 0 ] && { echo "no app with a Prisma schema (pack prisma) — set the test database up by hand (README › Test database)"; exit 3; }
+    echo "e2e:     SDLC_E2E_DB=${SDLC_E2E_DB:-unset} · servers on the test DB: ${SDLC_TESTDB_APPS:-none}"
+    exit 0 ;;
+
+  create)
+    app="${1:?usage: testdb create <app> [name]}"; [ -n "${2:-}" ] && eval "APP_${app}_TESTDB_NAME=\$2"
+    resolve "$app" || exit 3
+    safe_target || exit 1
+    echo "$app: test DB $(U="$TEST_URL" url mask) ($PROVIDER), from $VAR in $ENVF"
+    migrate_seed "$app" || exit 1
+    { printf '# Test database for e2e — written by `sdlc testdb create`, local only. Start a server on it with:\n'
+      printf '#   bash ai-sdlc/bin/sdlc testdb run %s -- %s\n' "$app" "$(start_cmd "$app")"
+      printf "%s='%s'\n" "$VAR" "$(printf '%s' "$TEST_URL" | sed "s/'/'\\\\''/g")"; } > "$TEST_ENV"
+    chmod 600 "$TEST_ENV"
+    git check-ignore -q "$TEST_ENV" 2>/dev/null || { printf '%s\n' "/$TEST_ENV" >> "$(git rev-parse --git-path info/exclude)"; echo "  $TEST_ENV added to .git/info/exclude"; }
+    apps=" ${SDLC_TESTDB_APPS:-} "; case "$apps" in *" $app "*) ;; *) apps="$apps$app" ;; esac
+    apps="$(printf '%s' "$apps" | tr -s ' ' | sed 's/^ //; s/ $//')"
+    set_config SDLC_E2E_DB dedicated
+    set_config SDLC_TESTDB_APPS "$apps"
+    set_config SDLC_E2E_NOTE "e2e runs on the test DB: stop the dev $app server, then run  bash ai-sdlc/bin/sdlc testdb run $app -- $(start_cmd "$app")"
+    echo "  wrote $TEST_ENV · sdlc.config.sh: SDLC_E2E_DB=dedicated, SDLC_TESTDB_APPS=\"$apps\""
+    echo "next: stop the dev $app server and start it on the test DB:  bash ai-sdlc/bin/sdlc testdb run $app -- $(start_cmd "$app")"
+    exit 0 ;;
+
+  run)
+    app="${1:?usage: testdb run <app> [--] <command...>}"; shift; [ "${1:-}" = "--" ] && shift
+    [ $# -gt 0 ] || { echo "usage: testdb run $app -- <command...>"; exit 2; }
+    f="$(adir "$app")/$ENV_NAME"; f="${f#./}"
+    [ -f "$f" ] || { echo "no test DB for $app yet ($f) — /ai-sdlc:testdb, or: bash ai-sdlc/bin/sdlc testdb create $app"; exit 3; }
+    set -a; . "./$f"; set +a   # shellcheck source=/dev/null
+    mkdir -p "$STATE" && printf '%s|%s\n' "$$" "$(date +%s)" > "$STATE/testdb-run.$app"
+    echo "[sdlc testdb] $app runs on the test DB ($f): $*"
+    cd "$(adir "$app")" || exit 2
+    exec "$@" ;;
+
+  check)
+    rc=0; apps="$*"; [ -z "$apps" ] && apps="${SDLC_TESTDB_APPS:-}"
+    for app in $apps; do
+      f="$(adir "$app")/$ENV_NAME"; f="${f#./}"
+      if [ ! -f "$f" ]; then echo "$app: no test DB yet — /ai-sdlc:testdb"; rc=3; continue; fi
+      pid="$(cut -d'|' -f1 "$STATE/testdb-run.$app" 2>/dev/null)"
+      if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then echo "$app: running on the test DB (pid $pid)"
+      else echo "$app: not running on the test DB — stop the dev $app server, then: bash ai-sdlc/bin/sdlc testdb run $app -- $(start_cmd "$app")"; rc=3; fi
+    done
+    exit $rc ;;
+
+  refresh)
+    app="${1:?usage: testdb refresh <app>}"
+    resolve "$app" || exit 3
+    [ -f "$TEST_ENV" ] || { echo "no test DB for $app yet — create it first"; exit 3; }
+    rec="$(read_var "$TEST_ENV" "$VAR")"; [ "$rec" = "$TEST_URL" ] || { echo "refused: $TEST_ENV points at another database than $(U="$TEST_URL" url mask)"; exit 1; }
+    safe_target || exit 1
+    echo "$app: wiping the test DB $(U="$TEST_URL" url mask), then migrate + seed"
+    out="$(prisma_in "$app" "$TEST_URL" migrate reset --force --skip-generate --skip-seed 2>&1)" || { printf '%s\n' "$out" | mask_out | tail -10; exit 1; }
+    migrate_seed "$app" || exit 1
+    exit 0 ;;
+
+  *) sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+esac

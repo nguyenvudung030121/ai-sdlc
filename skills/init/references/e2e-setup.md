@@ -13,22 +13,21 @@ Only for apps that have (or should have) an e2e suite. The suite runs automatica
 No suite yet ⇒ leave `APP_<id>_E2E` empty and tell the user e2e is off for that app (offer to add one as a task).
 
 ## 2. Ask the user — which data do e2e tests run on? (one AskUserQuestion)
-Only when an app's e2e touches a backend/database. Options:
-- **Local dev DB** — fastest, no setup. Tests should clean up after themselves, but a test that dies midway leaves rows in the data the user develops with.
-- **Dedicated test DB** — a separate database (and usually a second backend instance or env file pointing at it). Safer, needs a one-time setup.
-Record the answer: `SDLC_E2E_DB="local"|"dedicated"` in `ai-sdlc/sdlc.config.sh` and one decision row (SD) in `ai-sdlc/project.md`.
+Only when an app's e2e touches a backend/database. First run `bash ai-sdlc/bin/sdlc testdb plan` (it needs only the app blocks init already wrote) so the question can name
+the test database it would create. Options:
+- **Test database, created now (recommended)** — `<name>` next to the dev DB, migrated and seeded; the dev data is never touched. For e2e the user starts the
+  backend with `sdlc testdb run <app> -- <start command>` (same port); the gate checks that before every e2e run.
+- **Local dev DB** — no setup. Tests should clean up after themselves, but a test that dies midway leaves rows in the data the user develops with.
+`plan` says an app must be set up by hand ⇒ say so in the first option ("I'll show you the commands").
 
-## 3. If "dedicated"
-Work out with the user (read the project's DB/env setup first; never print `.env` files):
-1. DB name and where it lives (same server as dev is fine), and the env file/variable the backend reads (e.g. `DATABASE_URL`).
-2. The commands to create it, apply migrations and seed the minimum data the suite needs (a project/user the setup script looks up).
-3. How to start the servers against it (e.g. a `.env.e2e`, or `DATABASE_URL=… npm run start:dev`).
-Write 2-3 as `SDLC_E2E_NOTE="…"` in the config (printed whenever the environment is not ready) and put the commands in `ai-sdlc/rules/<app>/testing.md`.
-**Do not create the database or run migrations yourself**: show the exact commands and let the user run them (`! <command>`). Hooks block
-destructive database commands on purpose.
+## 3. Then
+- **Test database** ⇒ follow `${CLAUDE_SKILL_DIR}/../testdb/SKILL.md` from step 3 (the user already said yes): `sdlc testdb create` makes the database and writes
+  `SDLC_E2E_DB="dedicated"`, `SDLC_TESTDB_APPS` and `SDLC_E2E_NOTE` itself. Create it only through that command; never write SQL or run prisma against a database yourself.
+- **Local dev DB** ⇒ `SDLC_E2E_DB="local"` in `ai-sdlc/sdlc.config.sh`.
+Either way: one decision row (SD) in `ai-sdlc/project.md`. The user can switch later with `/ai-sdlc:testdb`.
 
 ## 4. Write the config
-`SDLC_E2E="auto"`, `SDLC_E2E_DB`, `SDLC_E2E_NOTE`, `SDLC_E2E_MAP` (cross-app: `backend-file-regex|frontend-spec-folder`) and per app `APP_<id>_E2E`, `_E2E_RE`, `_E2E_URLS` or `_E2E_CHECK`.
+`SDLC_E2E="auto"`, `SDLC_E2E_MAP` (cross-app: `backend-file-regex|frontend-spec-folder`) and per app `APP_<id>_E2E`, `_E2E_RE`, `_E2E_URLS` or `_E2E_CHECK`.
 URLs: reuse the suite's own env names (e.g. `${E2E_BASE_URL:-http://localhost:3000} ${E2E_API_URL:-http://localhost:3001/api}`) so the check and the suite agree.
 
 ## 5. Verify

@@ -74,10 +74,22 @@ check "check fails once that server stopped" 3 'not running on the test DB' "$ec
 check "create records the start command" 0 '^APP_backend_START="npm run start:dev"$' 0 "$(cat ai-sdlc/sdlc.config.sh)"
 check "create lets the agent start servers for e2e" 0 '^SDLC_E2E_START="agent"$' 0 "$(cat ai-sdlc/sdlc.config.sh)"
 PB=18732; PW=18731
+# Stand-in dev server. Not `python3 -m http.server`: its HTTPServer looks up the host name between bind and listen, which hung on macOS CI
+# for servers started by `e2e up` (bound, never accepting); real dev servers (nest, vite, next) do no such lookup.
+cat > "$T/srv.py" <<'PY'
+import http.server, socketserver, sys
+class H(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200); self.end_headers(); self.wfile.write(b"ok")
+    def log_message(self, *a):
+        pass
+socketserver.TCPServer.allow_reuse_address = True
+socketserver.TCPServer(("127.0.0.1", int(sys.argv[1])), H).serve_forever()
+PY
 cat >> ai-sdlc/sdlc.config.sh <<EOF2
-APP_backend_START='python3 -m http.server $PB --bind 127.0.0.1'
+APP_backend_START='python3 $T/srv.py $PB'
 APP_backend_START_URL='http://127.0.0.1:$PB'
-APP_web_START='python3 -m http.server $PW --bind 127.0.0.1'
+APP_web_START='python3 $T/srv.py $PW'
 APP_web_START_URL='http://127.0.0.1:$PW'
 APP_web_E2E_URLS='http://127.0.0.1:$PW http://127.0.0.1:$PB'
 SDLC_E2E_START_TIMEOUT=20
@@ -99,7 +111,7 @@ out="$(bash "$CORE/bin/sdlc" e2e down 2>&1)"; ec=$?
 check "e2e down stops what up started" 0 'backend: stopped.*' "$ec" "$out"
 sleep 1; curl -s -m 2 "http://127.0.0.1:$PW" >/dev/null 2>&1 && { echo "FAIL  web still answers after e2e down"; rc=1; } || echo "PASS  nothing answers after e2e down"
 # A dev server (not on the test DB) holding the backend port: up says so instead of starting a second one.
-(cd backend && exec python3 -m http.server $PB --bind 127.0.0.1 >/dev/null 2>&1) & devpid=$!
+(cd backend && exec python3 "$T/srv.py" $PB >/dev/null 2>&1) & devpid=$!
 for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do curl -s -m 2 -o /dev/null "http://127.0.0.1:$PB" && break; sleep 0.5; done   # python starts slowly on macOS
 out="$(bash "$CORE/bin/sdlc" e2e up 2>&1)"; ec=$?
 check "e2e up names a dev server that holds the test-DB app's port" 3 'does not run on the test DB — the dev backend server holds the port' "$ec" "$out"

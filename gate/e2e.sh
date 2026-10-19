@@ -190,7 +190,10 @@ case "$sub" in
           if ! alive "$pid"; then echo "$app: the server stopped — last lines of $STATE/e2e-up-$app.log:"; tail -15 "$STATE/e2e-up-$app.log" | sed 's/^/    /'; rc=3; break; fi
           if [ -z "$url" ]; then sleep 3; alive "$pid" && echo "$app: started (no START_URL to wait for)"; break; fi
           answers "$url" && { echo "$app: up ($url)"; break; }
-          [ "$(date +%s)" -ge "$end" ] && { echo "$app: no answer from $url after ${SDLC_E2E_START_TIMEOUT:-120}s — log $STATE/e2e-up-$app.log"; rc=3; break; }
+          if [ "$(date +%s)" -ge "$end" ]; then
+            echo "$app: running, but no answer from $url after ${SDLC_E2E_START_TIMEOUT:-120}s (wrong START_URL, or still starting?) — last lines of $STATE/e2e-up-$app.log:"
+            tail -8 "$STATE/e2e-up-$app.log" | sed 's/^/    /'; rc=3; break
+          fi
           sleep 2
         done
       done

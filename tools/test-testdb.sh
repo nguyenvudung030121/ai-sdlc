@@ -85,6 +85,10 @@ EOF2
 trap 'bash "$CORE/bin/sdlc" e2e down >/dev/null 2>&1; kill $(jobs -p) 2>/dev/null; rm -rf "$T"' EXIT
 out="$(bash "$CORE/bin/sdlc" e2e up 2>&1)"; ec=$?
 check "e2e up starts the backend on the test DB" 0 'backend: starting \(.*, test DB\)' "$ec" "$out"
+if [ "$ec" != 0 ]; then   # diagnostics for CI: what runs, and what a plain probe sees
+  ps -o pid,pgid,stat,command -p "$(cut -d'|' -f1 ai-sdlc/.state/e2e-up.web 2>/dev/null)" 2>&1 | sed 's/^/      ps: /'
+  curl -sv -m 5 -o /dev/null "http://127.0.0.1:$PW" 2>&1 | tail -6 | sed 's/^/      curl: /'
+fi
 check "e2e up waits until the servers answer" 0 'web: up \(http://127.0.0.1:18731\)' "$ec" "$out"
 out="$(bash "$CORE/gate/testdb.sh" check backend 2>&1)"; ec=$?
 check "the backend started by e2e up runs on the test DB" 0 'backend: running on the test DB' "$ec" "$out"
@@ -96,7 +100,7 @@ check "e2e down stops what up started" 0 'backend: stopped.*' "$ec" "$out"
 sleep 1; curl -s -m 2 "http://127.0.0.1:$PW" >/dev/null 2>&1 && { echo "FAIL  web still answers after e2e down"; rc=1; } || echo "PASS  nothing answers after e2e down"
 # A dev server (not on the test DB) holding the backend port: up says so instead of starting a second one.
 (cd backend && exec python3 -m http.server $PB --bind 127.0.0.1 >/dev/null 2>&1) & devpid=$!
-sleep 1
+for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do curl -s -m 2 -o /dev/null "http://127.0.0.1:$PB" && break; sleep 0.5; done   # python starts slowly on macOS
 out="$(bash "$CORE/bin/sdlc" e2e up 2>&1)"; ec=$?
 check "e2e up names a dev server that holds the test-DB app's port" 3 'does not run on the test DB — the dev backend server holds the port' "$ec" "$out"
 kill $devpid 2>/dev/null; bash "$CORE/bin/sdlc" e2e down >/dev/null 2>&1; sleep 1

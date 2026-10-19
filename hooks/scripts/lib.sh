@@ -33,10 +33,14 @@ add_context() { # <event> <text>
   E="$1" T="$2" emit '{"hookSpecificOutput":{"hookEventName":os.environ["E"],"additionalContext":os.environ["T"]}}'
 }
 ask() { R="[ai-sdlc] $1" emit '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":os.environ["R"]}}'; exit 0; }
-ask_dep() { # SDLC_DEPS_MODE=deny for non-interactive runs (scheduled agents, evals, CI): nobody can answer a prompt there
-  [ "${SDLC_DEPS_MODE:-ask}" = deny ] && deny "$1 (non-interactive run: denied — report the need for this dependency to the user instead)"
+ask_user() { # the user answers yes/no in Claude Code's permission prompt — no command to type.
+  # SDLC_ASK_MODE=deny (or the older SDLC_DEPS_MODE=deny) for non-interactive runs (scheduled agents, evals, CI): nobody can answer a prompt there
+  [ "${SDLC_ASK_MODE:-${SDLC_DEPS_MODE:-ask}}" = deny ] && deny "$1 (non-interactive run: denied — say in your reply what the user must decide)"
   ask "$1"
 }
+ASK_R=""
+want_ask() { [ -z "$ASK_R" ] && ASK_R="$1"; return 0; }   # remembered, not emitted: every deny rule still gets its say first
+finish() { [ -n "$ASK_R" ] && ask_user "$ASK_R"; exit 0; }   # end of a guard: ask if something asked for it, else allow
 mtime() { stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null || echo 0; }   # GNU first: GNU `stat -f` prints file-system info
 hhmm() { date -r "$1" '+%H:%M' 2>/dev/null || date -d "@$1" '+%H:%M' 2>/dev/null; }   # epoch → HH:MM (BSD date -r, GNU date -d)
 

@@ -70,6 +70,51 @@ kill "$(cut -d'|' -f1 ai-sdlc/.state/testdb-run.backend)" 2>/dev/null; sleep 1
 out="$(bash "$CORE/gate/testdb.sh" check 2>&1)"; ec=$?
 check "check fails once that server stopped" 3 'not running on the test DB' "$ec" "$out"
 
+# e2e up/down: the agent starts the dev servers itself (SDLC_E2E_START=agent); a test-DB app goes through `testdb run`.
+check "create records the start command" 0 '^APP_backend_START="npm run start:dev"$' 0 "$(cat ai-sdlc/sdlc.config.sh)"
+check "create lets the agent start servers for e2e" 0 '^SDLC_E2E_START="agent"$' 0 "$(cat ai-sdlc/sdlc.config.sh)"
+PB=18732; PW=18731
+cat >> ai-sdlc/sdlc.config.sh <<EOF2
+APP_backend_START='python3 -m http.server $PB --bind 127.0.0.1'
+APP_backend_START_URL='http://127.0.0.1:$PB'
+APP_web_START='python3 -m http.server $PW --bind 127.0.0.1'
+APP_web_START_URL='http://127.0.0.1:$PW'
+APP_web_E2E_URLS='http://127.0.0.1:$PW http://127.0.0.1:$PB'
+SDLC_E2E_START_TIMEOUT=20
+EOF2
+trap 'bash "$CORE/bin/sdlc" e2e down >/dev/null 2>&1; kill $(jobs -p) 2>/dev/null; rm -rf "$T"' EXIT
+out="$(bash "$CORE/bin/sdlc" e2e up 2>&1)"; ec=$?
+check "e2e up starts the backend on the test DB" 0 'backend: starting \(.*, test DB\)' "$ec" "$out"
+check "e2e up waits until the servers answer" 0 'web: up \(http://127.0.0.1:18731\)' "$ec" "$out"
+out="$(bash "$CORE/gate/testdb.sh" check backend 2>&1)"; ec=$?
+check "the backend started by e2e up runs on the test DB" 0 'backend: running on the test DB' "$ec" "$out"
+out="$(bash "$CORE/bin/sdlc" e2e up 2>&1)"; ec=$?
+check "e2e up again starts nothing twice" 0 'web: running \(started by sdlc e2e up' "$ec" "$out"
+check "the agent's start is in the decision log" 0 'agent .*started the servers for e2e: backend web' 0 "$(bash "$CORE/bin/sdlc" log 2>&1)"
+out="$(bash "$CORE/bin/sdlc" e2e down 2>&1)"; ec=$?
+check "e2e down stops what up started" 0 'backend: stopped.*' "$ec" "$out"
+sleep 1; curl -s -m 2 "http://127.0.0.1:$PW" >/dev/null 2>&1 && { echo "FAIL  web still answers after e2e down"; rc=1; } || echo "PASS  nothing answers after e2e down"
+# A dev server (not on the test DB) holding the backend port: up says so instead of starting a second one.
+(cd backend && exec python3 -m http.server $PB --bind 127.0.0.1 >/dev/null 2>&1) & devpid=$!
+sleep 1
+out="$(bash "$CORE/bin/sdlc" e2e up 2>&1)"; ec=$?
+check "e2e up names a dev server that holds the test-DB app's port" 3 'does not run on the test DB — the dev backend server holds the port' "$ec" "$out"
+kill $devpid 2>/dev/null; bash "$CORE/bin/sdlc" e2e down >/dev/null 2>&1; sleep 1
+# gate --e2e path: `e2e run` brings the servers up by itself, then runs the suite.
+out="$(bash "$CORE/bin/sdlc" e2e run 2>&1)"; ec=$?
+check "e2e run starts the servers itself when SDLC_E2E_START=agent" 0 'web: e2e PASS' "$ec" "$out"
+bash "$CORE/bin/sdlc" e2e down >/dev/null 2>&1
+# A waived branch starts nothing (the waiver is the user's decision and is logged).
+bash "$CORE/bin/sdlc" e2e waive "UI copy only" >/dev/null 2>&1
+out="$(bash "$CORE/bin/sdlc" e2e run 2>&1)"; ec=$?
+check "a waived branch starts no servers" 0 'waived by the user \(UI copy only\)' "$ec" "$out"
+if printf '%s\n' "$out" | grep -q 'starting'; then echo "FAIL  servers started on a waived branch"; rc=1; fi
+check "the waiver is in the decision log" 0 'user .*e2e waived — UI copy only' 0 "$(bash "$CORE/bin/sdlc" log 2>&1)"
+bash "$CORE/bin/sdlc" log agent "picked LIGHT" "one app, no risk class" >/dev/null
+check "sdlc log records the agent's own decisions" 0 'agent  picked LIGHT — one app, no risk class' 0 "$(bash "$CORE/bin/sdlc" log 2>&1)"
+check "sdlc status shows the decisions" 0 'decided: [0-9]+ on this branch' 0 "$(bash "$CORE/bin/sdlc" status 2>&1)"
+rm -f ai-sdlc/.state/e2e-waiver
+
 printf "DATABASE_URL='postgresql://app:x@localhost:5432/other'\n" > backend/.env.e2e
 out="$(bash "$CORE/gate/testdb.sh" refresh backend 2>&1)"; ec=$?
 check "refresh refuses an env file that points at another database" 1 'refused: backend/.env.e2e points at another database' "$ec" "$out"

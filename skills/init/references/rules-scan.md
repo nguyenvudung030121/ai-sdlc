@@ -1,7 +1,7 @@
 # Fill `ai-sdlc/rules/` from the code (init step "Rules")
 
 Goal: a short, evidence-backed profile of how THIS project is built, so later work imitates it instead of guessing.
-Everything you write is `status: draft`, `source: scanned`. Never write `confirmed` — only the user does.
+Everything you write is `status: draft`, `source: scanned`. Never write `confirmed` into a file — confirming is the user's yes to `sdlc rules confirm` (step 5).
 
 ## 0. Scaffold (mechanical)
 `bash ai-sdlc/bin/sdlc rules scaffold` creates `ai-sdlc/rules/` from the templates (index.md, shared.md when ≥2 apps,
@@ -37,6 +37,6 @@ Read, in this order, stopping early when the picture is stable:
 - Cannot tell ⇒ write `unknown`, not a guess.
 
 ## 5. Close
-Print `bash ai-sdlc/bin/sdlc rules status`. Tell the user: review the drafts (especially Open conflicts and Forbidden), edit
-freely, then `! bash ai-sdlc/bin/sdlc rules confirm <app|file|all>` (a human command — hooks block agents from running it).
-Until confirmed, agents treat drafts as hints and the gatekeeper does not block on them.
+Print `bash ai-sdlc/bin/sdlc rules status`. Ask the user (one AskUserQuestion) which drafts they want confirmed now — all, per app, or none yet
+(review first: especially Open conflicts and Forbidden). For what they pick, run `bash ai-sdlc/bin/sdlc rules confirm <app|file|all>`: the hook shows them a
+yes/no prompt and the command logs it. Until confirmed, agents treat drafts as hints and the gatekeeper does not block on them.

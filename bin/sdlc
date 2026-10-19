@@ -11,20 +11,23 @@
 #   rules [path ...]          rule files relevant to the given paths (default: current diff), with status
 #   rules status              status of every file in ai-sdlc/rules/
 #   rules scaffold            create ai-sdlc/rules/ from templates for every app in SDLC_APPS (never overwrites)
-#   rules confirm <file|app|all>   mark rule files as confirmed (HUMAN ONLY — hooks block agents)
+#   rules confirm <file|app|all>   mark rule files as confirmed (the user approves it in a prompt; logged)
 #   specs [path ...]          behavior specs covering the given paths (default: current diff), with status
-#   e2e plan|check|run|status       end-to-end tests: what applies, environment ready?, run, last result (e2e waive = HUMAN ONLY)
+#   e2e plan|check|run|status       end-to-end tests: what applies, environment ready?, run, last result · up|down: start/stop the dev servers · waive "<why>": the user approves it in a prompt
 #   specs new <module> <path-prefix>...   create a draft spec for a module from the template
-#   specs status | scaffold | confirm <file|all>   (confirm is HUMAN ONLY)
+#   specs status | scaffold | confirm <file|all>   (confirm: the user approves it in a prompt)
 #   install-git-hooks         pre-commit (--fast) + pre-push (--prepush)
 #   doctor                    sanity-check config, commands and hooks
 #   status                    where this branch stands: task, last gate, review, e2e, rules/specs (read-only)
-#   testdb plan|create <app>|run <app> -- <cmd>|check   test database for e2e (Prisma apps; refresh = HUMAN ONLY)
+#   testdb plan|create <app>|run <app> -- <cmd>|check   test database for e2e (Prisma apps; refresh: the user approves it in a prompt)
+#   log [--all] | log <user|agent> "<what>" ["<why>"]   decisions on this branch: what the user approved, what the agent decided alone
 #   perf detect|check|new|run|summary   on-demand performance measurement with k6 (/ai-sdlc:perf; never part of the gate)
 set -uo pipefail
 CORE="$(cd "$(dirname "$0")/.." && pwd)"
 # shellcheck source=/dev/null
 . "$(cd "$(dirname "$0")/.." && pwd)/gate/treehash.sh"
+# shellcheck source=/dev/null
+. "$(cd "$(dirname "$0")/.." && pwd)/gate/decisions.sh"
 CL_DIR="$CORE/skills/run/checklists"
 ROOT="$(git rev-parse --show-toplevel 2>/dev/null)" || { echo "not inside a git repo"; exit 2; }
 CONFIG="$ROOT/${SDLC_CONFIG:-ai-sdlc/sdlc.config.sh}"
@@ -45,6 +48,14 @@ case "$cmd" in
   e2e) exec bash "$CORE/gate/e2e.sh" "$@" ;;
   perf) exec bash "$CORE/gate/perf.sh" "$@" ;;
   testdb) exec bash "$CORE/gate/testdb.sh" "$@" ;;
+  log)
+    case "${1:-}" in
+      user|agent) [ -n "${2:-}" ] || { echo 'usage: sdlc log <user|agent> "<what>" ["<why>"]'; exit 2; }
+                  decision_log "$1" "$2" "${3:-}"; echo "logged ($1): $2" ;;
+      --all) decision_show all ;;
+      "") decision_show ;;
+      *) echo 'usage: sdlc log [--all] | sdlc log <user|agent> "<what>" ["<why>"]'; exit 2 ;;
+    esac ;;
   bb)
     sub="${1:-}"
     if [ "$sub" = "merge" ] && [ "${SDLC_PR:-manual}" != "bitbucket" ]; then
@@ -144,7 +155,8 @@ case "$cmd" in
           st="$(rule_status "$f")"
           if [ "$st" = empty ] || [ -z "$st" ]; then echo "skip (empty/no status): ${f#"$ROOT"/}"; continue; fi
           sed -i.bak -e '1,8s/^status:.*/status: confirmed/' "$f" && rm -f "$f.bak" && echo "confirmed: ${f#"$ROOT"/}"
-        done ;;
+        done
+        decision_log user "rules confirmed: $t" ;;
       *)
         if [ "$#" -gt 0 ]; then paths="$(printf '%s\n' "$@")"; else paths="$(changed_files)"; fi
         [ -z "$paths" ] && { echo "(no paths — nothing to match; pass paths or make a change)"; exit 0; }
@@ -199,7 +211,8 @@ ${f#"$ROOT"/}  [$st]"
           st="$(rule_status "$f")"
           if [ "$st" = empty ] || [ -z "$st" ]; then echo "skip (empty/no status): ${f#"$ROOT"/}"; continue; fi
           sed -i.bak -e '1,8s/^status:.*/status: confirmed/' "$f" && rm -f "$f.bak" && echo "confirmed: ${f#"$ROOT"/}"
-        done ;;
+        done
+        decision_log user "specs confirmed: $t" ;;
       *)
         [ -d "$SDIR" ] || { echo "no ai-sdlc/specs/ — run: bash ai-sdlc/bin/sdlc specs scaffold"; exit 0; }
         if [ "$#" -gt 0 ]; then paths="$(printf '%s\n' "$@")"; else paths="$(changed_files)"; fi
@@ -247,6 +260,8 @@ EOF
       echo "gate:    last $mode at $(hm "$t") · FAIL=$fails$([ "$newest" -gt "$t" ] && echo ' · code changed since')"
     else echo "gate:    not run in this checkout yet"; fi
     echo "review:  $(bash "$0" review status 2>/dev/null | head -1)"
+    nd="$(awk -F'|' -v b="$br" '$2 == b' ai-sdlc/decisions.log 2>/dev/null | grep -c . || true)"
+    if [ "${nd:-0}" -gt 0 ]; then echo "decided: $nd on this branch, last: $(decision_show | tail -1 | cut -c19-) (sdlc log)"; fi
     e="$(bash "$CORE/gate/e2e.sh" status 2>/dev/null)"
     if [ -n "$e" ]; then printf '%s\n' "$e" | sed '1s/^/e2e:     /; 2,$s/^/         /'; else echo "e2e:     no app has e2e configured"; fi
     for d in rules specs; do
@@ -259,16 +274,16 @@ EOF
     echo "config:  $CONFIG $([ -f "$CONFIG" ] && echo ok || echo MISSING)"
     echo "apps:    ${SDLC_APPS:-<none>} · base=${SDLC_BASE_BRANCH:-?} · protected=${SDLC_PROTECTED_BRANCHES:-?} · pr=${SDLC_PR:-manual}"
     for app in ${SDLC_APPS:-}; do
-      for f in DIR PACKS LINT TYPECHECK TEST TEST_PARSER TEST_SCOPED TEST_ALL_RE; do eval "v=\${APP_${app}_$f:-}"; printf '  %-10s %-12s %s\n' "$app" "$f" "${v:-—}"; done
+      for f in DIR PACKS LINT TYPECHECK TEST TEST_PARSER TEST_SCOPED TEST_ALL_RE START; do eval "v=\${APP_${app}_$f:-}"; printf '  %-10s %-12s %s\n' "$app" "$f" "${v:-—}"; done
     done
     if [ -d "$ROOT/ai-sdlc/rules" ]; then
       echo "rules:   $(find "$ROOT/ai-sdlc/rules" -name '*.md' | while IFS= read -r f; do rule_status "$f"; done | sort | uniq -c | awk '{printf "%s %s · ", $1, $2}')(sdlc rules status)"
     else echo "rules:   none (ai-sdlc/rules/ missing)"; fi
-    echo "e2e:     SDLC_E2E=${SDLC_E2E:-auto} · db=${SDLC_E2E_DB:-unset}$([ -n "${SDLC_TESTDB_APPS:-}" ] && printf ' (servers: %s · sdlc testdb check)' "$SDLC_TESTDB_APPS") · apps: $(for a in ${SDLC_APPS:-}; do eval "[ -n \"\${APP_${a}_E2E:-}\" ]" && printf '%s ' "$a"; done)"
+    echo "e2e:     SDLC_E2E=${SDLC_E2E:-auto} · servers started by: ${SDLC_E2E_START:-user} · db=${SDLC_E2E_DB:-unset}$([ -n "${SDLC_TESTDB_APPS:-}" ] && printf ' (servers: %s · sdlc testdb check)' "$SDLC_TESTDB_APPS") · apps: $(for a in ${SDLC_APPS:-}; do eval "[ -n \"\${APP_${a}_E2E:-}\" ]" && printf '%s ' "$a"; done)"
     if [ -d "$ROOT/ai-sdlc/specs" ]; then
       echo "specs:   $(find "$ROOT/ai-sdlc/specs" -name '*.md' ! -name index.md | while IFS= read -r f; do rule_status "$f"; done | sort | uniq -c | awk '{printf "%s %s · ", $1, $2}')(sdlc specs status)"
     else echo "specs:   none (sdlc specs scaffold)"; fi
     for h in pre-commit pre-push; do p="$(git -C "$ROOT" rev-parse --git-path "hooks/$h")"; case "$p" in /*) ;; *) p="$ROOT/$p";; esac; [ -x "$p" ] && echo "git hook $h: installed" || echo "git hook $h: missing (bash ai-sdlc/bin/sdlc install-git-hooks)"; done ;;
-  ""|-h|--help|help) sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//' ;;
+  ""|-h|--help|help) awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$0" ;;
   *) echo "unknown command: $cmd"; exit 1 ;;
 esac

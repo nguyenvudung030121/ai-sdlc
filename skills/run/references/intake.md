@@ -6,7 +6,8 @@ A question here is cheaper than a rework after review.
    Then run `bash ai-sdlc/bin/sdlc rules <paths you expect to touch>` and read only the files it lists:
    `confirmed` = binding (architecture, conventions, golden files) · `draft` = a hint, check it against the golden files before relying on it ·
    nothing listed ⇒ imitate the code around you. Before writing a new file of some kind, open its golden file and mirror its structure.
-   If the code you must follow contradicts a confirmed rule, stop and ask — don't pick a side.
+   Code around you contradicts a confirmed rule ⇒ your new code follows the rule; the old code is a follow-up; say so and `sdlc log agent` it.
+   Ask only when following the rule would mean changing that old code inside this task.
    Also `bash ai-sdlc/bin/sdlc specs <paths>`: what the product is already known to do there (`confirmed` binding · `draft` verify in code). The user's current
    instruction beats any spec. Nothing covers the area ⇒ you learn it from the user and the code, and record it at step 5.
    Then `bash ai-sdlc/bin/sdlc e2e plan`: which end-to-end suites run for this change and which specs cover it. A user flow changes but no spec covers it ⇒ at FULL
@@ -31,4 +32,4 @@ A question here is cheaper than a rework after review.
 
 Exit: state labels have evidence · every AC mapped · no blocking question open.
 
-Stop and ask when: an AC has several readings · a PENDING decision is touched · an architecture choice is implied (e.g. new permission model) · docs and code disagree on the area you must change.
+Stop and ask when: an AC has several readings · a PENDING decision is touched · an architecture choice is implied (e.g. new permission model). Docs and code disagree ⇒ code wins: follow it, note the stale doc as a follow-up.

@@ -8,7 +8,7 @@ argument-hint: "[app]"
 # AI-SDLC testdb — e2e on its own database
 
 `bash ai-sdlc/bin/sdlc testdb` does the work. It reads the app's env file itself and prints URLs masked. Never read or print `.env*` files yourself,
-never write SQL or run prisma against a database by hand, never start a server.
+never write SQL or run prisma against a database by hand.
 
 1. **PLAN** — `bash ai-sdlc/bin/sdlc testdb plan` and show its lines. An app it cannot handle ("set it up by hand") ⇒ follow *By hand* below and stop.
    Already "set up" ⇒ go to step 5.
@@ -18,19 +18,19 @@ never write SQL or run prisma against a database by hand, never start a server.
 3. **CREATE** — `bash ai-sdlc/bin/sdlc testdb create <app> [name]`. It refuses a non-local host or a name equal to the dev DB — report that, don't work around it.
    It fails (database server down, a migration error) ⇒ show its lines, say what the user must fix, stop with NEEDS_HUMAN. "no seed script" ⇒ tell the user
    the e2e setup must create the data it needs.
-4. **RECORD** — a decision row in `ai-sdlc/project.md` (`SD-n | <date> | e2e runs on the test database <name> (<app>/.env.e2e); servers for e2e start with sdlc testdb run`)
+4. **RECORD** — a decision row in `ai-sdlc/project.md` (`SD-n | <date> | e2e runs on the test database <name> (<app>/.env.e2e); the gate starts them for e2e with sdlc e2e up`)
    and the start command in `ai-sdlc/rules/<app>/testing.md`.
-5. **TELL** the user the commands they will use (the gate checks the first one before every e2e run):
-   - e2e: stop the dev server, then `bash ai-sdlc/bin/sdlc testdb run <app> -- <start command>` — same port as dev, test database
-   - back to development: stop it and start the server as usual
-   - test data piled up: `! bash ai-sdlc/bin/sdlc testdb refresh <app>` — wipes, migrates and seeds the test database (only the user runs it)
-6. **CHECK** — once the user says the server is up: `bash ai-sdlc/bin/sdlc e2e check`.
+5. **TELL** the user how it runs from now on (`create` wrote `APP_<app>_START` and `SDLC_E2E_START=agent` unless they were set):
+   - at VERIFY the gate starts `<app>` on the test DB by itself (`sdlc e2e up`, same port as dev) — only a dev server already holding that port must be stopped first
+   - back to development: `sdlc e2e down`, then start the server as usual
+   - test data piled up: `sdlc testdb refresh <app>` wipes, migrates and seeds the test DB again — you run it when they ask; they approve it in a prompt
+6. **CHECK** — `bash ai-sdlc/bin/sdlc e2e up` then `bash ai-sdlc/bin/sdlc e2e check`; a port held by the dev server ⇒ ask the user to stop it and try again.
 
 ## By hand (no Prisma, or the URL is not a plain value in an env file)
-Show the commands; the user runs them (`! <command>`):
+Show the commands and run them once the user says yes in chat:
 1. Create a database next to the dev one (same server), apply the migrations with the project's tool, seed it.
 2. Put the database variable for it in `<app dir>/.env.e2e` (kept out of git: `.git/info/exclude`).
-3. Start the server with that file loaded: `bash ai-sdlc/bin/sdlc testdb run <app> -- <start command>` loads `<app dir>/.env.e2e` for any stack.
-4. In `ai-sdlc/sdlc.config.sh`: `SDLC_E2E_DB="dedicated"`, `SDLC_TESTDB_APPS="<app>"`, `SDLC_E2E_NOTE="<how to start it>"`.
+3. In `ai-sdlc/sdlc.config.sh`: `SDLC_E2E_DB="dedicated"`, `SDLC_TESTDB_APPS="<app>"`, `APP_<app>_START="<start command>"`, `APP_<app>_START_URL`,
+   `SDLC_E2E_START="agent"`. `sdlc e2e up` then starts it through `sdlc testdb run`, which loads `<app dir>/.env.e2e` for any stack.
 
 Finish with `SDLC_RESULT: DONE testdb <name> | NEEDS_HUMAN <why>`.

@@ -222,7 +222,7 @@ def run(side, root, core, model, budget, timeout, task):
     if side == "with":
         cmd[3:3] = ["--plugin-dir", core]
     t0 = time.time()
-    p = subprocess.Popen(cmd, cwd=root, env=dict(os.environ, SDLC_DEPS_MODE="deny"), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+    p = subprocess.Popen(cmd, cwd=root, env=dict(os.environ, SDLC_DEPS_MODE="deny", SDLC_ASK_MODE="deny"), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                          text=True, start_new_session=True)
     try:
         out, _ = p.communicate(timeout=timeout)

@@ -4,7 +4,7 @@
 #   testdb.sh create <app> [name]        create + migrate (+ seed) the test DB, write <dir>/.env.e2e, point e2e at it (sdlc.config.sh)
 #   testdb.sh run <app> [--] <cmd...>    run a command in the app dir with the test DB (e.g. the dev server for e2e) — the user starts servers
 #   testdb.sh check [app...]             exit 0 when each app's server was started with `testdb run` and is still running
-#   testdb.sh refresh <app>              HUMAN ONLY (hooks block agents): wipe the test DB, migrate and seed again
+#   testdb.sh refresh <app>              the user's call (the Bash hook asks them): wipe the test DB, migrate and seed again — logged
 # Config: SDLC_TESTDB_APPS (apps whose server must run on the test DB for e2e) · SDLC_TESTDB_HOSTS (extra hosts allowed besides localhost) ·
 #   APP_<id>_DB_ENV_FILE (env file holding the dev URL, default <dir>/.env) · APP_<id>_TESTDB_NAME (default <dev db>_e2e) · PRISMA_SCHEMA.
 # Never touches a database on a non-local host, never one named like the dev DB, never drops anything except through `refresh`.
@@ -18,6 +18,8 @@ CONFIG="${SDLC_CONFIG:-ai-sdlc/sdlc.config.sh}"
 . "$CONFIG"
 STATE="ai-sdlc/.state"
 ENV_NAME=".env.e2e"
+CORE="$(cd "$(dirname "$0")/.." && pwd)"
+. "$CORE/gate/decisions.sh"   # shellcheck source=/dev/null
 
 ev() { eval "printf '%s' \"\${APP_$1_$2:-}\""; }
 adir() { local d; d="$(ev "$1" DIR)"; printf '%s' "${d:-$1}"; }
@@ -149,8 +151,12 @@ case "$sub" in
     apps="$(printf '%s' "$apps" | tr -s ' ' | sed 's/^ //; s/ $//')"
     set_config SDLC_E2E_DB dedicated
     set_config SDLC_TESTDB_APPS "$apps"
-    set_config SDLC_E2E_NOTE "e2e runs on the test DB: stop the dev $app server, then run  bash ai-sdlc/bin/sdlc testdb run $app -- $(start_cmd "$app")"
+    set_config SDLC_E2E_NOTE "e2e runs on the test DB: stop the dev $app server, then run  bash ai-sdlc/bin/sdlc e2e up  (or: bash ai-sdlc/bin/sdlc testdb run $app -- $(start_cmd "$app"))"
+    sc="$(start_cmd "$app")"
+    case "$sc" in "<"*) ;; *) [ -z "$(ev "$app" START)" ] && set_config "APP_${app}_START" "$sc" && echo "  APP_${app}_START=\"$sc\" — e2e starts it on the test DB when needed (sdlc e2e up)" ;; esac
+    [ -z "${SDLC_E2E_START:-}" ] && set_config SDLC_E2E_START agent
     echo "  wrote $TEST_ENV · sdlc.config.sh: SDLC_E2E_DB=dedicated, SDLC_TESTDB_APPS=\"$apps\""
+    decision_log user "test database created for $app: $(U="$TEST_URL" url mask)"
     echo "next: stop the dev $app server and start it on the test DB:  bash ai-sdlc/bin/sdlc testdb run $app -- $(start_cmd "$app")"
     exit 0 ;;
 
@@ -185,6 +191,7 @@ case "$sub" in
     echo "$app: wiping the test DB $(U="$TEST_URL" url mask), then migrate + seed"
     out="$(prisma_in "$app" "$TEST_URL" migrate reset --force --skip-generate --skip-seed 2>&1)" || { printf '%s\n' "$out" | mask_out | tail -10; exit 1; }
     migrate_seed "$app" || exit 1
+    decision_log user "test database wiped and re-seeded for $app"
     exit 0 ;;
 
   *) sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;

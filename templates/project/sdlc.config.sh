@@ -54,10 +54,13 @@ SDLC_E2E="${SDLC_E2E:-auto}"     # auto: applicable e2e must pass before hand-of
 SDLC_E2E_DB=""                   # local | dedicated — asked at init, the user decides; `sdlc testdb create` sets dedicated
 SDLC_TESTDB_APPS=""              # apps whose server must run on the test DB (started with `sdlc testdb run <app> -- …`) before e2e — written by `sdlc testdb create`
 SDLC_TESTDB_HOSTS=""             # database hosts besides localhost/127.0.0.1/::1/host.docker.internal where `sdlc testdb` may create a test DB
+SDLC_E2E_START="agent"           # agent: the gate starts what is down before e2e (`sdlc e2e up`, logged; `sdlc e2e down` stops it) · user: the user starts the servers
+SDLC_E2E_START_TIMEOUT=120       # seconds `sdlc e2e up` waits for each START_URL
 SDLC_E2E_NOTE=""                 # one line shown when the environment is not ready (how to start servers / which DB)
 SDLC_E2E_MAP='
 '                                # cross-app mapping, lines: changed-file-regex|spec-path-prefix  (e.g. ^backend/src/modules/orders/|web/e2e/orders)
 # per app:  APP_<id>_E2E='npx playwright test {files}'   APP_<id>_E2E_RE='\.e2e\.spec\.ts$'   APP_<id>_E2E_URLS='http://localhost:3000 http://localhost:3001/api'
+#           APP_<id>_START='npm run start:dev' (its dev server, run in DIR)   APP_<id>_START_URL='http://localhost:3001/api' (answers once it is up)
 #           Android: './gradlew connectedDebugAndroidTest -q' (RE 'androidTest/', PACKS android) · Flutter: 'flutter test integration_test' (RE 'integration_test/')
 #           iOS: 'xcodebuild test -scheme <S>UITests -destination "platform=iOS Simulator,name=<device>" -quiet' (RE 'UITests/')
 #           _E2E_CHECK='<command that exits 0 when ready>' for anything else (Maestro, Detox, …)

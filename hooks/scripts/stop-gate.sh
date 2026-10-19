@@ -15,7 +15,7 @@ if [ "${SDLC_E2E:-auto}" != off ] && [ -f "$CORE/gate/e2e.sh" ]; then
     esig="$(printf '%s %s' "$es" "$(git -C "$ROOT" rev-parse HEAD 2>/dev/null)$(git -C "$ROOT" status --porcelain 2>/dev/null | shasum | cut -c1-8)" | shasum | cut -c1-16)"
     if [ "$(cat "$STATE_DIR/stop-nag-e2e" 2>/dev/null)" != "$esig" ]; then
       printf '%s' "$esig" > "$STATE_DIR/stop-nag-e2e"
-      R="[ai-sdlc] End-to-end tests apply to this change but were not run on the current code: $es. Run: bash ai-sdlc/bin/sdlc gate --full --e2e --quiet . If the environment is not ready, stop with NEEDS_HUMAN naming what to start. Never skip or waive e2e yourself." \
+      R="[ai-sdlc] End-to-end tests apply to this change but were not run on the current code: $es. Run: bash ai-sdlc/bin/sdlc gate --full --e2e --quiet . If the environment is not ready and nothing can be started (sdlc e2e up), tell the user what to start or offer the waiver (sdlc e2e waive — the user approves it in a prompt). Never skip e2e silently." \
         emit '{"decision":"block","reason":os.environ["R"]}'
       exit 0
     fi

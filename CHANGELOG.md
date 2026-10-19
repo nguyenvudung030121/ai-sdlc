@@ -12,6 +12,8 @@ Less spent per task where the money bought nothing (measured cost of the workflo
   refactors, fixes that restore stated behavior, styling, config and test-only changes — and says which ("nothing to record: refactor"); no spec covering the
   paths yet is not a reason to skip (`sdlc specs new`). The self-review checklist checks it, as the gatekeeper does.
 - **EDGE tests for branches with business meaning** (the request's boundaries, empty/missing input, permission, upstream failure), not one test per technical `if`.
+- Fix: `review tier` and G5's "no tests found" check piped into `grep -q` under `pipefail`; grep quitting early could SIGPIPE the writer and read a
+  match as a miss (seen on macOS CI). Both now capture or count instead.
 - Evals: `basic` accepts a recorded self-review; `bench.py` counts self-reviews and runs that recorded a spec. Checks: `test-gate` covers the tier rules and `review self`; `test-hooks` the
   threshold guard.
 

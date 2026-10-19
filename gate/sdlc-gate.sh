@@ -461,7 +461,7 @@ else
       note="$(appvar "$app" TEST_NOTE)"; [ -n "$note" ] && printf '        ↳ %s\n' "$note"
       continue
     fi
-    if [ "$SCOPE" = related ] && strip_ansi < "$LOG" | grep -qiE 'no tests? found|no test files found'; then
+    if [ "$SCOPE" = related ] && [ "$(strip_ansi < "$LOG" | grep -ciE 'no tests? found|no test files found')" -gt 0 ]; then   # -c, not -q: an early exit SIGPIPEs sed under pipefail
       warn "G5 ($TAG): no test covers the changed files — $LOG"; continue
     fi
     read -r F P <<< "$(parse_tests "$PARSER" "$LOG")"

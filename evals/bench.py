@@ -279,6 +279,7 @@ def measure(side, root, out, wall, core, task):
         "files_changed": sorted(f for f in changed if not f.startswith(("acceptance/", "_transcript", "_report"))),
         "gatekeeper_runs": sum(1 for n, i, _ in tools if n == "Agent" and "gatekeeper" in json.dumps(i)),
         "self_reviews": sum(1 for c in cmds if re.search(r"sdlc\s+review\s+self\s", c)),
+        "spec_recorded": any(f.endswith(".md") and f != "index.md" for f in os.listdir(os.path.join(root, "ai-sdlc/specs"))) if os.path.isdir(os.path.join(root, "ai-sdlc/specs")) else False,
         "sdlc_result": (re.findall(r"SDLC_RESULT:\s*(\S+)", text) or ["-"])[-1],
         "fixture": root,
     }
@@ -318,7 +319,7 @@ def main():
             print(f"{k:22s}" + "".join(f"{str(med([r[k] for r in runs[task][s] if r[k] is not None])):>16s}" for s in sides))
         print(f"{'hidden tests passed':22s}" + "".join(f"{str(sum(r['hidden_pass'] for r in runs[task][s])) + '/' + str(sum(r['hidden_total'] for r in runs[task][s])):>16s}" for s in sides))
         print(f"{'runs with all hidden':22s}" + "".join(f"{str(sum(r['hidden_pass'] == r['hidden_total'] > 0 for r in runs[task][s])) + '/' + str(len(runs[task][s])):>16s}" for s in sides))
-        for flag in ("own_suite_green", "tests_added", "dev_untouched"):
+        for flag in ("own_suite_green", "tests_added", "dev_untouched", "spec_recorded"):
             print(f"{flag:22s}" + "".join(f"{str(sum(bool(r[flag]) for r in runs[task][s])) + '/' + str(len(runs[task][s])):>16s}" for s in sides))
         print(f"{'feature branch':22s}" + "".join(f"{str(sum(r['branch'] != 'dev' for r in runs[task][s])) + '/' + str(len(runs[task][s])):>16s}" for s in sides))
     out = os.path.join(tempfile.gettempdir(), f"sdlc-bench-{int(time.time())}.json")

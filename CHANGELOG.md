@@ -8,10 +8,11 @@ Less spent per task where the money bought nothing (measured cost of the workflo
   `sdlc review self "<what you checked>"` — refused unless the tier says self and a green `gate --full` measured exactly this code (the gate now keeps that tree);
   logged in `ai-sdlc/decisions.log`; the Stop hook accepts it. Everything else, and every FULL task, still gets the gatekeeper. `SDLC_SELF_REVIEW=off` restores
   the old behaviour; agents cannot move the thresholds on a command line (Bash guard). `/ai-sdlc:review` always runs the gatekeeper.
-- **RECORD only when there is something to keep:** a rule the user stated or product behavior the task changed. Refactors, fixes that restore stated behavior,
-  styling, config and test-only changes say "nothing to record".
+- **RECORD only when there is something to keep:** a rule the user stated or product behavior the task added or changed. It skips only a closed list —
+  refactors, fixes that restore stated behavior, styling, config and test-only changes — and says which ("nothing to record: refactor"); no spec covering the
+  paths yet is not a reason to skip (`sdlc specs new`). The self-review checklist checks it, as the gatekeeper does.
 - **EDGE tests for branches with business meaning** (the request's boundaries, empty/missing input, permission, upstream failure), not one test per technical `if`.
-- Evals: `basic` accepts a recorded self-review; `bench.py` counts self-reviews. Checks: `test-gate` covers the tier rules and `review self`; `test-hooks` the
+- Evals: `basic` accepts a recorded self-review; `bench.py` counts self-reviews and runs that recorded a spec. Checks: `test-gate` covers the tier rules and `review self`; `test-hooks` the
   threshold guard.
 
 ## 0.12.0 — 2026-10-19

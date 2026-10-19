@@ -134,14 +134,14 @@ status_of() { # app → "STATE|detail"
 apps_with_e2e() { local a; for a in ${SDLC_APPS:-}; do [ -n "$(ev "$a" E2E)" ] && echo "$a"; done; }
 start_apps() { local a; for a in ${SDLC_APPS:-}; do [ -n "$(ev "$a" START)" ] && echo "$a"; done; }
 answers() { local code; code="$(curl -s -o /dev/null -m 3 -w '%{http_code}' "$1" 2>/dev/null)"; [ -n "$code" ] && [ "$code" != 000 ]; }
-alive() { [ -n "$1" ] && kill -0 "$1" 2>/dev/null; }
+alive() { [ -n "$1" ] && kill -0 "$1" 2>/dev/null && ! ps -o stat= -p "$1" 2>/dev/null | grep -q '^Z'; }   # a killed, not yet reaped process is not alive
 on_testdb() { [ "${SDLC_E2E_DB:-}" = dedicated ] && case " ${SDLC_TESTDB_APPS:-} " in *" $1 "*) return 0 ;; esac; return 1; }
 up_app() { # <app> → 0 already running · 10 started now · 3 cannot (prints why)
-  local app="$1" st="$STATE/e2e-up.$1" pid url cmd dir
+  local app="$1" st="$STATE/e2e-up.$1" pid url cmd dir out
   pid="$(cut -d'|' -f1 "$st" 2>/dev/null)"; alive "$pid" && { echo "$app: running (started by sdlc e2e up, pid $pid)"; return 0; }
   url="$(ev "$app" START_URL)"; cmd="$(ev "$app" START)"; dir="$ROOT/$(adir "$app")"
   if on_testdb "$app"; then
-    bash "$CORE/gate/testdb.sh" check "$app" >/dev/null 2>&1 && { echo "$app: running on the test DB"; return 0; }
+    out="$(bash "$CORE/gate/testdb.sh" check "$app" 2>&1)" && { echo "$out"; return 0; }
     if [ -n "$url" ] && answers "$url"; then
       echo "$app: $url answers, but that server does not run on the test DB — the dev $app server holds the port; stop it, then run e2e again"; return 3
     fi
@@ -209,7 +209,12 @@ case "$sub" in
     n=0
     for st in "$STATE"/e2e-up.*; do
       [ -f "$st" ] || continue; app="${st##*/e2e-up.}"; pid="$(cut -d'|' -f1 "$st")"
-      if alive "$pid"; then kill -- "-$pid" 2>/dev/null || kill "$pid" 2>/dev/null; echo "$app: stopped (pid $pid)"; n=$((n+1)); fi
+      if alive "$pid"; then
+        kill -- "-$pid" 2>/dev/null || kill "$pid" 2>/dev/null
+        for _ in 1 2 3 4 5 6 7 8 9 10; do alive "$pid" || break; sleep 0.5; done   # return once it is gone
+        alive "$pid" && kill -9 -- "-$pid" 2>/dev/null
+        echo "$app: stopped (pid $pid)"; n=$((n+1))
+      fi
       rm -f "$st"
     done
     [ "$n" = 0 ] && echo "nothing started by sdlc e2e up is running"

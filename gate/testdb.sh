@@ -177,7 +177,7 @@ case "$sub" in
       f="$(adir "$app")/$ENV_NAME"; f="${f#./}"
       if [ ! -f "$f" ]; then echo "$app: no test DB yet — /ai-sdlc:testdb"; rc=3; continue; fi
       pid="$(cut -d'|' -f1 "$STATE/testdb-run.$app" 2>/dev/null)"
-      if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then echo "$app: running on the test DB (pid $pid)"
+      if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null && ! ps -o stat= -p "$pid" 2>/dev/null | grep -q '^Z'; then echo "$app: running on the test DB (pid $pid)"
       else echo "$app: not running on the test DB — stop the dev $app server, then: bash ai-sdlc/bin/sdlc testdb run $app -- $(start_cmd "$app")"; rc=3; fi
     done
     exit $rc ;;

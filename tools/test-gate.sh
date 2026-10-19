@@ -231,4 +231,38 @@ for p in vitest flutter; do
   git checkout -q -- ai-sdlc/sdlc.config.sh
 done
 
+# sdlc upgrade: an older config gets the newer settings proposed, and written only with --apply.
+U="$T/up"; mkdir -p "$U/api/prisma" "$U/web/src" "$U/ai-sdlc" && cd "$U" && git init -q -b main . && git config user.email t@t && git config user.name t
+cat > ai-sdlc/sdlc.config.sh <<'CFG'
+SDLC_APPS="api web"
+SDLC_BASE_BRANCH=main
+APP_api_DIR=api
+APP_api_PACKS="node prisma"
+APP_api_TEST='npx jest --silent'
+APP_api_TEST_PARSER='jest'
+APP_web_DIR=web
+APP_web_TEST='npm test'
+APP_web_TEST_PARSER='jest'
+APP_web_E2E='npx playwright test {files}'
+APP_web_E2E_URLS='http://localhost:3000 http://localhost:3001/api'
+CFG
+printf '{ "scripts": { "start:dev": "nest start --watch" } }\n' > api/package.json
+printf '{ "scripts": { "dev": "vite", "test": "jest" } }\n' > web/package.json
+before="$(cat ai-sdlc/sdlc.config.sh)"
+out="$(bash "$CORE/bin/sdlc" upgrade 2>&1)"; ec=$?
+check "upgrade proposes the related-tests command" 0 "APP_api_TEST_SCOPED='npx jest --silent --passWithNoTests --findRelatedTests \{files\}'" "$ec" "$out"
+check "upgrade passes test args through an npm script" 0 "APP_web_TEST_SCOPED='npm test -- --passWithNoTests --findRelatedTests \{files\}'" "$ec" "$out"
+check "upgrade gives an npm-script test a TEST_FILES" 0 "APP_web_TEST_FILES='npm test -- \{tests\}'" "$ec" "$out"
+check "upgrade includes the prisma schema in the whole-suite files" 0 "APP_api_TEST_ALL_RE='\^api/.*prisma/schema" "$ec" "$out"
+check "upgrade proposes the dev server start command" 0 "APP_api_START='npm run start:dev'" "$ec" "$out"
+check "upgrade lets the agent start the servers" 0 "SDLC_E2E_START='agent'" "$ec" "$out"
+check "upgrade takes the web START_URL from its e2e URLs" 0 "APP_web_START_URL='http://localhost:3000'" "$ec" "$out"
+check "upgrade points to /ai-sdlc:testdb for the database" 0 'ai-sdlc:testdb' "$ec" "$out"
+if [ "$(cat ai-sdlc/sdlc.config.sh)" = "$before" ]; then echo "PASS  upgrade without --apply writes nothing"; else echo "FAIL  upgrade wrote without --apply"; rc=1; fi
+out="$(bash "$CORE/bin/sdlc" upgrade --apply 2>&1)"; ec=$?
+check "upgrade --apply writes the lines" 0 "^APP_web_START='npm run dev'$" 0 "$(cat ai-sdlc/sdlc.config.sh)"
+check "the written config still loads and reads back" 0 'TEST_SCOPED +npx jest --silent --passWithNoTests --findRelatedTests \{files\}' 0 "$(bash "$CORE/bin/sdlc" doctor 2>&1)"
+out="$(bash "$CORE/bin/sdlc" upgrade 2>&1)"; ec=$?
+check "a second upgrade has nothing to add" 0 'config is up to date' "$ec" "$out"
+
 exit $rc

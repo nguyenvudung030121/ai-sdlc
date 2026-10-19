@@ -194,6 +194,12 @@ case "$sub" in
           sleep 2
         done
       done
+      while [ "$rc" = 0 ]; do   # then until every e2e app is ready (covers servers without a START_URL)
+        p=""; for a in $(apps_with_e2e); do p="$p$(problems "$a")"; done
+        [ -z "$p" ] && break
+        [ "$(date +%s)" -ge "$end" ] && { echo "still not ready after ${SDLC_E2E_START_TIMEOUT:-120}s:"; printf '%s\n' "$p" | sed 's/^/  - /'; rc=3; break; }
+        sleep 2
+      done
     fi
     exit $rc ;;
   down)

@@ -20,6 +20,7 @@
 #   doctor                    sanity-check config, commands and hooks
 #   status                    where this branch stands: task, last gate, review, e2e, rules/specs (read-only)
 #   testdb plan|create <app>|run <app> -- <cmd>|check   test database for e2e (Prisma apps; refresh: the user approves it in a prompt)
+#   upgrade [--apply]         settings newer versions added that this project's config lacks (written only with --apply)
 #   log [--all] | log <user|agent> "<what>" ["<why>"]   decisions on this branch: what the user approved, what the agent decided alone
 #   perf detect|check|new|run|summary   on-demand performance measurement with k6 (/ai-sdlc:perf; never part of the gate)
 set -uo pipefail
@@ -48,6 +49,7 @@ case "$cmd" in
   e2e) exec bash "$CORE/gate/e2e.sh" "$@" ;;
   perf) exec bash "$CORE/gate/perf.sh" "$@" ;;
   testdb) exec bash "$CORE/gate/testdb.sh" "$@" ;;
+  upgrade) exec bash "$CORE/gate/upgrade.sh" "$@" ;;
   log)
     case "${1:-}" in
       user|agent) [ -n "${2:-}" ] || { echo 'usage: sdlc log <user|agent> "<what>" ["<why>"]'; exit 2; }

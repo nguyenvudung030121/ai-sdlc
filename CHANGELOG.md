@@ -14,7 +14,11 @@ Fewer stops for the user: nothing in the flow asks them to type a command any mo
   a waived branch starts nothing. `testdb create` writes `APP_<app>_START` and `SDLC_E2E_START=agent`.
 - **Decided by the agent, then told** (were questions): the level when unsure; code vs stale docs (code wins); new code follows a confirmed rule that old code breaks
   (the old code is a follow-up). Router: a *Who decides* table (user in chat · user one click · agent then tells · nobody).
-- Checks: hook tests for every ask, compound lines and non-interactive mode; `tools/test-testdb.sh` covers `e2e up/down`, auto-start, waiver and the log.
+- **`sdlc upgrade [--apply]`** brings an older project's config up to date: proposes `TEST_SCOPED`, `TEST_ALL_RE`, `TEST_FILES` (0.10), `START`, `START_URL`,
+  `SDLC_E2E_START` (0.12) from the config and each app's `package.json`, never changes an existing line; points to `/ai-sdlc:testdb` for the database.
+  Guide (Vietnamese): `docs/upgrade.vi.md`. `e2e up` also waits until every e2e app is ready, so a server without a `START_URL` is covered.
+- Checks: hook tests for every ask, compound lines and non-interactive mode; `tools/test-testdb.sh` covers `e2e up/down`, auto-start, waiver and the log;
+  `tools/test-gate.sh` covers `upgrade`.
 
 ## 0.11.0 — 2026-10-19
 - **`sdlc testdb` — e2e on its own database** (`gate/testdb.sh`, Prisma apps: postgresql, mysql, sqlite, sqlserver, cockroachdb). `plan` shows where the URL comes

@@ -37,7 +37,8 @@ plan (intake) → test (RED) → implement (GREEN/EDGE) → verify (gate) → in
 claude plugin marketplace add /path/to/ai-sdlc-custom      # or: claude plugin marketplace add <github-owner>/<repo>
 cd <project> && claude plugin install ai-sdlc@ai-sdlc-custom --scope local
 ```
-Then in the project run `/ai-sdlc:init`. It writes (all git-ignored / `.git/info/exclude`d):
+Then in the project run `/ai-sdlc:init`. A project initialized by an older version: `bash ai-sdlc/bin/sdlc upgrade` shows the settings it lacks,
+`--apply` writes them (guide in Vietnamese: `docs/upgrade.vi.md`). It writes (all git-ignored / `.git/info/exclude`d):
 `ai-sdlc/{sdlc.config.sh,project.md,baseline.env,queue.md,data-state.md,bin/sdlc}`, `CLAUDE.local.md`,
 `.claude/settings.local.json`.
 

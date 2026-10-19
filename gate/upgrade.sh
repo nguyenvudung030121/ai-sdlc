@@ -1,0 +1,81 @@
+#!/usr/bin/env bash
+# Bring an older ai-sdlc/sdlc.config.sh up to date: propose the settings later versions added, write them only with --apply.
+#   upgrade.sh            show what is missing and the value it would add (nothing is written)
+#   upgrade.sh --apply    append those lines to ai-sdlc/sdlc.config.sh (existing settings are never changed)
+# Covers: G5 related tests (TEST_SCOPED, TEST_ALL_RE, TEST_FILES — 0.10), e2e servers started by the agent (START, SDLC_E2E_START — 0.12).
+# The test database (0.11) needs a yes and a database: /ai-sdlc:testdb.
+set -uo pipefail
+ROOT="$(git rev-parse --show-toplevel 2>/dev/null)" || { echo "not inside a git repo"; exit 2; }
+cd "$ROOT" || exit 2
+CONFIG="${SDLC_CONFIG:-ai-sdlc/sdlc.config.sh}"
+[ -f "$CONFIG" ] || { echo "missing $CONFIG — run /ai-sdlc:init first"; exit 2; }
+# shellcheck source=/dev/null
+. "$CONFIG"
+APPLY=0; [ "${1:-}" = "--apply" ] && APPLY=1
+
+ev() { eval "printf '%s' \"\${APP_$1_$2:-}\""; }
+adir() { local d; d="$(ev "$1" DIR)"; printf '%s' "${d:-$1}"; }
+set_in_config() { grep -qE "^$1=" "$CONFIG"; }
+ADD=""; NOTES=""
+add() { set_in_config "$1" && return 0; ADD="$ADD$1='$2'"$'\n'; }   # <KEY> <value> [comment]
+note() { NOTES="$NOTES  - $1"$'\n'; }
+
+script_sep() { case "$1" in "npm "*|"pnpm "*|"yarn "*) case "$1" in *" -- "*) printf ' ' ;; *) printf ' -- ' ;; esac ;; *) printf ' ' ;; esac; }
+npm_script() { case "$1" in "npm "*|"pnpm "*|"yarn "*) return 0 ;; esac; return 1; }
+dev_script() { # <app> → "npm run <script>" for its dev server, or nothing
+  local d s; d="$(adir "$1")"; [ -f "$d/package.json" ] || return 0
+  for s in start:dev dev start; do
+    node -e 'process.exit(require(process.argv[1]).scripts?.[process.argv[2]] ? 0 : 1)' "$ROOT/$d/package.json" "$s" 2>/dev/null && { printf 'npm run %s' "$s"; return; }
+  done
+}
+is_mobile() { case " $(ev "$1" PACKS) " in *" flutter "*|*" android "*|*" ios "*) return 0 ;; esac; return 1; }
+
+for app in ${SDLC_APPS:-}; do
+  t="$(ev "$app" TEST)"; p="$(ev "$app" TEST_PARSER)"; d="$(adir "$app")"
+  # ── 0.10: G5 runs the tests related to the change ──
+  if [ -n "$t" ] && [ -z "$(ev "$app" TEST_SCOPED)" ]; then
+    case "$p" in
+      jest) add "APP_${app}_TEST_SCOPED" "$t$(script_sep "$t")--passWithNoTests --findRelatedTests {files}" ;;
+      vitest) case "$t" in
+                *"vitest run"*) add "APP_${app}_TEST_SCOPED" "$(printf '%s' "$t" | sed 's/vitest run/vitest related --run/') --passWithNoTests {files}" ;;
+                *) note "$app: TEST ($t) does not call 'vitest run' directly — set APP_${app}_TEST_SCOPED by hand (e.g. 'npx vitest related --run --passWithNoTests {files}')" ;;
+              esac ;;
+      flutter) case "$t" in "flutter test"*) add "APP_${app}_TEST_SCOPED" "flutter test {tests}" ;; *) note "$app: set APP_${app}_TEST_SCOPED='flutter test {tests}' by hand" ;; esac ;;
+      *) note "$app: TEST_PARSER=${p:-exit} names no tests — G5 keeps running the whole suite (no TEST_SCOPED)" ;;
+    esac
+    npm_script "$t" && [ -z "$(ev "$app" TEST_FILES)" ] && case "$p" in jest|vitest) add "APP_${app}_TEST_FILES" "$t$(script_sep "$t"){tests}" ;; esac
+    if [ -z "$(ev "$app" TEST_ALL_RE)" ] && case "$p" in jest|vitest|flutter) true ;; *) false ;; esac; then
+      if [ "$d" = . ]; then pre='(^|/)'; else pre="^$d/"; fi
+      extra=""; case " $(ev "$app" PACKS) " in *" prisma "*) extra='|prisma/schema\.prisma' ;; esac
+      if [ "$p" = flutter ]; then add "APP_${app}_TEST_ALL_RE" "${pre}pubspec\\.(yaml|lock)\$"
+      else add "APP_${app}_TEST_ALL_RE" "${pre}(package(-lock)?\\.json|pnpm-lock\\.yaml|yarn\\.lock|(jest|vite|vitest)\\.config\\.[cm]?[jt]s|tsconfig[^/]*\\.json${extra})\$"; fi
+    fi
+  fi
+  # ── 0.12: the agent starts the dev servers for e2e ──
+  if [ "${SDLC_E2E:-auto}" != off ] && [ -z "$(ev "$app" START)" ] && ! is_mobile "$app"; then
+    s="$(dev_script "$app")"
+    if [ -n "$s" ]; then
+      add "APP_${app}_START" "$s"
+      u="$(ev "$app" E2E_URLS | awk '{print $1}')"
+      if [ -n "$u" ]; then add "APP_${app}_START_URL" "$(printf '%s' "$u" | sed -E 's/\$\{[A-Za-z_]+:-([^}]*)\}/\1/g')"
+      else note "$app: optional — APP_${app}_START_URL='http://localhost:<port>' lets 'sdlc e2e up' wait for exactly this server"; fi
+    fi
+  fi
+done
+if printf '%s' "$ADD" | grep -q '_START='; then add SDLC_E2E_START agent; fi
+case "${SDLC_E2E_DB:-}" in dedicated) ;; *)
+  [ "${SDLC_E2E:-auto}" != off ] && for app in ${SDLC_APPS:-}; do case " $(ev "$app" PACKS) " in *" prisma "*)
+    note "e2e runs on the dev database (SDLC_E2E_DB=${SDLC_E2E_DB:-unset}) — a separate test DB: /ai-sdlc:testdb (asks first, then creates it)"; break ;; esac; done ;;
+esac
+
+if [ -z "$ADD" ]; then echo "config is up to date — nothing to add"
+else
+  if [ "$APPLY" = 1 ]; then
+    { printf '\n# ── added by sdlc upgrade (%s) — edit freely ──\n' "$(date '+%Y-%m-%d')"; printf '%s' "$ADD"; } >> "$CONFIG"
+    echo "added to $CONFIG:"
+  else echo "would add to $CONFIG (run again with --apply to write it):"; fi
+  printf '%s' "$ADD" | sed 's/^/  /'
+fi
+[ -n "$NOTES" ] && { echo "notes:"; printf '%s' "$NOTES"; }
+[ "$APPLY" = 1 ] && [ -n "$ADD" ] && echo "check: bash ai-sdlc/bin/sdlc doctor"
+exit 0

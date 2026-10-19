@@ -40,6 +40,7 @@ m "(sdlc|sdlc-gate)[^;&|]*--reset-baseline" && deny "Only the user can accept ex
 if m "sdlc[^;&|]*[[:space:]]review[[:space:]]+mark"; then   # agent_type is set by Claude Code when the call comes from a subagent
   case "$(jget agent_type)" in gatekeeper|*:gatekeeper) ;; *) deny "Only the gatekeeper agent records a review verdict. Spawn ai-sdlc:gatekeeper; it marks the review it did." ;; esac
 fi
+m "sdlc[^;&|]*[[:space:]]testdb[[:space:]]+refresh" && deny "Only the user wipes the test database. Say why it needs a refresh; they run: ! bash ai-sdlc/bin/sdlc testdb refresh <app>"
 m "sdlc[^;&|]*[[:space:]]e2e[[:space:]]+waive" && deny "Only the user can waive e2e. Report what is blocking it (NEEDS_HUMAN) instead."
 m "sdlc[^;&|]*[[:space:]](rules|specs)[[:space:]]+confirm" && deny "Only the user confirms rule/spec files. Tell them to run it themselves (in Claude Code: ! bash ai-sdlc/bin/sdlc <rules|specs> confirm <name|all>)."
 m "sed[^;&|]*status:[[:space:]]*confirmed" && m "ai-sdlc/(rules|specs)" && deny "Do not edit status by shell; only the user confirms rule/spec files."

@@ -95,6 +95,10 @@ problems() { # app → lines describing what is not ready
   for pack in $(ev "$app" PACKS); do fn="pack_${pack}_e2e_check"
     if type "$fn" >/dev/null 2>&1; then out="$("$fn" "$app" "$d" 2>&1)" || printf '%s\n' "$out"; fi
   done
+  # dedicated test DB: the servers in SDLC_TESTDB_APPS must have been started with `sdlc testdb run` (same ports as dev, test DB)
+  if [ "${SDLC_E2E_DB:-}" = dedicated ] && [ -n "${SDLC_TESTDB_APPS:-}" ]; then
+    out="$(bash "$CORE/gate/testdb.sh" check 2>&1)" || printf '%s\n' "$out" | grep -v 'running on the test DB (pid'
+  fi
   chk="$(ev "$app" E2E_CHECK)"
   [ -n "$chk" ] && { out="$(cd "$d" && eval "$chk" 2>&1)" || printf 'check failed (%s)%s\n' "$chk" "${out:+: $out}"; }
   return 0

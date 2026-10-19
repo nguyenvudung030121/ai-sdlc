@@ -63,3 +63,28 @@ Where the extra ~35 s goes (with): the gatekeeper is 11–23 s (≈ 25 %); the r
 Conclusion so far: on small, clearly specified tasks a strong model alone is as correct; the workflow adds a fixed ≈ $0.13 and ≈ 35 s per task for its
 process and guardrails. Its catches show where the danger is planted — the behaviour evals — not in tasks the model already gets right.
 
+
+## 0.13.0 — review by risk, RECORD only when there is something to keep, EDGE for business branches (2026-10-19)
+
+`bench.py --task discount --pairs 2 --only with`, medians; 0.12.0 measured the same day from a worktree of `main` (`--core`).
+
+| | 0.12.0 | 0.13.0 first try | 0.13.0 final |
+|---|---|---|---|
+| Wall time | 58 s | 40 s · 59 s | 47 s |
+| Cost | $0.215 | $0.145 · $0.175 | $0.15 |
+| Tool calls (in subagents) | 16 (4) | 8 (0) · 11 (0) | 8.5 (0) |
+| Gate runs | 3 | 1 · 2.5 | 1.5 |
+| Review | gatekeeper 2/2 | self-review 4/4 | self-review 2/2 |
+| Output tokens | 6.0k | 3.5k · 4.3k | 3.9k |
+| Fresh input / cache read | 27.0k / 572k | 18.6k / 355k · 19.8k / 520k | 18.5k / 376k |
+| Hidden tests | 16/16 | 16/16 · 16/16 | 16/16 |
+| Spec recorded | 2/2 | 1/2 · 1/2 | 2/2 |
+
+The first try skipped RECORD in 2 of 4 runs and failed `records_user_rule` ("no spec covers these paths yet" — read as a reason to skip). The open
+"otherwise say nothing to record" was the way out, and the self-review had no spec check the gatekeeper used to make. Final: RECORD is the default, it skips
+only a closed list and names it, and the self-review checklist checks it — `records_user_rule` 3/3 ($0.41), spec recorded 2/2.
+Behaviour evals on 0.13.0: `review_bug` (the gatekeeper still blocks the planted boundary bug) and `basic` (self-review path) pass, $0.21.
+
+Reading it: the discount diff is ~16 source lines in one file, so it gets a self-review; per LIGHT task the workflow now costs ≈ $0.15 and 47 s instead of
+$0.215 and 58 s (−30 % cost, −19 % time, −35 % output tokens) with the same hidden-test result. Larger or risky diffs still go to the gatekeeper — their cost
+is unchanged. Measurement spend for this release: $2.08.

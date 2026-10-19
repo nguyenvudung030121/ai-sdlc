@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.10.0 — 2026-10-19
+- **G5 runs the tests related to the change**, not the app's whole suite: `APP_<id>_TEST_SCOPED` with `{files}` (runners that follow imports: `jest --findRelatedTests`,
+  `vitest related`) or `{tests}` (changed test files + tests named after a changed source file: `flutter test {tests}`). The whole suite (`TEST`) runs with `--all-tests`
+  (VERIFY at FULL level), when a file matching `APP_<id>_TEST_ALL_RE` changes (dependencies, test config), or when a source file is deleted. A related-tests pass is
+  remembered at its own rank and does not stand in for `--all-tests`.
+- **G5 judges failing tests against the merge base, like G4.** The tests that fail now are run again in a throw-away worktree of the merge base (only those files, once per
+  base commit and file set; `APP_<id>_TEST_FILES`, default `TEST {tests}`): failing there too ⇒ WARN naming the owner; passing there or new ⇒ FAIL with the test names.
+  This also catches a swapped failure that the count baseline let through. Test names are read from jest, vitest and flutter output; `TEST_PARSER=exit` stays strict.
+  When the base cannot load a file or prints nothing, whole suites fall back to the failure count in `baseline.env`, which `--reset-baseline` (user only) now raises for G5 too.
+  `APP_<id>_BASE_LINKS` replaces `TYPECHECK_BASE_LINKS` (still read).
+- **Less measuring twice in the flow.** `--fast` checks the branch diff when nothing is staged (it was a blind gate, exit 2, in the inner loop the router recommended);
+  `dev` ends a subtask with `gate --fast` instead of its own lint and typecheck plus `--prepush` (the typecheck ran once per subtask and again at VERIFY); `fixer` reads G0
+  from the gate output it was given instead of running the full gate first; BUILD no longer re-runs lint (the post-edit hook does) or the typecheck (G4 at VERIFY);
+  VERIFY is green before GATEKEEP, because a red run is not remembered and the gatekeeper would measure it again.
+- Checks: `tools/test-gate.sh` 8 → 38 (fake jest; recorded vitest and flutter output); smoke-tested against jest 29.7.
+
 ## 0.9.0 — 2026-10-16
 - **`/ai-sdlc:perf <module or feature>`** — performance on demand, never a pipeline step: one scenario agreed with the user → `sdlc perf check` → baseline →
   findings (impact · numbers and `file:line` · fix idea) → the user picks → each fix through `ai-sdlc:run` with a measurable AC → before/after. References per

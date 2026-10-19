@@ -5,7 +5,7 @@ Run it; it must fail **for the expected reason**. Keep the failing output (FULL:
 A test that passes before the code exists is a wrong test — fix the test, don't conclude "already implemented".
 App without a test runner ⇒ say "no test gate for <app>" explicitly; never write fake tests.
 
-Run **only the test file(s) you wrote or changed** while building (e.g. `node --test <file>`, `npx jest <file>`, `npx vitest run <file>`, `flutter test <file>`). The full suite runs once, in the gate.
+Run **only the test file(s) you wrote or changed** while building (e.g. `node --test <file>`, `npx jest <file>`, `npx vitest run <file>`, `flutter test <file>`). The tests related to the change run once, in the gate.
 
 **GREEN.** Smallest change that turns the tests green, in the right layer, shaped like the golden file for that kind of code (`sdlc rules`). Change code, not tests; if a test must
 change, intake was wrong — go back, note why. After schema/codegen changes, regenerate before typechecking
@@ -15,9 +15,10 @@ change, intake was wrong — go back, note why. After schema/codegen changes, re
 (network, AI provider, storage), special characters (unicode, quotes) where text is parsed or stored. Every new `if/else` you wrote has a test that goes through it.
 
 **Always**
-- Measure, don't trust: the type checker is separate from some test runners (e.g. ts-jest without type-check) —
-  run the typecheck command too.
-- Lint the files you changed with the app's lint command; never with a script that auto-fixes.
+- Some test runners do not type-check (e.g. ts-jest with `isolatedModules`): green tests are not a clean typecheck. The gate measures the typecheck (G4) once at VERIFY —
+  don't run it separately while building.
+- A hook lints every file right after you edit it (apps whose `LINT` takes `{files}`; whole-project linters run in the gate); fix what it reports before moving on.
+  Never run a lint script that auto-fixes.
 - Writing or changing an e2e spec ⇒ read `bash ai-sdlc/bin/sdlc checklist e2e-specs` first (the gatekeeper applies it to spec files).
 - Follow the project's text/i18n, comment and layering rules from `ai-sdlc/project.md`.
 - Out-of-scope issue found ⇒ write it down as a follow-up, don't fix it in this change.

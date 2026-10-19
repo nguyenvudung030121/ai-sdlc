@@ -18,9 +18,9 @@ Load only the reference for the step you are on (`references/…` paths are unde
 | 1 | BRANCH | `git checkout <base> && git pull && git checkout -b <prefix><slug>` before editing (hooks block edits on protected branches). | — |
 | 2 | INTAKE | **First run** `bash ai-sdlc/bin/sdlc rules <paths you will touch>` and `… specs <same paths>` and read what they list (code edits are blocked until the rules were read). Read the real code, not docs. Map each AC → test. Ask blocking questions now. `sdlc e2e plan` shows which e2e apply. FULL: also impact analysis + task folder. Bug (existing behavior broken): reproduce first, RED = the regression test. | `references/intake.md` · bug: `references/bug.md` · FULL: `references/change-impact.md`, `references/task-folder.md` |
 | 3 | BUILD | RED → GREEN → EDGE. LIGHT: do it yourself. FULL: one `ai-sdlc:dev` agent per subtask/surface, give it a context pack. | `references/tdd-loop.md` |
-| 4 | VERIFY | **Once, after your last edit:** `sdlc gate --full --e2e --quiet` — unit gates first, then e2e runs automatically when applicable; read G0 first. The result is remembered for identical code, so the gatekeeper and later calls do not repeat it. | `references/verify.md` |
+| 4 | VERIFY | **Once, after your last edit:** `sdlc gate --full --e2e --quiet` (FULL: add `--all-tests`) — G5 runs the tests related to the change, then e2e runs automatically when applicable; read G0 first. Red ⇒ fix and re-run before step 6. A green result is remembered for identical code, so the gatekeeper and later calls do not repeat it. | `references/verify.md` |
 | 5 | RECORD | LIGHT/FULL: save what you learned (user's answers, rules found in code, behavior this task changed) into `ai-sdlc/specs/` as draft, each line with its source. | `references/record-specs.md` |
-| 6 | GATEKEEP | LIGHT/FULL: spawn the `ai-sdlc:gatekeeper` agent (independent context) and wait for it — not in the background; a hook records its verdict when it finishes. BLOCK ⇒ fix (or `ai-sdlc:fixer`) and repeat 4-6. | — |
+| 6 | GATEKEEP | LIGHT/FULL, once the gate is green (WARN lines are fine): spawn the `ai-sdlc:gatekeeper` agent (independent context) and wait for it — not in the background; a hook records its verdict when it finishes. BLOCK ⇒ fix (or `ai-sdlc:fixer`) and repeat 4-6. | — |
 | 7 | HAND-OFF | Commit on the feature branch. PR only if `SDLC_PR=bitbucket` or the user asks. Bot review comments ⇒ `ai-sdlc:fixer`. | `references/pr-bitbucket.md` · `references/review-fix.md` |
 
 Agents that judge or write (`ai-sdlc:dev`, `ai-sdlc:gatekeeper`, `ai-sdlc:fixer`) inherit the session model — the user controls it with `/model` or `CLAUDE_CODE_SUBAGENT_MODEL`.
@@ -32,8 +32,10 @@ Task/subtask file path · ACs · the project.md sections that apply (by heading)
 relevant checklist names (`sdlc checklists-for-diff`) · what NOT to touch.
 
 ## Don't repeat work (time and tokens)
-- While building, run **only the test file(s) you wrote or changed** and `--fast`; run the full gate **once**, after your last edit. Never re-run suites "to be sure".
+- While building, run **only the test file(s) you wrote or changed**. Lint runs by itself after every edit (hook, for `{files}` linters); typecheck and test suites run in the gate, **once**, after your last edit.
+  `gate --fast` is the optional cheap check (env, trace tags, secrets, lint of the branch diff). Never re-run suites "to be sure".
 - A green gate is remembered for identical code (`cached`); touching a file without changing it costs nothing. After a fix, only the changed code is measured.
+- Type errors and failing tests that already fail on the base branch are WARN lines naming their owner — not this change's work, not a red gate.
 - The gatekeeper reviews each piece of code once; after BLOCK → fix, its re-review covers only the delta (`sdlc diff --since-review`). Pass it the earlier BLOCK items.
 - e2e that already passed on the current code is not run again. Long output (PR threads, logs) goes through `ai-sdlc:scout`.
 

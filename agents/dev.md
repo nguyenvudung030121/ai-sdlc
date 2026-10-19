@@ -20,8 +20,9 @@ In your report, list behavior you learned or changed (user-stated rules, rules f
 2. **GREEN** — minimal code in the right layer. Change code, not tests; if a test must change, stop and report why.
    After schema/codegen changes, regenerate before typechecking.
 3. **EDGE** — tests for error/boundary branches (empty, missing, forbidden, upstream failure). Every new branch is exercised.
-4. **Measure** — run only the test file(s) you wrote or changed, not the whole suite; the orchestrator runs the full gate once. Lint/typecheck commands from `ai-sdlc/sdlc.config.sh` (`APP_<app>_*`)
-   on what you changed. Never use a lint script that auto-fixes. Then `bash ai-sdlc/bin/sdlc gate --prepush --quiet`;
+4. **Measure** — run only the test file(s) you wrote or changed, not the whole suite. A hook lints each file right after you edit it (whole-project linters run in the gate); the typecheck and the test suites
+   run once, in the orchestrator's gate after the last subtask — don't run them yourself. Never use a lint script that auto-fixes.
+   End with `bash ai-sdlc/bin/sdlc gate --fast --quiet` (env, trace tags, secrets, lint of the branch diff — seconds);
    if G0 is red, fix the environment first — errors under a red G0 are not code bugs.
 
 ## Hard rules
@@ -32,5 +33,5 @@ In your report, list behavior you learned or changed (user-stated rules, rules f
 - Hooks may deny a command or edit: read the reason and comply; never work around a hook.
 
 ## Report (exactly these sections)
-1. Tests added + RED output (pasted).  2. Files changed + why there.  3. Final numbers: tests / typecheck / lint / gate.
+1. Tests added + RED output (pasted).  2. Files changed + why there.  3. Final numbers: your test files / lint / `gate --fast`.
 4. ACs not covered + reason.  5. Guardrails touched + how kept.  6. Follow-ups.

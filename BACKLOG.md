@@ -16,6 +16,8 @@ Not bugs: things the workflow does not do yet. Pick one up when a project or a m
 - **GitHub PR client** — `pr/github.sh` via `gh`, behind one `sdlc pr …` command with `SDLC_PR=github|bitbucket|manual` (ECC `commands/pr.md`, `skills/github-ops`).
 - **CI mode** — the gate runs only locally (`ai-sdlc/` is not committed), so team CI enforces nothing; needed only if the workflow is used by a team.
 - **Stack packs** — Python / Go / JVM backends: packs, checklists, `TEST_PARSER` for pytest / go test / JUnit (ECC has per-language reviewers to mine for checklist lines).
+- **`TEST_PARSER=junit`** — read JUnit XML (Gradle `build/test-results`, `xcodebuild` via `xcresulttool`, pytest `--junitxml`) so G5 can name failing tests on Android/iOS
+  and tell failures already on the base branch from new ones; with `exit` a failing run stays red. Scoped runs there need a class filter (`--tests`, `-only-testing`) built from the diff.
 - **Perf ratchet** — a gate line that fails when a saved perf scenario gets slower than its last recorded run; only once `/ai-sdlc:perf` results prove stable
   enough between repeats on one machine (today: on demand only, numbers are compared by the user).
 - **Mobile perf numbers into the Runs table** — today startup/frame numbers from the platform tools are written by hand; a parser for `flutter run --profile`

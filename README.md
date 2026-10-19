@@ -98,6 +98,9 @@ CI (`.github/workflows/checks.yml`) runs the deterministic checks — lint-shell
 
 ## Measure once, review once
 Run the full gate once, after your last edit: lint/typecheck/tests are remembered for the identical code (`cached`), so the gatekeeper and any later call are free. Only changed code is measured again.
+G5 runs the tests related to the change (`APP_<id>_TEST_SCOPED`, e.g. `jest --findRelatedTests {files}`, `vitest related`, `flutter test {tests}`), not the app's whole suite.
+The whole suite (`APP_<id>_TEST`) runs with `--all-tests` (VERIFY at FULL level), when a `TEST_ALL_RE` file changes (dependencies, test config) or when a source file is deleted.
+While building: only the test files you wrote; a hook lints each edited file; typecheck and suites run once, in the gate. `--fast` is the cheap optional check (staged files in pre-commit, else the branch diff).
 The gatekeeper reviews each piece of code once; after a BLOCK and a fix it reviews just the delta (`sdlc diff --since-review`). Touching any source file means at least one gatekeeper review (the Stop hook enforces it).
 Change dependencies? `sdlc gate --no-cache` for one fresh measurement.
 
@@ -111,10 +114,12 @@ Judging or writing agents (`dev`, `gatekeeper`, `fixer`) use the model you chose
 rules/specs are listed by touched path; long logs and PR threads are digested by `scout` before they reach the main context.
 
 ## Existing debt
-Lint (G3) and typecheck (G4) fail only for errors a change **adds**, judged against the merge base: G3 per changed file, G4 by re-running the typecheck once per base commit in a
-throw-away worktree (`APP_<id>_TYPECHECK_BASE_LINKS`, default `node_modules`, links installed/generated folders into it). Errors already on the base branch are a WARN that names the files and
-their last author, so someone else's debt neither blocks the branch nor its e2e run. The test baseline (G5) is a ratchet; a baseline is reset only by the user with
-`bash ai-sdlc/bin/sdlc gate --full --reset-baseline` (agents are blocked from doing it). Before committing a change to the core's scripts run `bash tools/lint-shell.sh`, `bash tools/test-gate.sh`, `bash tools/test-hooks.sh` and `bash tools/test-perf.sh`.
+Lint (G3), typecheck (G4) and tests (G5) fail only for what a change **adds**, judged against the merge base: G3 per changed file, G4 by re-running the typecheck once per base commit in a
+throw-away worktree, G5 by running the tests that fail now on the merge base (only those files, once per base commit and file set) and comparing test names
+(`APP_<id>_BASE_LINKS`, default `node_modules`, links installed/generated folders into the worktree). Errors and failing tests already on the base branch are a WARN that names the files and
+their last author, so someone else's debt neither blocks the branch nor its e2e run. A test that fails on the branch but passes on the base, or is new, fails the gate — also when the
+failure count stays within the baseline. `TEST_PARSER=exit` prints no test names, so there a failing run stays red. The counts in `baseline.env` are a ratchet and the fallback when the base
+cannot be measured; a baseline is reset only by the user with `bash ai-sdlc/bin/sdlc gate --full --all-tests --reset-baseline` (agents are blocked from doing it). Before committing a change to the core's scripts run `bash tools/lint-shell.sh`, `bash tools/test-gate.sh`, `bash tools/test-hooks.sh` and `bash tools/test-perf.sh`.
 
 ## Hook switches
 In non-interactive runs (scheduled agents, evals, CI) set `SDLC_DEPS_MODE=deny` — the dependency hook then denies instead of asking, because nobody can answer a prompt there.
@@ -126,8 +131,8 @@ What the guards hold for agents: a shell command that names a secret file (`.env
 also denies `Read(.env…)` natively. The Bash guard reads the command text, so it is best effort — OS-level enforcement is the Claude Code sandbox (see `BACKLOG.md`).
 
 ## Gates
-G0 env · G1 trace tag · G2 secrets · G3 lint (changed files) · G4 typecheck ratchet · G5 test ratchet ·
-G6 protected branch · G7 data-state drift · G8 migrations · G9 golden files/spec paths still exist · G10 e2e fresh. Modes: `--fast` (pre-commit) · `--prepush` · `--full`.
+G0 env · G1 trace tag · G2 secrets · G3 lint (changed files) · G4 typecheck (new errors only) · G5 tests (related to the change; new failures only) ·
+G6 protected branch · G7 data-state drift · G8 migrations · G9 golden files/spec paths still exist · G10 e2e fresh. Modes: `--fast` (pre-commit) · `--prepush` · `--full` (`--all-tests` for whole suites).
 Exit 2 = blind gate (nothing verified).
 
 ## Adding a stack

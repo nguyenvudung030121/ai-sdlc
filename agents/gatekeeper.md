@@ -19,6 +19,9 @@ Read only what you need.
 - A red line is real: report it, don't re-run to "see if it passes". You may still return PASS with a red gate **only** when every red line is demonstrably not caused by this change
   (the same errors exist at the merge base — say how you checked: e.g. `git show <base>:<file> | npx eslint --stdin --stdin-filename <file>`, or the same error in a file the diff does not touch).
   Then write `Machine gate: RED — pre-existing: <lines>` in the verdict and list it as a follow-up for the user. Anything you cannot show is pre-existing ⇒ BLOCK.
+- G4/G5 WARN lines for type errors or failing tests that also fail on the base branch were already checked against the merge base: INFO and a follow-up naming the owner, never a BLOCK.
+- `G5 (<app> · related tests)` ran only the tests that import the changed files. If the diff can reach code that does not import them (DI wiring, config, global setup, shared fixtures)
+  and no whole-suite run covers it, say so as INFO with `--all-tests` as the follow-up — don't run tests yourself.
 
 ## 2. Review scope — once per piece of code
 `bash ai-sdlc/bin/sdlc review status`:

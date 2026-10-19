@@ -148,8 +148,9 @@ up_app() { # <app> → 0 already running · 10 started now · 3 cannot (prints w
     cmd="bash \"$CORE/gate/testdb.sh\" run $app -- $cmd"; dir="$ROOT"   # testdb run loads <dir>/.env.e2e and changes into the app dir itself
   elif [ -n "$url" ] && answers "$url"; then echo "$app: running ($url)"; return 0
   fi
-  # A session of its own (setsid), so it outlives this command and `down` can stop the whole process group.
-  (cd "$dir" && exec python3 -c 'import os, sys; os.setsid(); os.execvp("bash", ["bash", "-c", sys.argv[1]])' "$cmd" </dev/null >"$ROOT/$STATE/e2e-up-$app.log" 2>&1) &
+  # Its own process group, deaf to SIGHUP (like nohup): it outlives this command, and `down` stops the whole group.
+  # Not setsid: on macOS a server in a new session can hang before it listens (seen on CI: bound, never accepting).
+  (cd "$dir" && exec python3 -c 'import os, signal, sys; os.setpgid(0, 0); signal.signal(signal.SIGHUP, signal.SIG_IGN); os.execvp("bash", ["bash", "-c", sys.argv[1]])' "$cmd" </dev/null >"$ROOT/$STATE/e2e-up-$app.log" 2>&1) &
   printf '%s|%s\n' "$!" "$(date +%s)" > "$st"
   echo "$app: starting ($(ev "$app" START)$(on_testdb "$app" && printf ', test DB')) — log $STATE/e2e-up-$app.log"; return 10
 }

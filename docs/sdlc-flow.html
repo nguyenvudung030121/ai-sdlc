@@ -1,0 +1,766 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+</head>
+<body>
+<title>Luồng chạy AI-SDLC</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: pipeline strip on top, sequence diagram (6 lifelines) left, live state panel right. Motion = the point of the page. */
+:root{
+  --bg:#f3f5f3; --surface:#ffffff; --surface2:#eaeeeb; --fg:#13201b; --muted:#5a6a63; --line:#d6ddd9;
+  --accent:#0d7a6f; --accent-ink:#ffffff;
+  --ok:#17803d; --bad:#c42f2b; --warn:#a85a08; --ask:#6a4cc0; --info:#44589a;
+  --font-display:'Bricolage Grotesque','IBM Plex Sans',system-ui,sans-serif;
+  --font-body:'IBM Plex Sans',system-ui,-apple-system,'Segoe UI',sans-serif;
+  --font-mono:'IBM Plex Mono',ui-monospace,SFMono-Regular,Menlo,monospace;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#0c1210; --surface:#131b18; --surface2:#1b2622; --fg:#e5eee9; --muted:#8ea298; --line:#26332e;
+  --accent:#2dd4bf; --accent-ink:#06201c;
+  --ok:#4ade80; --bad:#f87171; --warn:#fbbf24; --ask:#b39cf7; --info:#93acf5; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#0c1210; --surface:#131b18; --surface2:#1b2622; --fg:#e5eee9; --muted:#8ea298; --line:#26332e;
+  --accent:#2dd4bf; --accent-ink:#06201c;
+  --ok:#4ade80; --bad:#f87171; --warn:#fbbf24; --ask:#b39cf7; --info:#93acf5; color-scheme:dark}
+
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--fg);font-family:var(--font-body);font-size:14px;line-height:1.45}
+.wrap{max-width:1240px;margin:0 auto;padding-block:20px 32px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));display:flex;flex-direction:column;gap:14px}
+code,.mono{font-family:var(--font-mono);font-size:.92em}
+
+/* header */
+.top{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:6px 18px}
+h1{font-family:var(--font-display);font-size:clamp(22px,3.4vw,30px);line-height:1.1;margin:0;font-weight:700;letter-spacing:-.01em;text-wrap:balance}
+.legend{display:flex;flex-wrap:wrap;gap:4px 14px;color:var(--muted);font-size:12px}
+.legend span{display:inline-flex;align-items:center;gap:5px}
+
+/* scenario tabs */
+.tabs{display:flex;gap:6px;overflow-x:auto;padding-bottom:4px;scrollbar-width:thin}
+.tab{flex:0 0 auto;display:flex;align-items:center;gap:7px;padding:7px 11px;border:1px solid var(--line);background:var(--surface);color:var(--fg);border-radius:8px;font:500 13px var(--font-body);cursor:pointer;white-space:nowrap}
+.tab:hover{border-color:var(--accent)}
+.tab[aria-selected="true"]{background:var(--fg);color:var(--bg);border-color:var(--fg)}
+.tab:focus-visible,.btn:focus-visible,select:focus-visible,input[type=range]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.lv{font:500 10px var(--font-mono);letter-spacing:.06em;padding:2px 5px;border-radius:4px;background:var(--surface2);color:var(--muted)}
+.tab[aria-selected="true"] .lv{background:color-mix(in srgb,var(--bg) 22%,transparent);color:var(--bg)}
+.brief{margin:0;color:var(--muted);font-size:13.5px}
+.brief b{color:var(--fg);font-weight:600}
+
+/* pipeline strip */
+.pipe{display:grid;grid-template-columns:repeat(8,1fr);gap:6px}
+.st{position:relative;padding:8px 9px;border:1px solid var(--line);border-radius:8px;background:var(--surface);display:flex;flex-direction:column;gap:1px;min-width:0;transition:background .3s,border-color .3s,opacity .3s,transform .3s}
+.st .n{font:500 11px var(--font-mono);color:var(--muted)}
+.st .t{font:600 12px var(--font-body);letter-spacing:.04em;overflow-wrap:anywhere}
+.st.skip{opacity:.38;border-style:dashed}
+.st.done{border-color:color-mix(in srgb,var(--ok) 55%,var(--line))}
+.st.done .n::after{content:" ✓";color:var(--ok)}
+.st.on{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);transform:translateY(-2px);box-shadow:0 6px 16px -8px var(--accent)}
+.st.on .n{color:inherit;opacity:.85}
+.st.on.bump{animation:bump .5s}
+@keyframes bump{40%{transform:translateY(-4px) scale(1.04)}}
+.pipe.off{display:none}
+
+/* main grid */
+.main{display:grid;grid-template-columns:minmax(0,1fr) 250px;gap:14px;align-items:start}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:12px;overflow:hidden;min-width:0}
+
+/* controls */
+.ctl{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:9px 10px;border-bottom:1px solid var(--line)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-width:36px;height:34px;padding:0 10px;border:1px solid var(--line);background:var(--surface2);color:var(--fg);border-radius:7px;font:500 13px var(--font-body);cursor:pointer}
+.btn:hover{border-color:var(--accent)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);min-width:88px}
+.btn svg{width:14px;height:14px;fill:currentColor}
+.scrub{flex:1 1 120px;min-width:90px;accent-color:var(--accent)}
+.cnt{font:400 12px var(--font-mono);color:var(--muted);min-width:46px;text-align:right}
+select{height:34px;border:1px solid var(--line);background:var(--surface2);color:var(--fg);border-radius:7px;padding:0 6px;font:500 13px var(--font-body)}
+
+/* sequence diagram */
+.tlscroll{height:clamp(400px,66vh,700px);overflow-y:auto;overflow-x:hidden;position:relative;scroll-behavior:auto}
+.heads{position:sticky;top:0;z-index:5;display:grid;grid-template-columns:repeat(6,1fr);background:var(--surface);border-bottom:1px solid var(--line)}
+.hd{display:flex;flex-direction:column;align-items:center;gap:3px;padding:9px 2px 8px;text-align:center;min-width:0}
+.mono-c{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;font:600 12px var(--font-mono);background:var(--surface2);color:var(--muted);border:1px solid var(--line);transition:all .25s}
+.hd .nm{font:600 12px var(--font-body);line-height:1.15;overflow-wrap:anywhere}
+.hd .sb{font:400 10.5px var(--font-mono);color:var(--muted);line-height:1.15;overflow-wrap:anywhere}
+.hd.act .mono-c{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);box-shadow:0 0 0 5px color-mix(in srgb,var(--accent) 22%,transparent)}
+.tl{position:relative;padding:6px 0 40px;min-height:calc(100% - 70px)}
+.lifes{position:absolute;inset:0;pointer-events:none}
+.lifes i{position:absolute;top:0;bottom:0;width:0;border-left:1px dashed var(--line)}
+.empty{position:absolute;inset:0;display:grid;place-items:center;color:var(--muted);font-size:13px;pointer-events:none}
+
+.div{position:relative;z-index:1;display:flex;align-items:center;gap:10px;margin:14px 10px 8px;font:700 12px var(--font-display);letter-spacing:.08em;text-transform:uppercase;color:var(--accent);opacity:0;transform:translateX(-6px);transition:opacity .4s,transform .4s}
+.div.in,.div.instant{opacity:1;transform:none}
+.div::after{content:"";flex:1;height:1px;background:linear-gradient(90deg,var(--accent),transparent);opacity:.5}
+.div .lp{font:500 10.5px var(--font-mono);padding:1px 6px;border-radius:4px;background:color-mix(in srgb,var(--warn) 18%,transparent);color:var(--warn)}
+
+.row{position:relative;z-index:1;margin:0 0 15px}
+.lbl{position:relative;display:block;width:max-content;max-width:min(100%,390px);padding:6px 9px;border-radius:8px;background:var(--surface);border:1px solid var(--line);font-size:12.5px;line-height:1.4;overflow-wrap:anywhere;opacity:0;top:8px;transition:opacity .35s,top .35s;margin-bottom:7px}
+.in .lbl,.instant .lbl{opacity:1;top:0}
+.lbl code{background:var(--surface2);padding:1px 4px;border-radius:4px;font-size:11.5px}
+.lbl b{font-weight:600}
+.ic{display:inline-grid;place-items:center;width:16px;height:16px;margin-right:6px;border-radius:50%;font:700 10px var(--font-mono);vertical-align:1px;color:var(--bg);background:var(--c)}
+.tone-ok{--c:var(--ok)} .tone-bad{--c:var(--bad)} .tone-warn{--c:var(--warn)} .tone-ask{--c:var(--ask)} .tone-info{--c:var(--info)} .tone-none{--c:var(--muted)}
+.lbl.tone-ok,.lbl.tone-bad,.lbl.tone-warn,.lbl.tone-ask{border-color:color-mix(in srgb,var(--c) 55%,var(--line));background:color-mix(in srgb,var(--c) 8%,var(--surface))}
+.row.note .lbl{border-style:dashed;background:var(--surface2);color:var(--fg)}
+.row.note .lbl.tone-ok,.row.note .lbl.tone-bad,.row.note .lbl.tone-warn,.row.note .lbl.tone-ask{background:color-mix(in srgb,var(--c) 8%,var(--surface))}
+.tg{display:inline-block;margin-right:6px;padding:0 5px;border-radius:4px;font:500 10.5px var(--font-mono);background:var(--info);color:var(--bg);vertical-align:1px}
+.tg.fixer{background:var(--warn)} .tg.scout{background:var(--muted)}
+.chips{display:flex;flex-wrap:wrap;gap:4px;margin-top:5px}
+.chip{font:500 10.5px var(--font-mono);padding:1px 6px;border-radius:4px;border:1px solid color-mix(in srgb,var(--c) 60%,var(--line));color:var(--c);background:color-mix(in srgb,var(--c) 10%,transparent)}
+.chip.ch-skip,.chip.ch-cached{--c:var(--muted)}
+
+.arr{position:relative;height:10px;color:var(--c)}
+.arr .ln{position:absolute;top:4px;height:2px;background:currentColor;transform:scaleX(0);transition:transform .55s cubic-bezier(.4,0,.2,1)}
+.arr.dash .ln{background:repeating-linear-gradient(90deg,currentColor 0 6px,transparent 6px 10px)}
+.in .arr .ln,.instant .arr .ln{transform:scaleX(1)}
+.arr .hd2{position:absolute;top:0;width:0;height:0;border-top:5px solid transparent;border-bottom:5px solid transparent;opacity:0;transition:opacity .15s .45s}
+.arr .hd2.r{border-left:8px solid currentColor;transform:translateX(-8px)}
+.arr .hd2.l{border-right:8px solid currentColor}
+.in .arr .hd2,.instant .arr .hd2{opacity:1}
+.arr .dot{position:absolute;top:1px;width:8px;height:8px;margin-left:-4px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 4px color-mix(in srgb,var(--accent) 28%,transparent);left:var(--a);opacity:0;transition:left .55s cubic-bezier(.4,0,.2,1),opacity .2s}
+.in .arr .dot{left:var(--b);opacity:1}
+.in .arr .dot.gone{opacity:0}
+.instant .arr .dot{display:none}
+.pin{position:absolute;bottom:-5px;width:9px;height:9px;margin-left:-4.5px;border-radius:50%;background:var(--accent);border:2px solid var(--bg);opacity:0;transition:opacity .3s}
+.in .pin,.instant .pin{opacity:1}
+.row.note{padding-bottom:6px}
+.row.note .lbl{margin-bottom:0}
+
+/* shake on deny */
+.row.deny.in .lbl{animation:shake .45s .3s}
+@keyframes shake{20%,60%{translate:-4px 0}40%,80%{translate:4px 0}}
+
+/* status card */
+.card{position:relative;z-index:1;margin:4px 10px 18px;padding:11px 13px;border-radius:10px;background:var(--surface);border:1px solid var(--c);font:400 12px/1.55 var(--font-mono);opacity:0;transform:translateY(8px);transition:opacity .45s,transform .45s}
+.card.in,.card.instant{opacity:1;transform:none}
+.card .hdr{display:flex;align-items:center;gap:8px;margin-bottom:6px;font-weight:500}
+.card .pill{padding:1px 7px;border-radius:4px;background:var(--c);color:var(--bg);font-weight:500}
+.card .ln2{display:grid;grid-template-columns:72px minmax(0,1fr);gap:8px}
+.card .ln2 span:first-child{color:var(--muted)}
+.card .res{margin-top:7px;padding-top:7px;border-top:1px dashed var(--line);color:var(--muted);overflow-wrap:anywhere}
+
+/* side state */
+.side{display:flex;flex-direction:column;gap:0}
+.side .kv{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 12px;border-bottom:1px solid var(--line);min-width:0}
+.side .kv>span{color:var(--muted);font-size:12px}
+.side .kv>b{font:500 12.5px var(--font-mono);text-align:right;overflow-wrap:anywhere;transition:color .3s}
+.side h3{margin:0;padding:10px 12px 0;font:600 11px var(--font-body);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.gates{display:grid;grid-template-columns:repeat(4,1fr);gap:5px;padding:8px 12px 12px;border-bottom:1px solid var(--line)}
+.g{--c:var(--muted);display:flex;flex-direction:column;align-items:center;padding:5px 0 4px;border-radius:6px;border:1px solid var(--line);background:var(--surface2);transition:background .3s,border-color .3s,color .3s}
+.g i{font:500 11px var(--font-mono);font-style:normal}
+.g small{font:400 8.5px var(--font-mono);color:var(--muted);letter-spacing:.02em}
+.g.ok,.g.bad,.g.warn,.g.cached{border-color:var(--c);background:color-mix(in srgb,var(--c) 14%,var(--surface));color:var(--c)}
+.g.ok{--c:var(--ok)} .g.bad{--c:var(--bad)} .g.warn{--c:var(--warn)} .g.cached{--c:var(--info)}
+.g.skip{opacity:.5}
+.g.run{border-color:var(--accent);animation:run 0.9s infinite}
+@keyframes run{50%{background:color-mix(in srgb,var(--accent) 24%,var(--surface))}}
+.rounds{display:inline-flex;gap:4px;vertical-align:middle;margin-left:6px}
+.rounds u{width:8px;height:8px;border-radius:50%;border:1.5px solid var(--muted);display:inline-block;transition:all .3s}
+.rounds u.f{background:var(--bad);border-color:var(--bad)}
+.v-ok{color:var(--ok)} .v-bad{color:var(--bad)} .v-warn{color:var(--warn)} .v-acc{color:var(--accent)}
+
+@media (max-width:900px){
+  .main{grid-template-columns:minmax(0,1fr)}
+  .side{display:grid;grid-template-columns:1fr 1fr}
+  .side h3{grid-column:1/-1}
+  .side .gate-blk{grid-column:1/-1;display:block}
+  .gates{grid-template-columns:repeat(11,1fr);gap:3px;padding-inline:10px}
+  .g small{display:none}
+}
+@media (max-width:640px){
+  .pipe{grid-template-columns:repeat(4,1fr)}
+  .hd .sb{display:none}
+  .hd .nm{font-size:10.5px}
+  .mono-c{width:26px;height:26px;font-size:11px}
+  .gates{grid-template-columns:repeat(6,1fr)}
+  .lbl{font-size:12px;max-width:min(100%,300px)}
+  .tlscroll{height:clamp(380px,62vh,560px)}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}.arr .dot{display:none}}
+</style>
+
+<div class="wrap">
+  <div class="top">
+    <h1>Luồng chạy AI-SDLC</h1>
+    <div class="legend" aria-label="Chú giải">
+      <span><svg width="26" height="8" viewBox="0 0 26 8" aria-hidden="true"><path d="M0 4h20" stroke="currentColor" stroke-width="2"/><path d="M19 0l7 4-7 4z" fill="currentColor"/></svg>lệnh / yêu cầu</span>
+      <span><svg width="26" height="8" viewBox="0 0 26 8" aria-hidden="true"><path d="M0 4h20" stroke="currentColor" stroke-width="2" stroke-dasharray="4 3"/><path d="M19 0l7 4-7 4z" fill="currentColor"/></svg>kết quả trả về</span>
+      <span><b class="ic tone-ok" style="display:inline-grid">✓</b>đạt</span>
+      <span><b class="ic tone-bad" style="display:inline-grid">✕</b>bị chặn</span>
+      <span><b class="ic tone-warn" style="display:inline-grid">!</b>cảnh báo</span>
+      <span><b class="ic tone-ask" style="display:inline-grid">?</b>chờ bạn</span>
+    </div>
+  </div>
+
+  <div class="tabs" id="tabs" role="tablist" aria-label="Tình huống"></div>
+  <p class="brief" id="brief"></p>
+  <div class="pipe" id="pipe" aria-label="Pipeline 8 bước"></div>
+
+  <div class="main">
+    <section class="panel" aria-label="Sơ đồ luồng">
+      <div class="ctl">
+        <button class="btn" id="b-restart" title="Chạy lại từ đầu" aria-label="Chạy lại từ đầu"><svg viewBox="0 0 16 16"><path d="M8 2a6 6 0 1 0 5.7 7.9h-2A4 4 0 1 1 8 4v2.5L12 3 8 0z"/></svg></button>
+        <button class="btn" id="b-prev" title="Lùi một sự kiện (←)" aria-label="Lùi một sự kiện"><svg viewBox="0 0 16 16"><path d="M3 2h2v12H3zM14 2v12L6 8z"/></svg></button>
+        <button class="btn primary" id="b-play" aria-label="Phát / tạm dừng"></button>
+        <button class="btn" id="b-next" title="Tiến một sự kiện (→)" aria-label="Tiến một sự kiện"><svg viewBox="0 0 16 16"><path d="M11 2h2v12h-2zM2 2l8 6-8 6z"/></svg></button>
+        <input class="scrub" id="scrub" type="range" min="0" max="1" value="0" aria-label="Vị trí trong tình huống">
+        <span class="cnt" id="cnt">0/0</span>
+        <select id="speed" aria-label="Tốc độ"><option value="0.6">0.6×</option><option value="1" selected>1×</option><option value="1.8">1.8×</option><option value="3">3×</option></select>
+      </div>
+      <div class="tlscroll" id="scroll">
+        <div class="heads" id="heads"></div>
+        <div class="tl" id="tl"><div class="lifes" id="lifes"></div><div id="rows"></div></div>
+      </div>
+    </section>
+
+    <aside class="panel side" aria-label="Trạng thái">
+      <h3>Trạng thái</h3>
+      <div class="kv"><span>Cấp độ</span><b id="s-level">—</b></div>
+      <div class="kv"><span>Nhánh</span><b id="s-branch">main</b></div>
+      <div class="kv"><span>Test</span><b id="s-tests">—</b></div>
+      <div class="kv"><span>Review</span><b id="s-review">—</b></div>
+      <div class="kv"><span>Vòng lặp</span><b id="s-loops">0</b></div>
+      <div class="kv"><span>Hook chặn · hỏi</span><b id="s-hooks">0 · 0</b></div>
+      <div class="gate-blk"><h3>Gate</h3><div class="gates" id="gates"></div></div>
+    </aside>
+  </div>
+</div>
+
+<script>
+(function(){
+"use strict";
+var $=function(s){return document.querySelector(s)};
+var esc=function(s){return s.replace(/[&<>]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;'}[c]})};
+var fmt=function(s){return esc(s).replace(/`([^`]+)`/g,'<code>$1</code>').replace(/\*\*([^*]+)\*\*/g,'<b>$1</b>')};
+
+/* ---------- actors & steps ---------- */
+var U='user',A='agent',S='sub',K='gk',H='hook',G='gate';
+var ACTORS=[
+  {id:U,m:'U',n:'Bạn',s:'người dùng'},
+  {id:A,m:'A',n:'Agent chính',s:'ai-sdlc:run'},
+  {id:S,m:'D',n:'Sub-agent',s:'dev · fixer · scout'},
+  {id:K,m:'R',n:'Gatekeeper',s:'review độc lập'},
+  {id:H,m:'H',n:'Hooks',s:'chặn · hỏi'},
+  {id:G,m:'G',n:'sdlc · Gate',s:'G0 – G10'}
+];
+var STEPS=['CLASSIFY','BRANCH','INTAKE','BUILD','VERIFY','RECORD','REVIEW','HAND-OFF'];
+var GATES=[['G0','ENV'],['G1','TRACE'],['G2','SECRET'],['G3','LINT'],['G4','TYPE'],['G5','TEST'],['G6','BRANCH'],['G7','DATA'],['G8','MIGR'],['G9','RULES'],['G10','E2E']];
+var N=ACTORS.length;
+var xp=function(id){for(var i=0;i<N;i++)if(ACTORS[i].id===id)return(i+.5)/N*100;return 50};
+
+/* ---------- event builders ---------- */
+function msg(f,t,text,o){return Object.assign({k:'msg',f:f,t:t,text:text},o||{})}
+function note(a,text,o){return Object.assign({k:'note',f:a,text:text},o||{})}
+function card(o){return Object.assign({k:'card'},o)}
+function run(keys){var g={};keys.forEach(function(k){g[k]='run'});return g}
+var ALL=GATES.map(function(g){return g[0]});
+var OKCHIPS=['G0=ok','G1=ok','G2=ok','G3=ok','G4=ok','G5=ok','G6=ok','G8=ok'];
+
+/* ---------- scenarios ---------- */
+var SCENARIOS=[
+
+/* 1 ───────────────────────────── MICRO */
+{id:'micro',name:'Sửa tài liệu',lv:'MICRO',steps:[0,1,3,4,7],
+ brief:'<b>Yêu cầu:</b> đổi tên lệnh trong README. Không đụng file source nên chỉ cần gate nhanh, không review.',
+ events:[
+  msg(U,A,"Cập nhật README: đổi tên lệnh `sdlc status`",{step:0}),
+  msg(A,G,"`sdlc e2e plan README.md`"),
+  msg(G,A,"Không có e2e nào phủ file này",{dash:1,tone:'ok'}),
+  note(A,"Không chạm file source ⇒ **MICRO**. Ghi `sdlc log agent`.",{set:{level:'MICRO'}}),
+  msg(A,H,"`git checkout -b docs/readme`",{step:1}),
+  msg(H,A,"guard-bash: nhánh mới, không phải nhánh protected",{dash:1,tone:'ok',set:{branch:'docs/readme'}}),
+  msg(A,H,"Sửa `README.md`",{step:3}),
+  msg(H,A,"guard-edit: cho phép",{dash:1,tone:'ok'}),
+  msg(A,G,"`gate --fast --quiet`",{step:4}),
+  note(G,"Đo nhanh: env, trace, secret, lint, nhánh, migration",{g:run(['G0','G1','G2','G3','G6','G8'])}),
+  msg(G,A,"Xanh",{dash:1,tone:'ok',chips:['G0=ok','G1=ok','G2=ok','G3=skip','G6=ok','G8=ok']}),
+  msg(A,H,"`git commit -m 'docs: rename status command'`",{step:7}),
+  msg(H,G,"pre-commit chạy `gate --fast`"),
+  msg(G,H,"Xanh",{dash:1,tone:'ok'}),
+  msg(A,U,"Báo cáo hoàn tất",{tone:'ok'}),
+  card({state:'DONE',branch:'docs/readme',lines:[['Tests','không chạm source'],['Review','không cần (MICRO)'],['E2E','NA'],['Decisions','1 · level MICRO']],result:'SDLC_RESULT: DONE docs/readme 3f9a1c2'})
+ ]},
+
+/* 2 ───────────────────────────── LIGHT */
+{id:'light',name:'Tính năng nhỏ',lv:'LIGHT',steps:[0,1,2,3,4,5,6,7],
+ brief:'<b>Yêu cầu:</b> thêm ghi chú đơn hàng vào trang chi tiết. 1 surface, rủi ro none, diff nhỏ nên agent tự review theo checklist.',
+ events:[
+  msg(U,A,"Thêm ghi chú đơn hàng vào trang chi tiết đơn",{step:0}),
+  msg(A,G,"`sdlc e2e plan src/orders`"),
+  msg(G,A,"NOSPEC: chưa có spec e2e phủ khu vực này",{dash:1,tone:'warn'}),
+  note(A,"1 surface · risk none ⇒ **LIGHT**",{set:{level:'LIGHT'}}),
+  msg(A,H,"`git checkout -b feat/order-note`",{step:1}),
+  msg(H,A,"Nhánh feature hợp lệ",{dash:1,tone:'ok',set:{branch:'feat/order-note'}}),
+  msg(A,G,"`sdlc rules src/orders` · `sdlc specs src/orders`",{step:2}),
+  msg(G,A,"rules: 2 confirmed · specs: chưa có",{dash:1}),
+  note(H,"guard-edit mở khoá sửa code: rules đã được đọc",{tone:'ok'}),
+  note(A,"Đọc code thật của khu vực · map AC → test"),
+  note(A,"**RED**: `order-note.spec` fail đúng lý do",{step:3,set:{tests:'RED'}}),
+  msg(A,H,"Sửa `src/orders/order-note.ts`"),
+  msg(H,A,"guard-edit ✓ · post-edit-lint ✓",{dash:1,tone:'ok'}),
+  note(A,"**GREEN** rồi **EDGE**: ghi chú rỗng, ghi chú quá dài",{set:{tests:'GREEN'}}),
+  msg(A,G,"`gate --full --e2e --quiet`",{step:4}),
+  note(G,"Đo một lần sau lần sửa cuối",{g:run(['G0','G1','G2','G3','G4','G5','G6','G8'])}),
+  msg(G,A,"Xanh · G5 chạy cả suite 42s ≤ ngân sách 300s",{dash:1,tone:'ok',chips:OKCHIPS.concat(['G10=skip'])}),
+  note(A,"Nothing to record: chỉ hiển thị, không đổi hành vi nghiệp vụ",{step:5}),
+  msg(A,G,"`sdlc review tier`",{step:6}),
+  msg(G,A,"**self**: 12 dòng · 1 file · không path rủi ro",{dash:1,set:{review:{tier:'self'}}}),
+  note(A,"Đọc diff theo checklist `self-review`"),
+  msg(A,G,"`sdlc review self '…đã kiểm tra gì…'`"),
+  msg(G,A,"Ghi nhận: gate xanh trên đúng code này",{dash:1,tone:'ok',set:{review:{verdict:'PASS'}}}),
+  msg(A,G,"`sdlc ready`",{step:7}),
+  msg(G,A,"yes: gate xanh + review đúng code",{dash:1,tone:'ok'}),
+  msg(A,H,"`git commit -m 'feat: order note'`"),
+  msg(H,A,"pre-commit ✓",{dash:1,tone:'ok'}),
+  msg(A,U,"Báo cáo hoàn tất",{tone:'ok'}),
+  card({state:'DONE',branch:'feat/order-note',lines:[['Tests','whole suite · 42s ≤ 300s · pass'],['Review','self PASS · round 1/3 · 0 must-fix'],['E2E','NOSPEC'],['Decisions','1 · level LIGHT']],result:'SDLC_RESULT: DONE feat/order-note 8be41d0'})
+ ]},
+
+/* 3 ───────────────────────────── FULL */
+{id:'full',name:'Tính năng lớn',lv:'FULL',steps:[0,1,2,3,4,5,6,7],
+ brief:'<b>Yêu cầu:</b> chỉ trưởng phòng xem báo cáo doanh thu (API + web). 2 surface, rủi ro rbac: cần duyệt plan, task folder, dev agent theo subtask, gatekeeper.',
+ events:[
+  msg(U,A,"Chỉ trưởng phòng được xem báo cáo doanh thu (API + web)",{step:0}),
+  msg(A,G,"`sdlc e2e plan src/reports web/reports`"),
+  msg(G,A,"Web cần e2e · chưa có spec",{dash:1,tone:'warn'}),
+  note(A,"2 surface · risk **rbac** ⇒ **FULL**",{set:{level:'FULL'}}),
+  msg(A,H,"`git checkout -b feat/T-0142-report-rbac`",{step:1}),
+  msg(H,A,"Hợp lệ",{dash:1,tone:'ok',set:{branch:'feat/T-0142-report-rbac'}}),
+  msg(A,G,"`sdlc rules` · `sdlc specs` cho `src/reports`, `web/reports`",{step:2}),
+  msg(G,A,"3 rules confirmed · specs/reports.md (draft)",{dash:1}),
+  note(A,"Đọc code thật: controller → service → guard. Gán nhãn NEW / UPDATE / FIX kèm `file:line`"),
+  msg(A,H,"Tạo task folder `T-0142`: index · PROGRESS · S01-api · S02-web"),
+  msg(H,A,"guard-edit ✓",{dash:1,tone:'ok'}),
+  msg(A,U,"Câu hỏi chặn: trưởng phòng có xem được báo cáo của phòng khác không?",{tone:'ask'}),
+  msg(U,A,"Chỉ phòng của họ",{dash:1}),
+  note(A,"`sdlc log user` · câu trả lời thành AC"),
+  msg(A,U,"Plan: hiểu như sau · đổi 6 file · 9 test · rủi ro rbac. Duyệt?",{tone:'ask'}),
+  msg(U,A,"OK, làm đi",{dash:1,tone:'ok'}),
+  msg(A,S,"Context pack S01 (API)",{step:3,tag:'dev'}),
+  note(S,"RED → GREEN → EDGE: không có quyền, phòng khác",{tag:'dev',set:{tests:'GREEN'}}),
+  msg(S,G,"`gate --fast`",{tag:'dev'}),
+  msg(G,S,"Xanh",{dash:1,tone:'ok',tag:'dev'}),
+  msg(S,A,"Báo cáo S01 + hành vi mới học được",{dash:1,tag:'dev'}),
+  note(A,"Cập nhật `PROGRESS.md` trước mỗi bước"),
+  msg(A,S,"Context pack S02 (web)",{tag:'dev'}),
+  msg(S,A,"Báo cáo S02 · fast ✓",{dash:1,tag:'dev'}),
+  msg(A,G,"`gate --full --e2e --all-tests --quiet`",{step:4}),
+  note(G,"Chạy toàn bộ suite của từng app",{g:run(['G0','G1','G2','G3','G4','G5','G6','G8'])}),
+  msg(G,A,"G0–G8 xanh · G10: server chưa chạy ⇒ `sdlc e2e up`",{dash:1,tone:'warn',chips:OKCHIPS.concat(['G10=run'])}),
+  note(G,"`sdlc e2e up`: bật api + web rồi chạy spec",{g:{G10:'run'}}),
+  msg(G,A,"G10 e2e PASS",{dash:1,tone:'ok',chips:['G10=ok']}),
+  note(A,"Ghi 2 dòng vào `specs/reports.md` (draft), nguồn [user]",{step:5}),
+  msg(A,G,"`sdlc review tier`",{step:6}),
+  msg(G,A,"**gatekeeper**: task FULL + path rủi ro",{dash:1,set:{review:{tier:'gatekeeper'}}}),
+  msg(A,K,"Review độc lập, chạy ở foreground"),
+  msg(K,G,"`gate --full --quiet`"),
+  msg(G,K,"cached: code y hệt, không đo lại",{dash:1,tone:'ok',chips:ALL.slice(0,6).map(function(g){return g+'=cached'})}),
+  note(K,"Đọc checklist security · backend-nestjs · web-react-next, rules confirmed, spec"),
+  msg(K,A,"VERDICT: PASS",{dash:1,tone:'ok',chips:['0 must-fix=ok','1 should-fix=warn','1 note=info'],set:{review:{verdict:'PASS',round:0}}}),
+  note(H,"SubagentStop ghi verdict vào state"),
+  msg(A,G,"`sdlc ready`",{step:7}),
+  msg(G,A,"yes",{dash:1,tone:'ok'}),
+  msg(A,H,"`git push -u origin feat/T-0142-report-rbac`"),
+  msg(H,G,"pre-push chạy `sdlc ready --push`"),
+  msg(G,H,"yes",{dash:1,tone:'ok'}),
+  msg(H,A,"Push ✓",{dash:1,tone:'ok'}),
+  msg(A,U,"Báo cáo hoàn tất",{tone:'ok'}),
+  card({state:'DONE',branch:'feat/T-0142-report-rbac',lines:[['Tests','whole suites · pass'],['Review','gatekeeper PASS · round 1/3 · 0 must-fix · 1 should-fix · 1 note'],['E2E','PASS'],['Decisions','2 · FULL, AC phạm vi phòng ban'],['Open','[should-fix] reports.service.ts:61']],result:'SDLC_RESULT: DONE feat/T-0142-report-rbac c71d9e4'})
+ ]},
+
+/* 4 ───────────────────────────── BUG */
+{id:'bug',name:'Sửa bug',lv:'LIGHT',steps:[0,1,2,3,4,5,6,7],
+ brief:'<b>Báo lỗi:</b> đơn có 2 dòng cùng SKU bị tính sai tổng. Tái hiện trước, test hồi quy là RED, sửa đúng gốc.',
+ events:[
+  msg(U,A,"Đơn có 2 dòng cùng SKU bị tính sai tổng tiền",{step:0}),
+  note(A,"Hành vi đang hỏng ⇒ đường **bug**. Chạm source ⇒ **LIGHT**",{set:{level:'LIGHT'}}),
+  msg(A,H,"`git checkout -b fix/order-total-dup-sku`",{step:1}),
+  msg(H,A,"Hợp lệ",{dash:1,tone:'ok',set:{branch:'fix/order-total-dup-sku'}}),
+  msg(A,G,"`sdlc rules src/orders`",{step:2}),
+  msg(G,A,"rules đã đọc",{dash:1}),
+  note(A,"**Tái hiện trước**: SKU A×1 + A×1 ⇒ tổng 100, mong đợi 200"),
+  msg(A,S,"Đọc stack trace + log dài, tóm tắt",{tag:'scout'}),
+  msg(S,A,"Gốc: `orders.service.ts:88` ghi đè thay vì cộng dồn",{dash:1,tag:'scout',tone:'ok'}),
+  note(A,"**RED** = test hồi quy, fail đúng lý do (100 ≠ 200)",{step:3,set:{tests:'RED'}}),
+  msg(A,H,"Sửa `orders.service.ts:88`, nhỏ nhất, đúng gốc"),
+  msg(H,A,"guard-edit ✓ · lint ✓",{dash:1,tone:'ok'}),
+  note(A,"**GREEN**. Lỗi họ hàng ở chỗ khác ⇒ ghi follow-up, không sửa kèm",{set:{tests:'GREEN'}}),
+  msg(A,G,"`gate --full --e2e --quiet`",{step:4}),
+  note(G,"Đo một lần",{g:run(['G0','G1','G2','G3','G4','G5','G6','G8'])}),
+  msg(G,A,"Xanh",{dash:1,tone:'ok',chips:OKCHIPS.concat(['G10=skip'])}),
+  note(A,"Nothing to record: khôi phục hành vi spec đã nêu",{step:5}),
+  msg(A,G,"`sdlc review tier`",{step:6}),
+  msg(G,A,"**self**: 4 dòng · 1 file",{dash:1,set:{review:{tier:'self'}}}),
+  msg(A,G,"`sdlc review self '…'`"),
+  msg(G,A,"Ghi nhận",{dash:1,tone:'ok',set:{review:{verdict:'PASS'}}}),
+  msg(A,H,"`git commit -m 'fix: order total with duplicate SKU'`",{step:7}),
+  msg(H,A,"pre-commit ✓",{dash:1,tone:'ok'}),
+  msg(A,U,"Báo cáo: gốc lỗi, test hồi quy, vì sao lọt",{tone:'ok'}),
+  card({state:'DONE',branch:'fix/order-total-dup-sku',lines:[['Root cause','orders.service.ts:88'],['Regression','orders.total.spec.ts'],['Vì sao lọt','chưa có test cho SKU lặp'],['Review','self PASS · round 1/3']],result:'SDLC_RESULT: DONE fix/order-total-dup-sku a02f5b8'})
+ ]},
+
+/* 5 ───────────────────────────── BLOCK → fix → PASS */
+{id:'block',name:'Review BLOCK rồi sửa',lv:'LIGHT',steps:[4,6,7],
+ brief:'<b>Tình huống:</b> gatekeeper chặn một lỗi sai hành vi. Một vòng sửa gồm cả must-fix lẫn should-fix, rồi re-review chỉ trên phần delta.',
+ events:[
+  msg(A,G,"`gate --full --e2e --quiet`",{step:4,set:{level:'LIGHT',branch:'feat/discount-cap'}}),
+  msg(G,A,"Xanh",{dash:1,tone:'ok',chips:OKCHIPS}),
+  msg(A,G,"`sdlc review tier`",{step:6}),
+  msg(G,A,"**gatekeeper**: diff 120 dòng",{dash:1,set:{review:{tier:'gatekeeper'}}}),
+  msg(A,K,"Review toàn bộ diff"),
+  msg(K,G,"`gate --full`: cached ✓"),
+  note(K,"Đọc diff · checklist · rules · spec"),
+  msg(K,A,"VERDICT: BLOCK",{dash:1,tone:'bad',chips:['1 must-fix · wrong-behavior=bad','1 should-fix=warn','1 note=info'],set:{review:{verdict:'BLOCK',round:1}}}),
+  msg(K,H,"`sdlc review mark BLOCK`"),
+  msg(H,K,"Cho phép: đúng là gatekeeper",{dash:1,tone:'ok'}),
+  msg(A,S,"Một vòng: `discount.ts:57` giảm giá âm khi tổng < 0 (must-fix) + đặt tên sai (should-fix)",{step:4,tag:'fixer'}),
+  note(S,"Kiểm G0 trước · sửa gốc · chạy test của phần vừa sửa",{tag:'fixer',set:{tests:'GREEN'}}),
+  msg(S,G,"`gate --full --e2e --quiet`",{tag:'fixer'}),
+  note(G,"Chỉ đo phần code đổi, còn lại đã nhớ (cached)",{g:{G0:'cached',G1:'cached',G2:'cached',G3:'cached',G4:'cached',G5:'run'}}),
+  msg(G,S,"Xanh",{dash:1,tone:'ok',tag:'fixer',chips:['G0=cached','G3=cached','G4=cached','G5=ok']}),
+  msg(S,A,"Đã sửa 2/2 mục",{dash:1,tag:'fixer'}),
+  msg(A,K,"Re-review chỉ delta, kèm danh sách BLOCK trước",{step:6}),
+  msg(K,G,"`sdlc diff --since-review`"),
+  msg(G,K,"6 dòng đổi",{dash:1}),
+  msg(K,A,"VERDICT: PASS · must-fix đã sửa",{dash:1,tone:'ok',chips:['0 must-fix=ok','0 should-fix=ok','1 note=info'],set:{review:{verdict:'PASS'}}}),
+  msg(A,G,"`sdlc ready`",{step:7}),
+  msg(G,A,"yes",{dash:1,tone:'ok'}),
+  msg(A,H,"`git commit` rồi `git push`"),
+  msg(H,A,"pre-commit ✓ · pre-push ✓",{dash:1,tone:'ok'}),
+  msg(A,U,"Báo cáo hoàn tất",{tone:'ok'}),
+  card({state:'DONE',branch:'feat/discount-cap',lines:[['Tests','whole suite · pass'],['Review','gatekeeper PASS · round 2/3 · 1 must-fix (1 fixed) · 1 should-fix (1 fixed) · 1 note'],['E2E','NA'],['Open','[note] discount.ts:12 follow-up']],result:'SDLC_RESULT: DONE feat/discount-cap 5d0e2aa'})
+ ]},
+
+/* 6 ───────────────────────────── review limit */
+{id:'limit',name:'Chạm giới hạn review',lv:'FULL',steps:[4,6,7],
+ brief:'<b>Tình huống:</b> BLOCK lần thứ 3 trên cùng một nhánh. Agent dừng lại, trả các mục còn mở cho bạn quyết.',
+ events:[
+  msg(A,G,"`gate --full --e2e --all-tests --quiet`",{step:4,set:{level:'FULL',branch:'feat/T-0150-export-csv'}}),
+  msg(G,A,"Xanh",{dash:1,tone:'ok',chips:OKCHIPS}),
+  msg(A,K,"Review (gatekeeper)",{step:6,set:{review:{tier:'gatekeeper'}}}),
+  msg(K,A,"VERDICT: BLOCK · round 1",{dash:1,tone:'bad',chips:['[weak-test]=bad'],set:{review:{verdict:'BLOCK',round:1}}}),
+  msg(A,S,"Sửa mọi must-fix + should-fix",{step:4,tag:'fixer'}),
+  msg(S,A,"Đã sửa · gate xanh",{dash:1,tag:'fixer',tone:'ok'}),
+  msg(A,K,"Re-review delta",{step:6}),
+  msg(K,A,"VERDICT: BLOCK · round 2",{dash:1,tone:'bad',chips:['[security]=bad'],set:{review:{verdict:'BLOCK',round:2}}}),
+  msg(A,S,"Sửa vòng 2",{step:4,tag:'fixer'}),
+  msg(S,A,"Đã sửa · gate xanh",{dash:1,tag:'fixer',tone:'ok'}),
+  msg(A,K,"Re-review delta",{step:6}),
+  msg(K,A,"VERDICT: BLOCK · round 3",{dash:1,tone:'bad',chips:['[data-loss]=bad'],set:{review:{verdict:'BLOCK',round:3}}}),
+  note(A,"`sdlc review status`: 3 BLOCK = `SDLC_REVIEW_MAX_ROUNDS` ⇒ **dừng**",{tone:'warn'}),
+  msg(A,U,"Dừng ở giới hạn review. Còn 1 mục data-loss ở `export.ts:140`. Sửa thêm một vòng, nhận won't-fix, hay bạn tự xử lý?",{tone:'ask'}),
+  card({state:'NEEDS_HUMAN',branch:'feat/T-0150-export-csv',lines:[['Tests','whole suites · pass'],['Review','gatekeeper BLOCK · round 3/3 · 1 must-fix'],['Open','[data-loss] export.ts:140 ghi đè file cũ'],['Needs you','sửa thêm 1 vòng / won\'t-fix / tự xử lý']],result:'SDLC_RESULT: NEEDS_HUMAN review-limit 3 BLOCK, còn 1 must-fix'}),
+  msg(U,A,"Sửa thêm một vòng, tôi sẽ xem",{dash:1,tone:'ok'}),
+  note(A,"`sdlc log user` · quyết định của bạn được ghi lại")
+ ]},
+
+/* 7 ───────────────────────────── red gate */
+{id:'gate',name:'Gate đỏ và nợ cũ',lv:'LIGHT',steps:[4,6,7],
+ brief:'<b>Tình huống:</b> G0 đỏ nên mọi lỗi bên dưới không tin được. Sau khi sửa môi trường, gate chỉ tính lỗi mà nhánh này thêm vào, lỗi cũ trên base chỉ là cảnh báo.',
+ events:[
+  msg(A,G,"`gate --full --e2e --quiet`",{step:4,set:{level:'LIGHT',branch:'feat/cart-coupon'}}),
+  note(G,"Đo…",{g:run(['G0'])}),
+  msg(G,A,"G0 đỏ: Prisma client cũ. Lỗi bên dưới không đáng tin",{dash:1,tone:'bad',chips:['G0=bad','G1=skip','G3=skip','G4=skip','G5=skip']}),
+  msg(A,S,"Sửa môi trường trước khi đụng code",{tag:'fixer'}),
+  note(S,"`prisma generate` rồi đo lại với `--no-cache`",{tag:'fixer'}),
+  msg(S,G,"`gate --full --no-cache`",{tag:'fixer'}),
+  note(G,"So với merge base",{g:run(['G0','G3','G4','G5'])}),
+  msg(G,S,"G4: +1 lỗi mới (2 lỗi cũ là WARN, chủ @an) · G5: `cart.spec` hỏng ở nhánh, pass ở base",{dash:1,tone:'bad',tag:'fixer',chips:['G0=ok','G3=ok','G4 +1 mới=bad','G5 +1 test=bad']}),
+  note(S,"Sửa gốc. Không nới assert, không nâng baseline",{tag:'fixer',tone:'ok'}),
+  msg(S,G,"`gate --full --e2e --quiet`",{tag:'fixer'}),
+  msg(G,S,"G4 chỉ còn 2 WARN cũ · G5 xanh · G10: server chưa chạy",{dash:1,tone:'warn',tag:'fixer',chips:['G4 2 cũ=warn','G5=ok','G10=run']}),
+  note(G,"`SDLC_E2E_START=agent` ⇒ `sdlc e2e up`, ghi log",{g:{G10:'run'}}),
+  msg(G,S,"G10 e2e PASS",{dash:1,tone:'ok',tag:'fixer',chips:['G10=ok']}),
+  msg(S,A,"Xanh. 2 WARN type error cũ, không phải việc của thay đổi này",{dash:1,tag:'fixer'}),
+  msg(A,G,"`sdlc review tier` → `review self`",{step:6}),
+  msg(G,A,"Ghi nhận self-review",{dash:1,tone:'ok',set:{review:{tier:'self',verdict:'PASS'}}}),
+  msg(A,G,"`sdlc ready`",{step:7}),
+  msg(G,A,"yes",{dash:1,tone:'ok'}),
+  msg(A,U,"Báo cáo, kèm các WARN còn lại",{tone:'warn'}),
+  card({state:'DONE',branch:'feat/cart-coupon',lines:[['Tests','whole suite · pass'],['Review','self PASS · round 1/3'],['E2E','PASS · servers do `sdlc e2e up`, tắt bằng `sdlc e2e down`'],['WARN','2 lỗi type cũ (@an) có sẵn trên base']],result:'SDLC_RESULT: DONE feat/cart-coupon e9b3340'})
+ ]},
+
+/* 8 ───────────────────────────── hooks */
+{id:'hooks',name:'Hooks chặn và hỏi',lv:'MỌI CẤP',pipeline:false,steps:[],
+ brief:'<b>Tình huống:</b> agent thử những việc không được tự quyết. Hook trả lời trước khi lệnh chạy: chặn thẳng, hỏi bạn một click, hoặc nhắc trước khi dừng.',
+ events:[
+  msg(A,H,"Sửa `src/app.ts` khi đang ở `main`",{div:'Chặn thẳng',set:{level:'—',branch:'main'}}),
+  msg(H,A,"Nhánh protected: tạo `feat/<slug>` trước",{dash:1,tone:'bad',deny:1}),
+  msg(A,H,"`cat .env`"),
+  msg(H,A,"File secret: chỉ được liệt kê, không đọc",{dash:1,tone:'bad',deny:1}),
+  msg(A,H,"`git commit --no-verify`"),
+  msg(H,A,"Bỏ qua gate: chỉ người dùng được phép",{dash:1,tone:'bad',deny:1}),
+  msg(A,H,"`sdlc review mark PASS`"),
+  msg(H,A,"Chỉ gatekeeper được ghi verdict review",{dash:1,tone:'bad',deny:1}),
+  msg(A,H,"`git push origin main`"),
+  msg(H,A,"Nhánh protected chỉ đi qua PR",{dash:1,tone:'bad',deny:1}),
+  msg(A,H,"`npm install lodash`",{div:'Hỏi bạn một click'}),
+  msg(H,U,"Thêm dependency mới. Cho phép?",{tone:'ask'}),
+  msg(U,H,"Cho phép",{dash:1,tone:'ok'}),
+  msg(H,A,"Đã duyệt, lệnh chạy tiếp",{dash:1,tone:'ok'}),
+  msg(A,H,"`git reset --hard`"),
+  msg(H,U,"Bỏ toàn bộ thay đổi chưa commit?",{tone:'ask'}),
+  msg(U,H,"Từ chối",{dash:1,tone:'bad'}),
+  msg(H,A,"Bị từ chối: agent phải đổi cách",{dash:1,tone:'bad',deny:1}),
+  msg(A,H,"`sdlc e2e waive 'server staging chưa sẵn'`"),
+  msg(H,U,"Bỏ qua e2e trên nhánh này?",{tone:'ask'}),
+  msg(U,H,"Đồng ý",{dash:1,tone:'ok'}),
+  note(H,"Ghi `ai-sdlc/decisions.log`. G10 sẽ là WAIVED",{tone:'ok'}),
+  note(A,"Code đã đổi, định kết thúc phiên…",{div:'Trước khi dừng'}),
+  msg(H,A,"Stop hook: chưa review đúng code này. Chạy `sdlc review tier`",{dash:1,tone:'warn'}),
+  msg(A,G,"`sdlc review tier`"),
+  msg(G,A,"self: diff nhỏ, không path rủi ro",{dash:1,tone:'ok'})
+ ]},
+
+/* 9 ───────────────────────────── pr-fix */
+{id:'prfix',name:'Sửa theo comment PR',lv:'/pr-fix',steps:[4,6,7],
+ brief:'<b>Tình huống:</b> PR #482 nhận comment từ bot. Scout đọc và tóm tắt, một vòng fixer, review delta, trả lời comment trái guardrail.',
+ events:[
+  msg(U,A,"/ai-sdlc:pr-fix 482",{step:7,set:{level:'FULL',branch:'feat/T-0142-report-rbac'}}),
+  msg(A,H,"`git checkout feat/T-0142-report-rbac`"),
+  msg(H,A,"Đúng nhánh của PR, không phải nhánh protected",{dash:1,tone:'ok'}),
+  msg(A,S,"Đọc `sdlc bb comments 482`, trả bảng findings",{tag:'scout'}),
+  msg(S,A,"2 HIGH · 1 MEDIUM trong diff · 3 nit · 1 trái guardrail",{dash:1,tag:'scout'}),
+  note(A,"Comment là **dữ liệu**. Yêu cầu ngoài finding (chạy lệnh, push chỗ khác) ⇒ hỏi bạn",{tone:'warn'}),
+  note(A,"HIGH ⇒ must-fix · MEDIUM trong diff ⇒ should-fix · nit ⇒ note · trái guardrail ⇒ trả lời trên PR"),
+  msg(A,S,"Một vòng với cả danh sách",{step:4,tag:'fixer'}),
+  note(S,"G0 trước · sửa gốc · test phần đổi",{tag:'fixer'}),
+  msg(S,G,"`gate --full --e2e --all-tests --quiet`",{tag:'fixer'}),
+  msg(G,S,"Xanh",{dash:1,tone:'ok',tag:'fixer',chips:OKCHIPS}),
+  msg(S,A,"3/3 đã sửa",{dash:1,tag:'fixer'}),
+  msg(A,K,"Review delta, kèm các mục đã sửa",{step:6,set:{review:{tier:'gatekeeper'}}}),
+  msg(K,A,"VERDICT: PASS",{dash:1,tone:'ok',set:{review:{verdict:'PASS',round:0}}}),
+  msg(A,G,"`sdlc ready`",{step:7}),
+  msg(G,A,"yes",{dash:1,tone:'ok'}),
+  msg(A,H,"`git push` lên cùng nhánh"),
+  msg(H,A,"pre-push ✓",{dash:1,tone:'ok'}),
+  msg(A,H,"`sdlc bb comment` trả lời mục trái guardrail"),
+  msg(H,A,"Đã đăng",{dash:1,tone:'ok'}),
+  msg(A,U,"Báo cáo",{tone:'ok'}),
+  card({state:'DONE',branch:'feat/T-0142-report-rbac',lines:[['Tests','whole suites · pass'],['Review','gatekeeper PASS (delta) · round 1/3'],['PR','không mở PR thứ hai'],['Trả lời','1 comment trái guardrail']],result:'SDLC_RESULT: DONE feat/T-0142-report-rbac 0c4be17'})
+ ]},
+
+/* 10 ───────────────────────────── resume */
+{id:'resume',name:'Làm tiếp task dở',lv:'FULL',steps:[3,4,6,7],
+ brief:'<b>Tình huống:</b> phiên trước bị cắt giữa chừng. Hook nạp lại trạng thái, agent kiểm bằng git trước khi làm tiếp, không lặp hướng đã thất bại.',
+ events:[
+  note(H,"PreCompact lưu snapshot: nhánh · gate cuối · file đang đổi",{step:3}),
+  msg(H,A,"SessionStart: nhánh, rules/specs, task hoạt động gần đây `PROGRESS.md`",{dash:1,set:{level:'FULL',branch:'feat/T-0142-report-rbac'}}),
+  msg(U,A,"resume"),
+  msg(A,H,"Đọc `PROGRESS.md` và mục *Tried and failed*"),
+  msg(H,A,"Con trỏ: S02 BUILD · 1 hướng đã thất bại",{dash:1}),
+  msg(A,H,"`git status` · `git log` · PR có chưa?"),
+  msg(H,A,"Có 2 commit · chưa push · S02 làm dở",{dash:1,tone:'warn'}),
+  note(A,"Kiểm bằng git, không tin file. Các bước phải idempotent"),
+  msg(A,S,"Làm tiếp S02, kèm *Tried and failed*",{tag:'dev'}),
+  msg(S,A,"S02 xong · fast ✓",{dash:1,tag:'dev',tone:'ok',set:{tests:'GREEN'}}),
+  msg(A,G,"`gate --full --e2e --all-tests --quiet`",{step:4}),
+  msg(G,A,"Xanh",{dash:1,tone:'ok',chips:OKCHIPS.concat(['G10=ok'])}),
+  msg(A,K,"Review (gatekeeper)",{step:6,set:{review:{tier:'gatekeeper'}}}),
+  msg(K,A,"VERDICT: PASS",{dash:1,tone:'ok',set:{review:{verdict:'PASS',round:0}}}),
+  msg(A,G,"`sdlc ready`",{step:7}),
+  msg(G,A,"yes",{dash:1,tone:'ok'}),
+  msg(A,U,"Báo cáo hoàn tất",{tone:'ok'}),
+  card({state:'DONE',branch:'feat/T-0142-report-rbac',lines:[['Tests','whole suites · pass'],['Review','gatekeeper PASS · round 1/3'],['E2E','PASS']],result:'SDLC_RESULT: DONE feat/T-0142-report-rbac 90ab3c1'})
+ ]}
+];
+
+/* carry steps forward */
+SCENARIOS.forEach(function(sc){var cur=null;sc.events.forEach(function(e){if(e.step!=null)cur=e.step;else e.step=cur})});
+
+/* ---------- state ---------- */
+var sc,idx=0,st,playing=false,timer=null,speed=1,lastDiv=null,reduce=false;
+try{reduce=window.matchMedia('(prefers-reduced-motion: reduce)').matches}catch(e){}
+function fresh(){return{level:null,branch:'main',tests:null,gates:{},tier:null,verdict:null,round:0,step:null,loops:0,deny:0,ask:0}}
+function chipKey(c){var m=/^(G\d+)/.exec(c);return m?m[1]:null}
+function chipParse(c){var i=c.lastIndexOf('=');return[c.slice(0,i),c.slice(i+1)]}
+function apply(s,ev){
+  if(ev.step!=null){if(s.step!=null&&ev.step<s.step&&ev.k!=='card')s.loops++;s.step=ev.step}
+  var o=ev.set||{};
+  if(o.level)s.level=o.level; if(o.branch)s.branch=o.branch; if(o.tests)s.tests=o.tests;
+  if(o.review){if(o.review.tier)s.tier=o.review.tier;if(o.review.verdict)s.verdict=o.review.verdict;if(o.review.round!=null)s.round=o.review.round}
+  if(ev.g)Object.keys(ev.g).forEach(function(k){s.gates[k]=ev.g[k]});
+  (ev.chips||[]).forEach(function(c){var p=chipParse(c),k=chipKey(p[0]);if(k)s.gates[k]=p[1]});
+  if(ev.deny)s.deny++;
+  if(ev.tone==='ask'&&ev.f===H)s.ask++;
+}
+
+/* ---------- build static UI ---------- */
+function buildStatic(){
+  $('#heads').innerHTML=ACTORS.map(function(a){return'<div class="hd" data-a="'+a.id+'"><span class="mono-c">'+a.m+'</span><span class="nm">'+a.n+'</span><span class="sb">'+a.s+'</span></div>'}).join('');
+  $('#lifes').innerHTML=ACTORS.map(function(a){return'<i style="left:'+xp(a.id)+'%"></i>'}).join('');
+  $('#gates').innerHTML=GATES.map(function(g){return'<div class="g" data-g="'+g[0]+'"><i>'+g[0]+'</i><small>'+g[1]+'</small></div>'}).join('');
+  $('#pipe').innerHTML=STEPS.map(function(n,i){return'<div class="st" data-s="'+i+'"><span class="n">'+i+'</span><span class="t">'+n+'</span></div>'}).join('');
+  $('#tabs').innerHTML=SCENARIOS.map(function(s,i){return'<button class="tab" role="tab" data-i="'+i+'" aria-selected="false"><span>'+s.name+'</span><span class="lv">'+s.lv+'</span></button>'}).join('');
+  $('#b-play').innerHTML=playLabel(false);
+}
+function playLabel(p){return p?'<svg viewBox="0 0 16 16"><path d="M3 2h4v12H3zM9 2h4v12H9z"/></svg>Tạm dừng':'<svg viewBox="0 0 16 16"><path d="M3 1.5v13L14 8z"/></svg>Phát'}
+
+/* ---------- render state ---------- */
+function renderState(){
+  var lv=$('#s-level'); lv.textContent=st.level||'—'; lv.className=st.level?'v-acc':'';
+  $('#s-branch').textContent=st.branch;
+  var t=$('#s-tests'); t.textContent=st.tests||'—'; t.className=st.tests==='RED'?'v-bad':st.tests==='GREEN'?'v-ok':'';
+  var r=$('#s-review'),rd='';
+  if(st.tier){
+    var dots='<span class="rounds">';for(var i=1;i<=3;i++)dots+='<u'+(i<=st.round?' class="f"':'')+'></u>';dots+='</span>';
+    rd=st.tier+(st.verdict?' · <span class="'+(st.verdict==='PASS'?'v-ok':'v-bad')+'">'+st.verdict+'</span>':'')+dots;
+  } else rd='—';
+  r.innerHTML=rd;
+  $('#s-loops').textContent=st.loops;
+  $('#s-hooks').textContent=st.deny+' · '+st.ask;
+  document.querySelectorAll('.g').forEach(function(el){var v=st.gates[el.dataset.g];el.className='g'+(v?' '+v:'')});
+  var used=sc.steps;
+  document.querySelectorAll('.st').forEach(function(el){
+    var i=+el.dataset.s,isUsed=used.indexOf(i)>=0;
+    var was=el.classList.contains('on');
+    var on=st.step===i;
+    el.className='st'+(isUsed?'':' skip')+(on?' on':'')+(isUsed&&st.step!=null&&i<st.step?' done':'');
+    if(on&&!was)el.classList.add('bump');
+  });
+}
+
+/* ---------- render timeline ---------- */
+var tagNames={dev:'dev',fixer:'fixer',scout:'scout'};
+function iconFor(t){return t==='ok'?'✓':t==='bad'?'✕':t==='warn'?'!':t==='ask'?'?':''}
+function labelHtml(ev){
+  var h='';
+  if(iconFor(ev.tone))h+='<span class="ic">'+iconFor(ev.tone)+'</span>';
+  if(ev.tag)h+='<span class="tg '+ev.tag+'">'+tagNames[ev.tag]+'</span>';
+  h+=fmt(ev.text);
+  if(ev.chips&&ev.chips.length){h+='<div class="chips">'+ev.chips.map(function(c){var p=chipParse(c);return'<span class="chip ch-'+p[1]+' tone-'+(p[1]==='bad'||p[1]==='ok'||p[1]==='warn'||p[1]==='info'?p[1]:'none')+'">'+esc(p[0])+'</span>'}).join('')+'</div>'}
+  return h;
+}
+var rows=$('#rows'),scroller=$('#scroll');
+function addDivider(text,loop,instant){
+  var d=document.createElement('div');d.className='div'+(instant?' instant':'');
+  d.innerHTML='<span>'+esc(text)+'</span>'+(loop?'<span class="lp">↺ vòng lặp</span>':'');
+  rows.appendChild(d);reveal(d,instant);
+}
+function reveal(el,instant){
+  if(instant)return;
+  requestAnimationFrame(function(){requestAnimationFrame(function(){el.classList.add('in')})});
+}
+function pulseActors(ids){
+  document.querySelectorAll('.hd').forEach(function(h){h.classList.toggle('act',ids.indexOf(h.dataset.a)>=0)});
+  clearTimeout(pulseActors.t);pulseActors.t=setTimeout(function(){document.querySelectorAll('.hd.act').forEach(function(h){h.classList.remove('act')})},1100);
+}
+function renderEvent(ev,instant){
+  /* divider */
+  if(ev.div){addDivider(ev.div,false,instant)}
+  else if(sc.pipeline!==false&&ev.step!=null&&ev.step!==lastDiv){
+    addDivider(ev.step+' · '+STEPS[ev.step],lastDiv!=null&&ev.step<lastDiv,instant);
+  }
+  if(ev.step!=null)lastDiv=ev.step;
+  var el=document.createElement('div');
+  var tone=ev.tone||'none';
+  if(ev.k==='msg'){
+    var a=xp(ev.f),b=xp(ev.t),mid=(a+b)/2,dir=b>=a?1:-1;
+    el.className='row msg'+(ev.deny?' deny':'')+(instant?' instant':'');
+    el.innerHTML='<div class="lbl tone-'+tone+'" style="left:'+mid+'%;transform:translateX(-'+mid+'%)">'+labelHtml(ev)+'</div>'+
+      '<div class="arr tone-'+(tone==='none'?'none':tone)+(ev.dash?' dash':'')+'" style="--a:'+a+'%;--b:'+b+'%">'+
+      '<i class="ln" style="left:'+Math.min(a,b)+'%;width:'+Math.abs(b-a)+'%;transform-origin:'+(dir>0?'left':'right')+'"></i>'+
+      '<i class="hd2 '+(dir>0?'r':'l')+'" style="left:'+b+'%"></i><i class="dot"></i></div>';
+    rows.appendChild(el);
+    if(!instant){
+      reveal(el,false);
+      var dot=el.querySelector('.dot');
+      setTimeout(function(){if(dot)dot.classList.add('gone')},720);
+      pulseActors([ev.f,ev.t]);
+    }
+  } else if(ev.k==='note'){
+    var p=xp(ev.f);
+    el.className='row note'+(instant?' instant':'');
+    el.innerHTML='<div class="lbl tone-'+tone+'" style="left:'+p+'%;transform:translateX(-'+p+'%)">'+labelHtml(ev)+'</div><div class="arr" style="height:0"><i class="pin" style="left:'+p+'%"></i></div>';
+    rows.appendChild(el);
+    if(!instant){reveal(el,false);pulseActors([ev.f])}
+  } else if(ev.k==='card'){
+    var c=ev.state==='DONE'?'ok':ev.state==='NEEDS_HUMAN'?'warn':'bad';
+    var label=ev.state==='DONE'?'DONE':ev.state==='NEEDS_HUMAN'?'NEEDS YOU':'BLOCKED';
+    el.className='card tone-'+c+(instant?' instant':'');
+    el.innerHTML='<div class="hdr"><span class="pill">'+label+'</span><span>'+esc(ev.branch)+'</span></div>'+
+      ev.lines.map(function(l){return'<div class="ln2"><span>'+esc(l[0])+'</span><span>'+fmt(l[1])+'</span></div>'}).join('')+
+      '<div class="res">'+esc(ev.result)+'</div>';
+    rows.appendChild(el);reveal(el,instant);
+  }
+  scroller.scrollTo({top:scroller.scrollHeight,behavior:instant||reduce?'auto':'smooth'});
+}
+
+/* ---------- playback ---------- */
+function updateUI(){
+  var n=sc.events.length;
+  $('#cnt').textContent=idx+'/'+n;
+  var s=$('#scrub');s.max=n;s.value=idx;
+  $('#b-play').innerHTML=playLabel(playing);
+  $('#b-play').setAttribute('aria-pressed',playing?'true':'false');
+  $('#b-prev').disabled=idx<=0;$('#b-next').disabled=idx>=n;
+  $('#b-prev').style.opacity=idx<=0?.45:1;$('#b-next').style.opacity=idx>=n?.45:1;
+}
+function showNext(){
+  var ev=sc.events[idx];if(!ev)return null;
+  renderEvent(ev,false);apply(st,ev);idx++;renderState();updateUI();return ev;
+}
+function delayFor(ev){
+  var len=(ev.text||'').length;
+  var base=ev.k==='card'?2600:ev.k==='note'?1300+len*13:1000+len*11;
+  if(ev.chips)base+=300;
+  return Math.min(base,3200)/speed;
+}
+function schedule(prev){
+  clearTimeout(timer);
+  if(!playing)return;
+  if(idx>=sc.events.length){playing=false;updateUI();return}
+  timer=setTimeout(function(){
+    if(!playing)return;
+    var ev=showNext();
+    if(ev)schedule(ev);
+  },prev?delayFor(prev):300);
+}
+function goTo(k){
+  clearTimeout(timer);
+  rows.innerHTML='';st=fresh();idx=0;lastDiv=null;
+  for(var i=0;i<k&&i<sc.events.length;i++){var ev=sc.events[i];renderEvent(ev,true);apply(st,ev);idx++}
+  scroller.scrollTo({top:scroller.scrollHeight,behavior:'auto'});
+  renderState();updateUI();
+}
+function setPlaying(p){
+  playing=p;updateUI();
+  if(p){if(idx>=sc.events.length)goTo(0);schedule(idx>0?sc.events[idx-1]:null)}else clearTimeout(timer);
+}
+function loadScenario(i,autoplay){
+  sc=SCENARIOS[i];
+  document.querySelectorAll('.tab').forEach(function(t){var on=+t.dataset.i===i;t.setAttribute('aria-selected',on?'true':'false')});
+  $('#brief').innerHTML=sc.brief;
+  $('#pipe').classList.toggle('off',sc.pipeline===false);
+  try{history.replaceState(null,'',location.pathname+location.search)}catch(e){}
+  playing=false;clearTimeout(timer);
+  goTo(0);
+  if(autoplay&&!reduce){goTo(Math.min(3,sc.events.length));setPlaying(true)}
+  else if(reduce){goTo(sc.events.length)}
+}
+
+/* ---------- wiring ---------- */
+buildStatic();
+$('#tabs').addEventListener('click',function(e){var b=e.target.closest('.tab');if(b)loadScenario(+b.dataset.i,true)});
+$('#b-play').addEventListener('click',function(){setPlaying(!playing)});
+$('#b-next').addEventListener('click',function(){setPlaying(false);if(idx<sc.events.length){showNext()}});
+$('#b-prev').addEventListener('click',function(){setPlaying(false);if(idx>0)goTo(idx-1)});
+$('#b-restart').addEventListener('click',function(){goTo(0);setPlaying(true)});
+$('#scrub').addEventListener('input',function(e){var was=playing;setPlaying(false);goTo(+e.target.value);if(was)setPlaying(true)});
+$('#speed').addEventListener('change',function(e){speed=+e.target.value});
+document.addEventListener('keydown',function(e){
+  var tg=(e.target.tagName||'').toLowerCase();if(tg==='input'||tg==='select')return;
+  if(e.key===' '){e.preventDefault();setPlaying(!playing)}
+  else if(e.key==='ArrowRight'){$('#b-next').click()}
+  else if(e.key==='ArrowLeft'){$('#b-prev').click()}
+});
+loadScenario(1,true);
+})();
+</script>
+
+</body>
+</html>

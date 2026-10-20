@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.14.2 — 2026-10-20
+- **`testdb` overrides Prisma's `directUrl` too.** The Prisma CLI (migrate, reset, db push) connects through `directUrl` when the datasource has one;
+  `testdb create` set only the `url` variable, so its `migrate deploy` ran against the **dev** DB and the test DB was never created (and `refresh`
+  would have reset the dev DB). `create`, `refresh` and `plan` now set, check and write both variables; the test env file carries both;
+  `safe_target` checks the direct URL's host and name as well; a declared but undefined direct variable points at the test URL, never left unset.
+- `testdb create` keeps an `SDLC_E2E_NOTE` the project already wrote instead of overwriting it.
+
 ## 0.14.1 — 2026-10-20
 - `SDLC_SUITE_BUDGET` is said to be what it is: the time under which G5 runs a suite whole **by itself**, not a limit. A related-tests G5 line now ends
   with "--all-tests when this change needs it"; `verify.md` tells the agent to run the whole suite however long it takes when the change needs it (logged;

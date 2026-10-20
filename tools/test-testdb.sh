@@ -12,7 +12,7 @@ not_in() { if printf '%s\n' "$3" | grep -qF -- "$2"; then echo "FAIL  $1"; rc=1;
 
 mkdir -p "$T/bin" && cat > "$T/bin/npx" <<'EOF2'
 #!/usr/bin/env bash
-printf '%s | %s\n' "$*" "${DATABASE_URL:-}" >> "$NPX_LOG"
+printf '%s | %s | direct=%s\n' "$*" "${DATABASE_URL:-}" "${DIRECT_URL:-}" >> "$NPX_LOG"
 case "$*" in *"migrate deploy"*) echo "All migrations have been successfully applied." ;; *"db seed"*) echo "seeded" ;; esac
 EOF2
 chmod +x "$T/bin/npx"; export PATH="$T/bin:$PATH" NPX_LOG="$T/npx.log"
@@ -139,5 +139,23 @@ printf 'datasource db {\n  provider = "sqlite"\n  url      = env("DATABASE_URL")
 printf 'DATABASE_URL="file:./dev.db"\n' > backend/.env
 out="$(bash "$CORE/gate/testdb.sh" plan 2>&1)"; ec=$?
 check "sqlite: the test DB is a sibling file" 0 'test DB:  file:./dev_e2e.db' "$ec" "$out"
+
+# directUrl: the Prisma CLI (migrate, reset) connects through it, so the test DB must override it too — else migrate hits the dev DB.
+printf 'datasource db {\n  provider  = "postgresql"\n  url       = env("DATABASE_URL")\n  directUrl = env("DIRECT_URL")\n}\n' > backend/prisma/schema.prisma
+printf 'DATABASE_URL="postgresql://app:pw@localhost:6543/shop?pgbouncer=true"\nDIRECT_URL="postgresql://app:pw@localhost:5432/shop"\n' > backend/.env
+rm -f backend/.env.e2e; : > "$NPX_LOG"
+grep -v '^SDLC_E2E_NOTE=' ai-sdlc/sdlc.config.sh > "$T/cfg" && cat "$T/cfg" > ai-sdlc/sdlc.config.sh && echo 'SDLC_E2E_NOTE="own servers, see SD-x"' >> ai-sdlc/sdlc.config.sh
+out="$(bash "$CORE/gate/testdb.sh" create backend 2>&1)"; ec=$?
+check "directUrl: create migrates through the test direct URL" 0 'migrate deploy .*\| direct=postgresql://app:pw@localhost:5432/shop_e2e$' "$ec" "$(cat "$NPX_LOG")"
+check "directUrl: the test env file sets both URLs" 0 "^DIRECT_URL='postgresql://app:pw@localhost:5432/shop_e2e'$" 0 "$(cat backend/.env.e2e)"
+check "directUrl: the pooled URL keeps its own port and params" 0 "^DATABASE_URL='postgresql://app:pw@localhost:6543/shop_e2e\?pgbouncer=true'$" 0 "$(cat backend/.env.e2e)"
+check "create keeps an e2e note the project wrote" 0 '^SDLC_E2E_NOTE="own servers, see SD-x"$' 0 "$(grep SDLC_E2E_NOTE ai-sdlc/sdlc.config.sh)"
+printf "DATABASE_URL='postgresql://app:pw@localhost:6543/shop_e2e?pgbouncer=true'\nDIRECT_URL='postgresql://app:pw@localhost:5432/shop'\n" > backend/.env.e2e; : > "$NPX_LOG"
+out="$(bash "$CORE/gate/testdb.sh" refresh backend 2>&1)"; ec=$?
+check "directUrl: refresh refuses an env file whose direct URL is another database" 1 'refused: backend/.env.e2e points at another database' "$ec" "$out"
+[ -s "$NPX_LOG" ] && { echo "FAIL  a refused refresh ran prisma"; rc=1; } || echo "PASS  a refused refresh runs nothing"
+printf 'DATABASE_URL="postgresql://app:pw@localhost:6543/pool"\nDIRECT_URL="postgresql://app:pw@localhost:5432/shop"\n' > backend/.env
+out="$(APP_backend_TESTDB_NAME=shop bash "$CORE/gate/testdb.sh" create backend 2>&1)"; ec=$?
+check "directUrl: create refuses a test DB named like the dev direct DB" 1 'refused: the test DB would be the dev DB' "$ec" "$out"
 
 exit $rc

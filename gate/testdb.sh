@@ -28,6 +28,8 @@ schema_of() { printf '%s' "${PRISMA_SCHEMA:-$(adir "$1")/prisma/schema.prisma}";
 in_dir() { local d; d="$(adir "$1")"; if [ "$d" = . ]; then printf '%s' "$2"; else printf '%s' "${2#"$d"/}"; fi; }   # repo path → path inside the app dir
 provider_of() { awk '/^[[:space:]]*datasource[[:space:]]/{f=1} f && /provider[[:space:]]*=/{gsub(/.*=[[:space:]]*"|".*/, ""); print; exit}' "$1"; }
 urlvar_of() { awk '/^[[:space:]]*datasource[[:space:]]/{f=1} f && /^[[:space:]]*url[[:space:]]*=/{ if ($0 ~ /env\(/) { gsub(/.*env\([[:space:]]*"|".*/, ""); print } exit }' "$1"; }
+# The Prisma CLI (migrate, reset, db push) connects through directUrl when the datasource has one — a test DB must override it too.
+directvar_of() { awk '/^[[:space:]]*datasource[[:space:]]/{f=1} f && /^[[:space:]]*}/{exit} f && /^[[:space:]]*directUrl[[:space:]]*=/{ if ($0 ~ /env\(/) { gsub(/.*env\([[:space:]]*"|".*/, ""); print } exit }' "$1"; }
 env_file_of() { # <app> → the env file that defines the dev URL (first that has it)
   local app="$1" var="$2" d f; d="$(adir "$app")"
   f="$(ev "$app" DB_ENV_FILE)"; [ -n "$f" ] && { printf '%s' "$f"; return; }
@@ -80,7 +82,7 @@ start_cmd() { # <app> → the npm script that starts its dev server
   done
   printf '<the command that starts %s>' "$1"
 }
-resolve() { # <app> → sets SCHEMA PROVIDER VAR ENVF DEV_URL TEST_NAME TEST_URL TEST_ENV, or prints why not and returns 3
+resolve() { # <app> → sets SCHEMA PROVIDER VAR ENVF DEV_URL TEST_NAME TEST_URL TEST_ENV DVAR DEV_DIRECT TEST_DIRECT, or prints why not and returns 3
   local app="$1"
   has_prisma "$app" || { echo "$app: no Prisma schema (pack prisma, $(schema_of "$app")) — set up its test database by hand (README › Test database)"; return 3; }
   SCHEMA="$(schema_of "$app")"; PROVIDER="$(provider_of "$SCHEMA")"; VAR="$(urlvar_of "$SCHEMA")"
@@ -93,18 +95,30 @@ resolve() { # <app> → sets SCHEMA PROVIDER VAR ENVF DEV_URL TEST_NAME TEST_URL
   TEST_NAME="$(ev "$app" TESTDB_NAME)"; [ -z "$TEST_NAME" ] && TEST_NAME="$(U="$DEV_URL" url db)_e2e"
   TEST_URL="$(U="$DEV_URL" url with-db "$TEST_NAME")"
   TEST_ENV="$(adir "$app")/$ENV_NAME"; TEST_ENV="${TEST_ENV#./}"
+  DVAR="$(directvar_of "$SCHEMA")"; DEV_DIRECT=""; TEST_DIRECT=""
+  if [ -n "$DVAR" ]; then
+    local f; f="$(env_file_of "$app" "$DVAR")"; [ -n "$f" ] && DEV_DIRECT="$(read_var "$f" "$DVAR")"
+    case "$DEV_DIRECT" in *'${'*) echo "$app: $DVAR in $f is built from other variables — set it up by hand"; return 3 ;; esac
+    # Never left unset: Prisma would then load the dev value from the app's env file and migrate the dev DB.
+    if [ -n "$DEV_DIRECT" ]; then TEST_DIRECT="$(U="$DEV_DIRECT" url with-db "$TEST_NAME")"; else TEST_DIRECT="$TEST_URL"; fi
+  fi
 }
-prisma_in() { # <app> <url> <args...> — runs prisma in the app dir with the datasource variable set to <url>
+prisma_in() { # <app> <url> <args...> — runs prisma in the app dir with the datasource variable set to <url> (and directUrl's to the test DB)
   local app="$1" u="$2"; shift 2
-  (cd "$(adir "$app")" && env "$VAR=$u" npx --no-install prisma "$@" --schema "$(in_dir "$app" "$SCHEMA")")
+  (cd "$(adir "$app")" && env "$VAR=$u" ${DVAR:+"$DVAR=$TEST_DIRECT"} npx --no-install prisma "$@" --schema "$(in_dir "$app" "$SCHEMA")")
 }
-mask_out() { awk -v a="$DEV_URL" -v b="$TEST_URL" '{ while ((i = index($0, a)) > 0) $0 = substr($0, 1, i - 1) "<dev url>" substr($0, i + length(a))
-                                                       while ((i = index($0, b)) > 0) $0 = substr($0, 1, i - 1) "<test url>" substr($0, i + length(b)); print }'; }
+mask_out() { awk -v a="$DEV_URL" -v b="$TEST_URL" -v c="$DEV_DIRECT" -v d="$TEST_DIRECT" '
+  function m(s, r) { if (s == "") return; while ((i = index($0, s)) > 0) $0 = substr($0, 1, i - 1) r substr($0, i + length(s)) }
+  { m(a, "<dev url>"); m(b, "<test url>"); m(c, "<dev direct url>"); m(d, "<test direct url>"); print }'; }
 safe_target() { # refuses a test DB that is not local, or named like the dev DB
   local h; h="$(U="$TEST_URL" url host)"
   local_host "$h" || { echo "refused: the database host '$h' is not local (allowed: localhost 127.0.0.1 ::1 host.docker.internal ${SDLC_TESTDB_HOSTS:-}) — add it to SDLC_TESTDB_HOSTS only if it is a test server"; return 1; }
   printf '%s' "$TEST_NAME" | grep -qE '^[A-Za-z0-9_]+$' || { echo "refused: test DB name '$TEST_NAME' — use letters, digits and _"; return 1; }
   [ "$TEST_NAME" != "$(U="$DEV_URL" url db)" ] || { echo "refused: the test DB would be the dev DB ($TEST_NAME)"; return 1; }
+  [ -n "$DEV_DIRECT" ] || return 0
+  h="$(U="$TEST_DIRECT" url host)"
+  local_host "$h" || { echo "refused: the $DVAR host '$h' is not local (allowed: localhost 127.0.0.1 ::1 host.docker.internal ${SDLC_TESTDB_HOSTS:-})"; return 1; }
+  [ "$TEST_NAME" != "$(U="$DEV_DIRECT" url db)" ] || { echo "refused: the test DB would be the dev DB ($TEST_NAME, through $DVAR)"; return 1; }
 }
 migrate_seed() { # <app> → migrate (creates the DB when missing) and seed
   local app="$1" d mig out
@@ -128,6 +142,7 @@ case "$sub" in
       if ! resolve "$app"; then continue; fi
       echo "$app: $PROVIDER · $VAR from $ENVF"
       echo "  dev DB:   $(U="$DEV_URL" url mask)"
+      [ -z "$DVAR" ] || echo "  $DVAR (used by migrations): test $(U="$TEST_DIRECT" url mask)"
       if [ -f "$TEST_ENV" ]; then echo "  test DB:  $(U="$TEST_URL" url mask) — set up ($TEST_ENV)"
       else echo "  test DB:  $(U="$TEST_URL" url mask) — not created yet ⇒ bash ai-sdlc/bin/sdlc testdb create $app"; fi
       safe_target >/dev/null || echo "  $(safe_target)"
@@ -144,14 +159,15 @@ case "$sub" in
     migrate_seed "$app" || exit 1
     { printf '# Test database for e2e — written by `sdlc testdb create`, local only. Start a server on it with:\n'
       printf '#   bash ai-sdlc/bin/sdlc testdb run %s -- %s\n' "$app" "$(start_cmd "$app")"
-      printf "%s='%s'\n" "$VAR" "$(printf '%s' "$TEST_URL" | sed "s/'/'\\\\''/g")"; } > "$TEST_ENV"
+      printf "%s='%s'\n" "$VAR" "$(printf '%s' "$TEST_URL" | sed "s/'/'\\\\''/g")"
+      [ -z "$DVAR" ] || printf "%s='%s'\n" "$DVAR" "$(printf '%s' "$TEST_DIRECT" | sed "s/'/'\\\\''/g")"; } > "$TEST_ENV"
     chmod 600 "$TEST_ENV"
     git check-ignore -q "$TEST_ENV" 2>/dev/null || { printf '%s\n' "/$TEST_ENV" >> "$(git rev-parse --git-path info/exclude)"; echo "  $TEST_ENV added to .git/info/exclude"; }
     apps=" ${SDLC_TESTDB_APPS:-} "; case "$apps" in *" $app "*) ;; *) apps="$apps$app" ;; esac
     apps="$(printf '%s' "$apps" | tr -s ' ' | sed 's/^ //; s/ $//')"
     set_config SDLC_E2E_DB dedicated
     set_config SDLC_TESTDB_APPS "$apps"
-    set_config SDLC_E2E_NOTE "e2e runs on the test DB: stop the dev $app server, then run  bash ai-sdlc/bin/sdlc e2e up  (or: bash ai-sdlc/bin/sdlc testdb run $app -- $(start_cmd "$app"))"
+    [ -n "${SDLC_E2E_NOTE:-}" ] || set_config SDLC_E2E_NOTE "e2e runs on the test DB: stop the dev $app server, then run  bash ai-sdlc/bin/sdlc e2e up  (or: bash ai-sdlc/bin/sdlc testdb run $app -- $(start_cmd "$app"))"
     sc="$(start_cmd "$app")"
     case "$sc" in "<"*) ;; *) [ -z "$(ev "$app" START)" ] && set_config "APP_${app}_START" "$sc" && echo "  APP_${app}_START=\"$sc\" — e2e starts it on the test DB when needed (sdlc e2e up)" ;; esac
     [ -z "${SDLC_E2E_START:-}" ] && set_config SDLC_E2E_START agent
@@ -187,6 +203,7 @@ case "$sub" in
     resolve "$app" || exit 3
     [ -f "$TEST_ENV" ] || { echo "no test DB for $app yet — create it first"; exit 3; }
     rec="$(read_var "$TEST_ENV" "$VAR")"; [ "$rec" = "$TEST_URL" ] || { echo "refused: $TEST_ENV points at another database than $(U="$TEST_URL" url mask)"; exit 1; }
+    if [ -n "$DVAR" ]; then rec="$(read_var "$TEST_ENV" "$DVAR")"; [ "$rec" = "$TEST_DIRECT" ] || { echo "refused: $TEST_ENV points at another database than $(U="$TEST_DIRECT" url mask) through $DVAR"; exit 1; }; fi
     safe_target || exit 1
     echo "$app: wiping the test DB $(U="$TEST_URL" url mask), then migrate + seed"
     out="$(prisma_in "$app" "$TEST_URL" migrate reset --force --skip-generate --skip-seed 2>&1)" || { printf '%s\n' "$out" | mask_out | tail -10; exit 1; }

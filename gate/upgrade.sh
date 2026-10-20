@@ -2,7 +2,8 @@
 # Bring an older ai-sdlc/sdlc.config.sh up to date: propose the settings later versions added, write them only with --apply.
 #   upgrade.sh            show what is missing and the value it would add (nothing is written)
 #   upgrade.sh --apply    append those lines to ai-sdlc/sdlc.config.sh (existing settings are never changed)
-# Covers: G5 related tests (TEST_SCOPED, TEST_ALL_RE, TEST_FILES — 0.10), e2e servers started by the agent (START, SDLC_E2E_START — 0.12).
+# Covers: G5 related tests (TEST_SCOPED, TEST_ALL_RE, TEST_FILES — 0.10), e2e servers started by the agent (START, SDLC_E2E_START — 0.12),
+# an outdated pre-push hook (0.14). SDLC_SUITE_BUDGET (0.14) needs no line: its default (300 s) applies.
 # The test database (0.11) needs a yes and a database: /ai-sdlc:testdb.
 set -uo pipefail
 ROOT="$(git rev-parse --show-toplevel 2>/dev/null)" || { echo "not inside a git repo"; exit 2; }
@@ -67,6 +68,10 @@ case "${SDLC_E2E_DB:-}" in dedicated) ;; *)
   [ "${SDLC_E2E:-auto}" != off ] && for app in ${SDLC_APPS:-}; do case " $(ev "$app" PACKS) " in *" prisma "*)
     note "e2e runs on the dev database (SDLC_E2E_DB=${SDLC_E2E_DB:-unset}) — a separate test DB: /ai-sdlc:testdb (asks first, then creates it)"; break ;; esac; done ;;
 esac
+
+# ── 0.14: the pre-push hook asks sdlc ready (the pushed code must be verified and reviewed) ──
+hp="$(git rev-parse --git-path hooks/pre-push)"
+[ -f "$hp" ] && ! grep -q 'ready --push' "$hp" && note "the pre-push hook predates 0.14 (it does not check sdlc ready) — re-install it: bash ai-sdlc/bin/sdlc install-git-hooks"
 
 if [ -z "$ADD" ]; then echo "config is up to date — nothing to add"
 else

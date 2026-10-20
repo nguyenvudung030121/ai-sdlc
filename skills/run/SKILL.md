@@ -18,13 +18,29 @@ Load only the reference for the step you are on (`references/…` paths are unde
 | 1 | BRANCH | `git checkout <base> && git pull && git checkout -b <prefix><slug>` before editing (hooks block edits on protected branches). | — |
 | 2 | INTAKE | **First run** `bash ai-sdlc/bin/sdlc rules <paths you will touch>` and `… specs <same paths>` and read what they list (code edits are blocked until the rules were read). Read the real code, not docs. Map each AC → test. Ask blocking questions now. `sdlc e2e plan` shows which e2e apply. FULL: also impact analysis + task folder. Bug (existing behavior broken): reproduce first, RED = the regression test. | `references/intake.md` · bug: `references/bug.md` · FULL: `references/change-impact.md`, `references/task-folder.md` |
 | 3 | BUILD | RED → GREEN → EDGE. LIGHT: do it yourself. FULL: one `ai-sdlc:dev` agent per subtask/surface, give it a context pack. | `references/tdd-loop.md` |
-| 4 | VERIFY | **Once, after your last edit:** `sdlc gate --full --e2e --quiet` (FULL: add `--all-tests`) — G5 runs the tests related to the change, then e2e runs automatically when applicable (with `SDLC_E2E_START=agent` it starts the servers itself); read G0 first. Red ⇒ fix and re-run before step 6. A green result is remembered for identical code, so the gatekeeper and later calls do not repeat it. | `references/verify.md` |
+| 4 | VERIFY | **Once, after your last edit:** `sdlc gate --full --e2e --quiet` (FULL: add `--all-tests`) — G5 picks the scope itself: the app's whole suite while it fits `SDLC_SUITE_BUDGET` (the gate measures it), else the tests related to the change unless something calls for the whole suite; then e2e runs automatically when applicable (with `SDLC_E2E_START=agent` it starts the servers itself); read G0 first. Red ⇒ fix and re-run before step 6. A green result is remembered for identical code, so the gatekeeper and later calls do not repeat it. | `references/verify.md` |
 | 5 | RECORD | LIGHT/FULL. The task added or changed product behavior, or the user stated a rule or answered a business question ⇒ draft lines in `ai-sdlc/specs/`, each with its source; no spec covers the paths yet ⇒ create one (`sdlc specs new`). Skip **only** for a refactor, a fix restoring behavior a spec or test already states, styling/copy, dependency/config or tests-only changes — and say which: "nothing to record: refactor". | `references/record-specs.md` |
-| 6 | REVIEW | LIGHT/FULL, once the gate is green (WARN lines are fine): `sdlc review tier`. **`self`** (small, low-risk diff — a mechanical rule: ≤ 40 source lines in ≤ 2 files, no risky path, no confirmed spec, no FULL task) ⇒ read your diff against `sdlc checklist self-review`, then `sdlc review self "<what you checked>"` (logged). **`gatekeeper`** ⇒ spawn the `ai-sdlc:gatekeeper` agent (independent context) and wait for it — not in the background; a hook records its verdict. Unsure on any checklist line ⇒ gatekeeper anyway. BLOCK ⇒ fix (or `ai-sdlc:fixer`) and repeat 4-6. | `checklists/self-review.md` |
-| 7 | HAND-OFF | Commit on the feature branch. PR only if `SDLC_PR=bitbucket` or the user asks. List this branch's decisions (`sdlc log`) in the report. Bot review comments ⇒ `ai-sdlc:fixer`. | `references/pr-bitbucket.md` · `references/review-fix.md` |
+| 6 | REVIEW | LIGHT/FULL, once the gate is green (WARN lines are fine): `sdlc review tier`. **`self`** (small, low-risk diff — a mechanical rule: ≤ 40 source lines in ≤ 2 files, no risky path, no confirmed spec, no FULL task) ⇒ read your diff against `sdlc checklist self-review`, then `sdlc review self "<what you checked>"` (logged). **`gatekeeper`** ⇒ spawn the `ai-sdlc:gatekeeper` agent (independent context) and wait for it — not in the background; a hook records its verdict. Unsure on any checklist line ⇒ gatekeeper anyway. **BLOCK** ⇒ one fix round (you or `ai-sdlc:fixer`) for every must-fix *and* should-fix item, then repeat 4-6 (the re-review covers the delta). `sdlc review status` shows the round: at `SDLC_REVIEW_MAX_ROUNDS` (3) BLOCKs stop — status card, `NEEDS_HUMAN review-limit`, the open items and the options. **PASS with should-fix items** ⇒ no round for them alone (a round re-runs the gate and a review); list them as left for later. | `checklists/self-review.md` |
+| 7 | HAND-OFF | `sdlc ready` must say yes (a green gate and a review on exactly this code; it reads state, runs nothing — the pre-push hook and `bb create-pr` ask it too). Commit on the feature branch. PR only if `SDLC_PR=bitbucket` or the user asks. Finish with the status card. Bot review comments ⇒ `ai-sdlc:fixer`. | `references/pr-bitbucket.md` · `references/review-fix.md` |
 
 Agents that judge or write (`ai-sdlc:dev`, `ai-sdlc:gatekeeper`, `ai-sdlc:fixer`) inherit the session model — the user controls it with `/model` or `CLAUDE_CODE_SUBAGENT_MODEL`.
 `ai-sdlc:scout` (read-only, Haiku) does mechanical reading: PR comments, long logs, "does the repo already have X". Use it so raw output stays out of your context.
+
+## Status card (every time you stop or finish — the user reads this, not the log)
+
+```
+<✅ DONE | ⏸ NEEDS YOU | ⛔ BLOCKED>  <branch>
+Tests:     <whole suite | related tests> — <why, from the G5 line> · <passed / failing>
+Review:    <gatekeeper | self> <PASS | BLOCK> · round <n>/3 · <n> must-fix · <n> should-fix (<n> fixed) · <n> note
+E2E:       <PASS | WAIVED | NOSPEC | NA | …>
+Decisions: <this branch's `sdlc log` lines, or none>
+Open:      <label> file:line — problem        (must-fix and should-fix left; omit when empty)
+Needs you: <the one question, with the options>   (only when stopped for the user)
+SDLC_RESULT: DONE <branch> <commit> | NEEDS_HUMAN <reason> <why> | BLOCKED step=<n> <why>
+```
+Labels are the gatekeeper's (`[wrong-behavior]` `[security]` `[data-loss]` `[broken-contract]` `[weak-test]` `[should-fix]` `[note]`) — never a severity of your own.
+`NEEDS_HUMAN` reasons: `review-limit` · `decision` (a business rule, a must-fix won't-fix, accepting a should-fix) · `e2e-not-ready` · `gate-red` (debt only the user can accept) · `confirm` (rules/specs).
+Write the card in the user's reply language; keep the labels as they are.
 
 ## Context pack (what you hand a subagent — so it does not re-read everything)
 
@@ -34,6 +50,7 @@ relevant checklist names (`sdlc checklists-for-diff`) · what NOT to touch.
 ## Don't repeat work (time and tokens)
 - While building, run **only the test file(s) you wrote or changed**. Lint runs by itself after every edit (hook, for `{files}` linters); typecheck and test suites run in the gate, **once**, after your last edit.
   `gate --fast` is the optional cheap check (env, trace tags, secrets, lint of the branch diff). Never re-run suites "to be sure".
+  Fix rounds work the same way: the tests of what you changed while fixing, then one gate after the last fix — the gate decides whole suite vs related.
 - A green gate is remembered for identical code (`cached`); touching a file without changing it costs nothing. After a fix, only the changed code is measured.
 - Type errors and failing tests that already fail on the base branch are WARN lines naming their owner — not this change's work, not a red gate.
 - Each piece of code is reviewed once: a small, low-risk diff by you (`sdlc review tier` → `self`), the rest by the gatekeeper; after BLOCK → fix, its re-review covers only the delta (`sdlc diff --since-review`). Pass it the earlier BLOCK items.
@@ -43,9 +60,9 @@ relevant checklist names (`sdlc checklists-for-diff`) · what NOT to touch.
 
 | Who | What | How |
 |---|---|---|
-| **User, in chat** | an ambiguous business rule · a PENDING decision · an implied architecture choice · the FULL plan · won't-fix of a CRITICAL/HIGH finding | ask in one message (AskUserQuestion when there are options); `sdlc log user "<what>" "<their answer>"` when it shapes the task |
+| **User, in chat** | an ambiguous business rule · a PENDING decision · an implied architecture choice · the FULL plan · won't-fix of a must-fix finding · going on after the review limit | ask in one message (AskUserQuestion when there are options); `sdlc log user "<what>" "<their answer>"` when it shapes the task |
 | **User, one click** | a new dependency · `sdlc e2e waive "<why>"` · `sdlc rules/specs confirm` · `gate … --reset-baseline` · `sdlc testdb refresh` · discarding work or data (`git reset --hard`, `clean -f`, `prisma migrate reset`, DROP) | say in one line what and why, then run it: the hook shows the user a yes/no prompt; the `sdlc` ones log themselves |
-| **You, then tell** | reviewing a small, low-risk diff yourself (`sdlc review self`, logged) · the level when unsure · code vs docs (code wins) · new code follows a confirmed rule that old code breaks (old code ⇒ follow-up) · `--all-tests` when the related run may miss something · starting the e2e servers (`sdlc e2e up`) · LOW/optional findings left for later | decide, say it in one line, `sdlc log agent "<what>" "<why>"` (e2e up logs itself) |
+| **You, then tell** | reviewing a small, low-risk diff yourself (`sdlc review self`, logged) · the level when unsure · code vs docs (code wins) · new code follows a confirmed rule that old code breaks (old code ⇒ follow-up) · `--all-tests` when the related run may miss something · starting the e2e servers (`sdlc e2e up`) · should-fix/note findings left for later after a PASS | decide, say it in one line, `sdlc log agent "<what>" "<why>"` (e2e up logs itself) |
 | **Nobody** | reading or editing `.env*` · `--no-verify`, `SKIP_SDLC_GATE`, `core.hooksPath` · pushing or merging protected branches · editing `ai-sdlc/.state/` or `baseline.env` by hand | the hooks deny these; use the `sdlc` command that does the job |
 
 ## Invariants
@@ -55,4 +72,4 @@ relevant checklist names (`sdlc checklists-for-diff`) · what NOT to touch.
 - Never weaken a test, a guardrail or a baseline to get green. Never bypass hooks/gates yourself.
 - Out-of-scope findings become a follow-up note, not silent extra work.
 - A gate that is not green is never reported as green: name the red lines and say whether they are pre-existing (identical on the base branch). Existing debt is accepted only with the user's yes (`gate --reset-baseline` asks them).
-- Finish with one line: `SDLC_RESULT: DONE <branch> <commit> | NEEDS_HUMAN <why> | BLOCKED step=<n> <why>`.
+- Finish with the status card; its last line is `SDLC_RESULT: DONE <branch> <commit> | NEEDS_HUMAN <reason> <why> | BLOCKED step=<n> <why>`.

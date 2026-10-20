@@ -7,7 +7,7 @@
 | Who codes | you | you | one `dev` agent per subtask, one after another on the task branch — not in worktrees (they check out tracked files only, so the local `ai-sdlc/` is missing, and they branch from the default branch) |
 | Tests | none required | test-first where the app has a runner | test-first + edge branches; impact analysis |
 | Plan approval | no | no | **yes** — present the plan at the end of INTAKE, wait for the user's ok |
-| Gate | `--fast` | `--full --e2e` (tests related to the change) | `--full --e2e --all-tests` (whole suites) |
+| Gate | `--fast` | `--full --e2e` (G5: whole suite within `SDLC_SUITE_BUDGET`, else related tests) | `--full --e2e --all-tests` (whole suites) |
 | Review | no | `sdlc review tier`: a self-review for a small, low-risk diff, else the gatekeeper | gatekeeper |
 | Test tag | — | `@<branch without prefix>` | `@<TASK-ID>-<shortname>` (= branch without prefix) |
 

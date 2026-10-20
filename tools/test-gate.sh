@@ -80,6 +80,7 @@ SDLC_APPS="web"
 SDLC_BASE_BRANCH=main
 SDLC_PROTECTED_BRANCHES="main"
 SDLC_E2E=off
+SDLC_SUITE_BUDGET=off
 APP_web_DIR=web
 APP_web_SRC_RE='\.ts$'
 APP_web_TEST='bash fakejest.sh'
@@ -322,5 +323,117 @@ check "review tier: a FULL task goes to the gatekeeper" 3 'FULL task' "$ec" "$ou
 rm -r ai-sdlc/tasks; echo 'SDLC_SELF_REVIEW="off"' >> ai-sdlc/sdlc.config.sh
 out="$(bash "$CORE/bin/sdlc" review tier 2>&1)"; ec=$?
 check "SDLC_SELF_REVIEW=off sends every change to the gatekeeper" 3 'self-review is off' "$ec" "$out"
+
+# ── G5 suite budget: the gate measures each whole suite and runs it whole while it fits SDLC_SUITE_BUDGET ──────────
+B="$T/budget"; mkdir -p "$B/src" "$B/ai-sdlc" && cd "$B" && git init -q -b main . && git config user.email t@t && git config user.name t
+printf 'ai-sdlc/\n' > .git/info/exclude
+cat > ai-sdlc/sdlc.config.sh <<'CFG'
+SDLC_APPS="app"
+SDLC_BASE_BRANCH=main
+SDLC_PROTECTED_BRANCHES="main"
+SDLC_E2E=off
+APP_app_DIR=.
+APP_app_SRC_RE='\.js$'
+APP_app_TEST_RE='\.test\.js$'
+APP_app_TEST='bash t.sh'
+APP_app_TEST_PARSER='jest'
+APP_app_TEST_SCOPED='bash t.sh --related {files}'
+CFG
+cat > t.sh <<'EOF'
+[ -n "${RAN_LOG:-}" ] && printf '%s\n' "$*" >> "$RAN_LOG"
+echo "Test Suites: 0 failed, 1 passed, 1 total"; echo "Tests:       0 failed, 2 passed, 2 total"
+EOF
+echo "export const one = 1" > src/one.js && git add -A && git commit -qm base && git checkout -qb feat/b
+gate() { : > "$RAN_LOG"; out="$(bash "$CORE/gate/sdlc-gate.sh" "$@" 2>&1)"; ec=$?; }
+echo "export const two = 2" >> src/one.js
+gate --full --no-cache
+check "budget: a suite never measured runs whole once" 0 'G5 \(app · whole suite: suite time not measured yet\)' "$ec" "$out"
+check "budget: the whole run records the suite time" 0 '^[0-9]+ [0-9]+$' 0 "$(cat ai-sdlc/.state/suite-time-app)"
+gate --full --no-cache
+check "budget: a suite within the budget runs whole at every --full" 0 'G5 \(app · whole suite: suite takes [0-9]+s, budget 300s\)' "$ec" "$out"
+check "budget: a whole-suite pass is remembered as whole suites (rank 4)" 0 '^[0-9a-f]+ 4 [0-9]+$' 0 "$(cat ai-sdlc/.state/last-green-tree)"
+echo "900 0" > ai-sdlc/.state/suite-time-app
+gate --full --no-cache
+check "budget: a slower suite runs the related tests and says why" 0 'G5 \(app · related tests — whole suite 900s > budget 300s\)' "$ec" "$out"
+check "budget: the related run gets the changed files" 0 '^--related src/one.js$' 0 "$(cat "$RAN_LOG")"
+check "budget: a related-tests pass is remembered as rank 3" 0 '^[0-9a-f]+ 3 [0-9]+$' 0 "$(cat ai-sdlc/.state/last-green-tree)"
+gate --full --all-tests
+gate --full
+check "a cached --full after a whole-suite pass keeps rank 4" 0 'cached' "$ec" "$out"
+check "the cached run records the remembered rank, not the requested one" 0 '^[0-9a-f]+ 4 [0-9]+$' 0 "$(cat ai-sdlc/.state/last-green-tree)"
+echo "900 0" > ai-sdlc/.state/suite-time-app
+mkdir -p ai-sdlc/specs
+printf -- '---\nstatus: confirmed\nsource: recorded\npaths: src/one.js\n---\n# one\n- RULE one is one [user 2026-10-20]\n' > ai-sdlc/specs/one.md
+echo "export const three = 3" >> src/one.js
+gate --full --no-cache
+check "budget: a slow suite still runs whole when a confirmed spec covers the change" 0 'G5 \(app · whole suite: confirmed spec ai-sdlc/specs/one.md covers the change\)' "$ec" "$out"
+rm -r ai-sdlc/specs; echo "SDLC_SUITE_BUDGET=off" >> ai-sdlc/sdlc.config.sh; rm -f ai-sdlc/.state/suite-time-app
+gate --full --no-cache
+check "SDLC_SUITE_BUDGET=off: related tests, no measuring run" 0 'G5 \(app · related tests\): ' "$ec" "$out"
+
+# ── sdlc ready: tests and review must have measured exactly this code (pre-push and create-pr ask it) ──────────
+D="$T/ready"; mkdir -p "$D/src" "$D/ai-sdlc" && cd "$D" && git init -q -b main . && git config user.email t@t && git config user.name t
+printf 'ai-sdlc/\n' > .git/info/exclude
+cat > ai-sdlc/sdlc.config.sh <<'CFG'
+SDLC_APPS="app"
+SDLC_BASE_BRANCH=main
+SDLC_PROTECTED_BRANCHES="main"
+SDLC_E2E=off
+APP_app_DIR=.
+APP_app_SRC_RE='\.js$'
+APP_app_TEST='true'
+CFG
+echo "export const one = 1" > src/one.js && echo "# readme" > README.md && git add -A && git commit -qm base && git checkout -qb feat/r
+sdlc() { out="$(bash "$CORE/bin/sdlc" "$@" 2>&1)"; ec=$?; }
+echo "# more" >> README.md
+sdlc ready
+check "ready: no source change is ready" 0 'ready: +yes — no source file changed' "$ec" "$out"
+git checkout -q -- README.md; echo "export const two = 2" >> src/one.js
+sdlc ready
+check "ready: code with no gate and no review is not ready" 1 'no green gate --full on this code.*' "$ec" "$out"
+check "ready: says what is missing for the review" 1 'review: +none on this code ⇒ .*review tier' "$ec" "$out"
+bash "$CORE/bin/sdlc" gate --full --quiet >/dev/null 2>&1
+sdlc ready
+check "ready: a green gate without a review is not ready" 1 'tests: +green gate --full on this code .*whole suites' "$ec" "$out"
+sdlc review mark BLOCK
+check "review mark BLOCK counts the round" 0 'round 1 of 3' "$ec" "$out"
+bash "$CORE/bin/sdlc" review mark BLOCK >/dev/null 2>&1   # the SubagentStop hook records the same review again
+sdlc ready
+check "ready: a BLOCK is not ready, and the same review is one round" 1 'review: +BLOCK on this code .*round 1 of 3' "$ec" "$out"
+sdlc review mark PASS
+sdlc ready
+check "ready: green gate + PASS on this code is ready" 0 'ready: +yes$' "$ec" "$out"
+git add -A && git commit -qm two && echo "export const wip = 1" >> src/one.js
+sdlc ready
+check "ready: code edited after the review is not ready" 1 'ready: +NO' "$ec" "$out"
+sdlc ready --head
+check "ready --head: the committed code is what a push sends — ready" 0 'ready: +yes$' "$ec" "$out"
+git checkout -q -- src/one.js
+mkdir -p ai-sdlc/tasks/r && echo "# Task r" > ai-sdlc/tasks/r/index.md
+echo "APP_app_TEST_SCOPED='true {files}'" >> ai-sdlc/sdlc.config.sh; echo "SDLC_SUITE_BUDGET=off" >> ai-sdlc/sdlc.config.sh
+bash "$CORE/bin/sdlc" gate --full --quiet --no-cache >/dev/null 2>&1
+sdlc ready
+check "ready: a FULL task with related tests only is not ready" 1 'related tests only — a FULL task needs whole suites' "$ec" "$out"
+rm -r ai-sdlc/tasks
+for i in 2 3; do echo "export const r$i = $i" >> src/one.js; sdlc review mark BLOCK; done
+check "review mark: the third BLOCK on a branch hits the limit" 0 'review limit: 3 BLOCK rounds .*NEEDS_HUMAN review-limit' "$ec" "$out"
+sdlc review status
+check "review status shows the rounds" 0 'gatekeeper BLOCK rounds on this branch: 3 of 3' "$ec" "$out"
+bash "$CORE/bin/sdlc" install-git-hooks >/dev/null 2>&1
+mkdir -p ai-sdlc/bin && cp "$CORE/templates/project/sdlc-shim" ai-sdlc/bin/sdlc && echo "SDLC_CORE=\"$CORE\"" >> ai-sdlc/sdlc.config.sh   # as init writes it
+check "install-git-hooks: pre-push asks sdlc ready" 0 'sdlc" ready --push' 0 "$(cat .git/hooks/pre-push)"
+out="$(bash .git/hooks/pre-push 2>&1)"; ec=$?
+check "pre-push hook refuses unverified code and names the human bypass" 1 'ready: +NO.*' "$ec" "$out"
+check "pre-push hook names the human bypass" 1 'SKIP_SDLC_GATE=1 git push' "$ec" "$out"
+sdlc doctor
+check "doctor: the new pre-push hook is installed" 0 'git hook pre-push: installed' "$ec" "$out"
+printf '#!/usr/bin/env bash\nexec bash ai-sdlc/bin/sdlc gate --prepush --quiet\n' > .git/hooks/pre-push
+sdlc doctor
+check "doctor: an old pre-push hook is outdated" 0 'git hook pre-push: outdated' "$ec" "$out"
+sdlc upgrade
+check "upgrade: names an old pre-push hook" 0 'pre-push hook predates 0.14' "$ec" "$out"
+sdlc status
+check "status shows the suite policy per app" 0 'tests: +app: related tests unless a whole-suite signal' "$ec" "$out"
+check "status shows whether the branch is ready" 0 'ready: +NO \(sdlc ready\)' "$ec" "$out"
 
 exit $rc

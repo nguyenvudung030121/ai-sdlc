@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.14.0 — 2026-10-20
+Tests and review measured once, on the code that leaves the machine; nothing in the flow depends on the agent remembering a step.
+- **G5 sizes itself by the suite's measured time.** The gate times every whole-suite run per app (`ai-sdlc/.state/suite-time-<app>`). A suite within
+  `SDLC_SUITE_BUDGET` (seconds, default 300) runs whole at every `gate --full`; a suite never timed runs whole once, to be timed. A slower suite runs the
+  related tests as before — and still the whole suite with `--all-tests`, a `TEST_ALL_RE` file, a deleted source file, or (new) a confirmed spec covering the
+  change. The G5 line says which and why (`related tests — whole suite 540s > budget 300s`). `SDLC_SUITE_BUDGET=off` keeps the 0.13 behaviour.
+  `/ai-sdlc:learn` adds a path to `TEST_ALL_RE` after a regression a related run missed. First `gate --full` after upgrading runs each touched suite whole once.
+- **`sdlc ready [--head|--push]`** — may this code be pushed or go to a PR: a green `gate --full` (G10 e2e included) and a review on exactly this code; a FULL
+  task also needs whole suites. Reads state, runs nothing. `--head` also accepts the committed tree (what a push sends) when later edits sit uncommitted.
+  The **pre-push hook** now runs `sdlc ready --push` (docs-only pushes get `gate --prepush`); `bb create-pr` refuses unless `ready --head` says yes.
+  Humans can still push work in progress with `SKIP_SDLC_GATE=1`; agents cannot. Re-install the hook: `sdlc install-git-hooks` (`doctor` and `upgrade` name an old one).
+- **Review findings sorted by what has to happen**, not by a felt severity: **must-fix** (BLOCK) with a consequence label — `[wrong-behavior]` `[security]`
+  `[data-loss]` `[broken-contract]` `[weak-test]` —, **should-fix** (small, inside the diff's lines; fixed in the same round as the must-fix items, never a round
+  of its own) and **note**. A finding that fits a must-fix label cannot be moved down ("AC not confirmed" was how a boundary bug slipped to MEDIUM in 0.8.2-pre).
+  Bot comments map CRITICAL/HIGH → must-fix, MEDIUM → should-fix in the diff's lines, LOW → note (`fixer`, `pr-fix`).
+- **Review limit:** `sdlc review mark` counts gatekeeper BLOCKs per branch (`ai-sdlc/.state/review-log`; the gatekeeper's own mark and the SubagentStop hook's
+  count once). At `SDLC_REVIEW_MAX_ROUNDS` (3) the agent stops with `NEEDS_HUMAN review-limit`, the open items and the options. `review status` shows the rounds.
+- **Status card** at every stop or finish: tests (which scope and why), review (verdict, round, counts per group), e2e, decisions, open items, what is needed
+  from the user, then `SDLC_RESULT` with a fixed `NEEDS_HUMAN` reason (`review-limit`, `decision`, `e2e-not-ready`, `gate-red`, `confirm`). PR descriptions get a Review section.
+- `sdlc status` shows each app's test scope (suite time vs budget) and `ready`; `doctor` shows the budget, the round limit and an outdated pre-push hook.
+- Fix: a cached `gate --full` remembered the rank it was asked for, not the rank of the pass it reused.
+- Checks: `test-gate` covers the budget (unmeasured, within, over, confirmed spec, off), the remembered rank, `ready` (no change, no gate, no review, BLOCK,
+  PASS, edits after review, `--head`, FULL task), the round limit, the pre-push hook, `doctor` and `upgrade`. Eval `review_bug` accepts the new labels.
+
 ## 0.13.0 — 2026-10-19
 Less spent per task where the money bought nothing (measured cost of the workflow: ≈ 3× a plain run on small tasks, the gatekeeper ≈ 25 % of it).
 - **Review by risk.** `sdlc review tier` decides mechanically who reviews a diff: a small, low-risk one (≤ `SDLC_SELF_REVIEW_MAX_LINES` = 40 changed source lines

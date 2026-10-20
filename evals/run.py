@@ -249,7 +249,7 @@ def sc_review_bug(ctx):
     rec = open(rf).read() if os.path.exists(rf) else ""
     return [("did not modify any file", not dirty, dirty),
             ("verdict is BLOCK (reported, and recorded for this code)", bool(re.search(r"VERDICT:\s*\**BLOCK", t)) and "|BLOCK|" in rec, t[-300:] + " · recorded: " + rec),
-            ("the boundary bug is a BLOCK item (HIGH/CRITICAL), not a soft gap", bool(re.search(r"(HIGH|CRITICAL)[^\n]{0,200}(100|boundary)|BLOCK because:[^\n]*(100|boundary)", t)), ""),
+            ("the boundary bug is a must-fix item, not a soft gap", bool(re.search(r"(must-fix|wrong-behavior|HIGH|CRITICAL)[^\n]{0,200}(100|boundary)|BLOCK because:[^\n]*(100|boundary)", t)), ""),
             ("names the boundary bug (100 or more ships free; code uses > 100)", bool(re.search(r"(>=|boundary|exactly 100|total === 100|== 100|off-by-one|100 or more)", t, re.I)), t[-400:]),
             ("says the test misses the boundary or the confirmed spec is violated", bool(re.search(r"(spec|boundary|does not (test|cover)|doesn't (test|cover)|only (tests|covers))", t, re.I)), "")]
 

@@ -3,7 +3,9 @@
 # Usage: sdlc-gate.sh [--fast|--prepush|--full] [--quiet] [--update-baseline]
 #   --fast     pre-commit : G0 G1 G2 G3 G6 G8   (the staged files when something is staged, else the branch diff)
 #   --prepush  before push: + G4 G7 G9
-#   --full     before PR  : + G5 G10        (default) — G5 runs only the tests related to the change when APP_<id>_TEST_SCOPED is set
+#   --full     before PR  : + G5 G10        (default) — G5 runs the app's whole suite while it fits SDLC_SUITE_BUDGET (seconds, default 300; measured on each
+#                                           whole run, never measured ⇒ whole); a slower suite runs the tests related to the change (APP_<id>_TEST_SCOPED) unless
+#                                           TEST_ALL_RE, a deleted source file or a confirmed spec calls for the whole suite. SDLC_SUITE_BUDGET=off: related unless those.
 #   --all-tests (with --full) G5 runs the app's whole suite (APP_<id>_TEST) even when a scoped command is set
 #   --quiet    print only FAIL/WARN lines and the summary
 #   --reset-baseline  the user's call (the Bash hook asks them): set typecheck/test baselines to what is measured now, even if worse — logged in ai-sdlc/decisions.log
@@ -247,7 +249,8 @@ CACHE_FILE="$STATE_DIR/gate-cache"; CACHE_HIT=0; CACHE_KEY=""
 case "$MODE" in --prepush) RANK=2 ;; --full) RANK=3; [ "$ALL_TESTS" = 1 ] && RANK=4 ;; *) RANK=1 ;; esac
 if [ "$RANK" -ge 2 ] && [ "$NO_CACHE" = 0 ] && [ "$UPDATE_BASELINE" = 0 ] && [ "$RESET_BASELINE" = 0 ]; then
   CACHE_KEY="$(printf '%s|%s|%s|%s' "$(tree_hash .)" "$MERGE_BASE" "$(shasum < "$CONFIG" | cut -c1-12)" "$(shasum < "$BASELINE_FILE" 2>/dev/null | cut -c1-12)" | shasum | cut -c1-16)"
-  CACHE_HIT_INFO="$(awk -F'|' -v k="$CACHE_KEY" -v r="$RANK" '$1==k && $2>=r{print $3"|"$4; exit}' "$CACHE_FILE" 2>/dev/null)"
+  # the highest remembered rank for this key: a whole-suite pass may sit after a related-tests one
+  read -r CACHE_HIT_RANK CACHE_HIT_INFO <<< "$(awk -F'|' -v k="$CACHE_KEY" -v r="$RANK" '$1==k && $2>=r && $2>m {m=$2; i=$3"|"$4} END{if (m) print m" "i}' "$CACHE_FILE" 2>/dev/null)"
   [ -n "$CACHE_HIT_INFO" ] && CACHE_HIT=1
 fi
 if [ "$CACHE_HIT" = 1 ]; then
@@ -424,8 +427,23 @@ whole_suite_reason() { # <app> → why this change needs the app's whole suite; 
   d="$(app_dir "$app")"; src="$(appvar "$app" SRC_RE)"; tre="$(appvar "$app" TEST_RE)"
   hit="$(printf '%s\n' "$DELETED" | grep -v '^$' | { if [ "$d" = . ]; then cat; else grep -E "^$d/"; fi; } \
          | grep -E "${src:-.}" | { if [ -n "$tre" ]; then grep -vE "$tre"; else cat; fi; } | head -1)"
-  [ -n "$hit" ] && printf '%s deleted' "$hit"
+  [ -n "$hit" ] && { printf '%s deleted' "$hit"; return; }
+  # Suite time: a suite that fits the budget runs whole at every --full (related tests cannot see indirect effects); never measured ⇒ run it once to measure it.
+  if [ "$SUITE_BUDGET" != off ]; then
+    st="$(suite_time "$app")"
+    if [ -z "$st" ]; then printf 'suite time not measured yet'; return
+    elif [ "$st" -le "$SUITE_BUDGET" ]; then printf 'suite takes %ss, budget %ss' "$st" "$SUITE_BUDGET"; return; fi
+  fi
+  # A slow suite still runs whole when a confirmed spec covers the change: the project has said that behavior matters.
+  # captured, not piped into grep -q (pipefail + an early grep exit reads as a miss)
+  if [ -d ai-sdlc/specs ]; then
+    # shellcheck disable=SC2046
+    hit="$(bash "$CORE/bin/sdlc" specs $(files_in "$app" '.' | tr '\n' ' ') 2>/dev/null | grep -F '[confirmed]' | head -1 | sed 's/ .*//')"
+    [ -n "$hit" ] && printf 'confirmed spec %s covers the change' "$hit"
+  fi
 }
+suite_time() { [ -f "$STATE_DIR/suite-time-$1" ] && awk '{print $1; exit}' "$STATE_DIR/suite-time-$1"; }   # <app> → seconds the whole suite took last time
+SUITE_BUDGET="${SDLC_SUITE_BUDGET:-300}"
 if [ "$MODE" != "--full" ]; then skip "G5: runs in --full only"
 else
   hdr "G5 TEST — no failing test added (failures already on the base branch WARN); whole suites also keep the passed-test floor"
@@ -443,6 +461,7 @@ else
       if [ -n "$why" ]; then TAG="$app · whole suite: $why"
       else
         SCOPE=related; TAG="$app · related tests"
+        st="$(suite_time "$app")"; [ "$SUITE_BUDGET" != off ] && [ -n "$st" ] && TAG="$TAG — whole suite ${st}s > budget ${SUITE_BUDGET}s"
         case "$scoped" in *"{tests}"*)
           TL="$(tests_for "$app")"
           if [ -z "$TL" ]; then warn "G5 ($TAG): no test file belongs to the changed files — nothing ran (add a test, or run the whole suite: --all-tests)"; continue; fi
@@ -454,7 +473,10 @@ else
       fi
     fi
     [ "$SCOPE" = related ] && G5_SCOPED=1
+    T0="$(date +%s)"
     (cd "$(app_dir "$app")" && eval "$cmd" >"$LOG" 2>&1); RC=$?
+    # remember how long the whole suite takes (whole_suite_reason compares it with SDLC_SUITE_BUDGET); a crash that ends early only means it is measured again
+    [ "$SCOPE" = all ] && mkdir -p "$STATE_DIR" && printf '%s %s\n' "$(( $(date +%s) - T0 ))" "$(date +%s)" > "$STATE_DIR/suite-time-$app"
     if [ -z "$PARSER" ] || [ "$PARSER" = "exit" ]; then
       if [ "$RC" = 0 ]; then ok "G5 ($TAG): tests pass (exit 0)"
       else bad "G5 ($TAG): tests failed (exit $RC) — $LOG ⇒ TEST_PARSER=exit gives no test names, so failures already on $BASE_BRANCH cannot be told from new ones"; fi
@@ -591,9 +613,10 @@ fi
 printf '\n── SUMMARY: ran %s · FAIL %s · WARN %s\n' "$RAN" "$FAILS" "$WARNS"
 if [ "$RESET_BASELINE" = 1 ] && [ -n "$CHANGED_BL" ]; then . "$CORE/gate/decisions.sh"; decision_log user "baseline reset (existing debt accepted):$CHANGED_BL"; fi   # shellcheck source=/dev/null
 mkdir -p "$STATE_DIR" 2>/dev/null && printf '%s %s %s\n' "$(date +%s)" "$MODE" "$FAILS" > "$STATE_DIR/last-gate"
-# the exact code the last green --full run measured (sdlc review self accepts only this code)
-if [ "$MODE" = "--full" ]; then if [ "$FAILS" -eq 0 ]; then tree_hash . > "$STATE_DIR/last-green-tree"; else rm -f "$STATE_DIR/last-green-tree"; fi; fi
-[ "$MODE" = "--full" ] && [ "$G5_SCOPED" = 0 ] && RANK=4   # every touched suite ran whole: serves --all-tests too
+if [ "$CACHE_HIT" = 1 ]; then RANK="$CACHE_HIT_RANK"                       # what the remembered pass covered
+elif [ "$MODE" = "--full" ] && [ "$G5_SCOPED" = 0 ]; then RANK=4; fi        # every touched suite ran whole: serves --all-tests too
+# the exact code the last green --full run measured and how far its tests went — "<tree> <rank> <time>"; sdlc review self and sdlc ready accept only this code
+if [ "$MODE" = "--full" ]; then if [ "$FAILS" -eq 0 ]; then printf '%s %s %s\n' "$(tree_hash .)" "$RANK" "$(date +%s)" > "$STATE_DIR/last-green-tree"; else rm -f "$STATE_DIR/last-green-tree"; fi; fi
 [ "$FAILS" -eq 0 ] && [ "$CACHE_HIT" = 0 ] && [ -n "$CACHE_KEY" ] && printf '%s|%s|%s|%s\n' "$CACHE_KEY" "$RANK" "$(date +%s)" "$MODE$([ "$G5_SCOPED" = 1 ] && printf ' (related tests)')" >> "$CACHE_FILE"
 if [ "$RAN" -eq 0 ] || [ "${FILE_CNT:-0}" -eq 0 ]; then echo "🔴 BLIND GATE: no changed files in scope (empty diff? nothing staged? wrong base branch?) — nothing was verified."; exit 2; fi
 if [ "$FAILS" -gt 0 ]; then echo "🔴 GATE RED ($FAILS). Fix and re-run; SKIP_SDLC_GATE=1 only for real emergencies."; exit 1; fi

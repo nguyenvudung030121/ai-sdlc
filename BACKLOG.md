@@ -18,6 +18,8 @@ Not bugs: things the workflow does not do yet. Pick one up when a project or a m
 - **Stack packs** — Python / Go / JVM backends: packs, checklists, `TEST_PARSER` for pytest / go test / JUnit (ECC has per-language reviewers to mine for checklist lines).
 - **`TEST_PARSER=junit`** — read JUnit XML (Gradle `build/test-results`, `xcodebuild` via `xcresulttool`, pytest `--junitxml`) so G5 can name failing tests on Android/iOS
   and tell failures already on the base branch from new ones; with `exit` a failing run stays red. Scoped runs there need a class filter (`--tests`, `-only-testing`) built from the diff.
+- **Impact share as a whole-suite signal** — for a suite slower than `SDLC_SUITE_BUDGET`: list the related tests first (`jest --listTests --findRelatedTests`,
+  `vitest list`) and run the whole suite when they are a large share of it anyway. Runner-specific; only when slow suites show related runs that cost nearly as much.
 - **Perf ratchet** — a gate line that fails when a saved perf scenario gets slower than its last recorded run; only once `/ai-sdlc:perf` results prove stable
   enough between repeats on one machine (today: on demand only, numbers are compared by the user).
 - **Mobile perf numbers into the Runs table** — today startup/frame numbers from the platform tools are written by hand; a parser for `flutter run --profile`

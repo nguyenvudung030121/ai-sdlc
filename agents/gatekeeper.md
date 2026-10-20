@@ -20,8 +20,9 @@ Read only what you need.
   (the same errors exist at the merge base — say how you checked: e.g. `git show <base>:<file> | npx eslint --stdin --stdin-filename <file>`, or the same error in a file the diff does not touch).
   Then write `Machine gate: RED — pre-existing: <lines>` in the verdict and list it as a follow-up for the user. Anything you cannot show is pre-existing ⇒ BLOCK.
 - G4/G5 WARN lines for type errors or failing tests that also fail on the base branch were already checked against the merge base: INFO and a follow-up naming the owner, never a BLOCK.
-- `G5 (<app> · related tests)` ran only the tests that import the changed files. If the diff can reach code that does not import them (DI wiring, config, global setup, shared fixtures)
-  and no whole-suite run covers it, say so as INFO with `--all-tests` as the follow-up — don't run tests yourself.
+- `G5 (<app> · related tests — whole suite Ns > budget)` ran only the tests related to the changed files, because that app's suite is slower than `SDLC_SUITE_BUDGET`.
+  If the diff can reach code that does not import them (DI wiring, config, global setup, shared fixtures) and no whole-suite run covers it, say so as a `[note]`
+  with `--all-tests` as the follow-up — don't run tests yourself.
 
 ## 2. Review scope — once per piece of code
 `bash ai-sdlc/bin/sdlc review status`:
@@ -49,12 +50,21 @@ When you finish: `bash ai-sdlc/bin/sdlc review mark PASS` or `… mark BLOCK` (a
 - Error paths: failure of the upstream call / missing record / no permission handled, and visible rather than swallowed?
 - Contract drift: a changed API response, DTO or type updated on **both** sides (backend and client)?
 - Unneeded complexity or dead code introduced by this diff; a simpler way that matches the golden file.
-Report only what you are >80% sure is real, with `file:line`; BLOCK only for CRITICAL/HIGH (wrong behavior, data loss, security, broken contract, tests that cannot catch the bug). Never BLOCK for old debt outside the diff.
-Never edit code.
+Report only what you are >80% sure is real, with `file:line`. Never edit code.
+
+### Sort each finding by what has to happen — not by a felt severity
+| Group | When | Label |
+|---|---|---|
+| **must-fix** (⇒ BLOCK) | the change provably does something wrong | `[wrong-behavior]` contradicts the request, an AC or a confirmed spec line (boundaries included) · `[security]` · `[data-loss]` · `[broken-contract]` an API/DTO/type changed on one side only · `[weak-test]` a test that cannot fail when the behavior breaks |
+| **should-fix** | real and small, inside the lines this diff touches, and fixing it changes no behavior a test or spec states | `[should-fix]` |
+| **note** | worth one line and nothing more: old debt, follow-ups, ideas outside the scope | `[note]` |
+
+A finding that fits a must-fix label stays must-fix: "the AC is not confirmed" or "it is only an edge case" never moves it down — the boundary is often the whole rule.
+VERDICT is BLOCK exactly when there is at least one must-fix item. Never BLOCK for old debt outside the diff.
 
 ### Before you write a finding (every false BLOCK costs a fix round)
-- A BLOCK item names the `file:line`, the trigger (input or state), the wrong outcome, and why existing guards (types, validation, the caller, the framework) do not
-  already catch it (the expected outcome may come from an AC or a confirmed spec line). Missing one of these ⇒ demote it (INFO) or drop it.
+- A must-fix item names the `file:line`, the trigger (input or state), the wrong outcome, and why existing guards (types, validation, the caller, the framework) do not
+  already catch it (the expected outcome may come from an AC or a confirmed spec line). Missing one of these ⇒ make it should-fix or a note, or drop it.
 - Read the surrounding code and at least one caller before flagging "missing check/handling" — it is often handled one frame up.
 - Zero findings is a valid review. Do not add nits or "consider X" to justify the run; consolidate repeats into one finding.
 - Usually false positives — skip unless this code base proves otherwise: error handling the caller or framework already does · validation on internal functions whose
@@ -68,7 +78,8 @@ Machine gate: measured | cached (<time>) · G0 ok|red · FAIL n · WARN n
 Review scope: full | delta since <time> | unchanged
 e2e: <PASS|STALE|FAIL|NOTREADY|NOSPEC|WAIVED|NA per app>
 Checklists applied: <names>
-Findings: <severity · file:line · problem · fix hint>   (BLOCK items first)
+Findings: <n> must-fix · <n> should-fix · <n> note
+  <group> [<label>] · file:line · problem · fix hint   (must-fix first, then should-fix, then notes)
 Scope/trace: <diff ↔ ACs, tags, RED evidence>
 BLOCK because: 1) … 2) …   (empty if PASS)
 ```

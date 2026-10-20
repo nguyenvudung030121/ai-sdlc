@@ -80,6 +80,10 @@ SDLC_SELF_REVIEW_MAX_LINES=40    # changed source lines (tests excluded) a self-
 SDLC_SELF_REVIEW_MAX_FILES=2     # changed source files a self-review may cover
 # SDLC_REVIEW_RISK_RE='…'        # changed paths that always go to the gatekeeper (default: auth, permission, role, guard, policy, secret, token, crypt,
                                  # password, session, payment, billing, invoice, migration, schema.prisma, *.sql, dependency manifests)
+SDLC_REVIEW_MAX_ROUNDS=3         # gatekeeper BLOCKs on a branch before the agent stops and asks the user
+
+# ── how much G5 tests: the gate times each whole suite; within the budget it runs whole at every gate --full, slower ⇒ related tests unless a signal ──
+SDLC_SUITE_BUDGET=300            # seconds a whole suite may take (never measured ⇒ runs whole once) · off: related tests unless TEST_ALL_RE / deletion / confirmed spec
 
 # ── review routing: "path-regex|checklist names" (core is always included) ─
 SDLC_CHECKLIST_MAP='

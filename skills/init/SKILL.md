@@ -37,7 +37,9 @@ Everything this writes is **local**: never commit it, never edit the team's `.gi
    **E2E:** if any app has or needs an e2e suite, follow `${CLAUDE_SKILL_DIR}/references/e2e-setup.md` — including asking the user whether e2e runs on the local dev DB or on a test database that init creates now (`sdlc testdb`).
 7. **Baseline:** `bash ai-sdlc/bin/sdlc doctor`, then on a clean tree measure each app's typecheck/test numbers and write
    `ai-sdlc/baseline.env` (`BASELINE_TYPECHECK_<app>`, `BASELINE_TEST_FAILED_<app>`, `BASELINE_TEST_PASSED_<app>`) — real numbers, never wishes.
-   Red G0 first? Fix the environment before measuring.
-8. **Git hooks** (ask first — it changes the user's `git commit`): `bash ai-sdlc/bin/sdlc install-git-hooks`.
+   Red G0 first? Fix the environment before measuring. Suite times are not measured here: the first `gate --full` of each app runs its whole suite once
+   and times it (`SDLC_SUITE_BUDGET`, default 300 s) — say so in the report.
+8. **Git hooks** (ask first — it changes the user's `git commit` and `git push`): `bash ai-sdlc/bin/sdlc install-git-hooks` — pre-commit runs `gate --fast`,
+   pre-push runs `sdlc ready --push` (the pushed code must have a green `gate --full` and a review; a human can still push work in progress with `SKIP_SDLC_GATE=1`).
 9. Report: files written, baseline numbers, rules status (`sdlc rules status`) and which drafts need the user's review, what to decide next. Remind: enable the plugin for this repo with
    `claude plugin install ai-sdlc@ai-sdlc-custom --scope local` if not done.

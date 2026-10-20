@@ -15,6 +15,7 @@ Lessons go into this project's `ai-sdlc/` files, never into the plugin and never
 | How the code is built here (layer, place, library, golden file) that the rules miss or state wrongly | `ai-sdlc/rules/<app>/<file>.md` (stays or becomes `draft`) |
 | What the product does (user-stated rule, behavior read in code) | `ai-sdlc/specs/<module>.md`, with a source tag (`${CLAUDE_SKILL_DIR}/../run/references/record-specs.md`) |
 | A decision the user made in this session | `ai-sdlc/project.md` → Decisions, a new SD row (only the user's own words) |
+| A regression a related-tests run missed (an app whose suite is slower than `SDLC_SUITE_BUDGET`) | `ai-sdlc/sdlc.config.sh` → that path added to `APP_<id>_TEST_ALL_RE`: changing it runs the whole suite from now on |
 
 1. **Collect** from this session (focus on `$ARGUMENTS` if given): an error whose root cause was not obvious, a user correction, a wrong turn or a re-run that cost time
    (`bash ai-sdlc/bin/sdlc report` lists re-runs and hook blocks), a rule or spec that proved wrong. Skip typos, one-off outages, what the code already makes obvious,

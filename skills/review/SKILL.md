@@ -11,4 +11,4 @@ argument-hint: "[focus, or the earlier BLOCK items]"
 2. Spawn the `ai-sdlc:gatekeeper` agent once, in the foreground (its verdict is recorded by a hook when it finishes). Context pack: the branch, the task folder if there is one (`ai-sdlc/tasks/<branch without prefix>/`), the names from
    `bash ai-sdlc/bin/sdlc checklists-for-diff`, and `$ARGUMENTS` (a focus, or the earlier BLOCK items so the re-review covers only the delta).
    The gatekeeper runs the gate itself (a `cached` result is free) and records its verdict; do not run the gate or tests yourself.
-3. Show its verdict block as returned. On BLOCK, list the items and stop — fixing (`ai-sdlc:fixer` or the `ai-sdlc:run` pipeline) happens only if the user asks.
+3. Show its verdict block as returned, with its labels. On BLOCK, list the must-fix and should-fix items and stop — fixing (`ai-sdlc:fixer` or the `ai-sdlc:run` pipeline) happens only if the user asks.

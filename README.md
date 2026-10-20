@@ -10,7 +10,7 @@ plan (intake) → test (RED) → implement (GREEN/EDGE) → verify (gate) → re
 ## Design rules
 1. **Hooks over prompts.** Anything a machine can check (branch, secrets, destructive commands, migrations, lint)
    is enforced by a hook or gate and kept out of prompts.
-2. **Load on demand.** The router skill is ~5 KB; each step loads one reference; the gatekeeper loads only the
+2. **Load on demand.** The router skill is ~10 KB; each step loads one reference; the gatekeeper loads only the
    checklists that match the diff (`SDLC_CHECKLIST_MAP`). Large team docs can be excluded from auto-load and are
    watched for changes instead.
 3. **Ceremony scales with risk.** MICRO / LIGHT / FULL levels; only FULL creates task folders and per-subtask agents.
@@ -113,14 +113,24 @@ CI (`.github/workflows/checks.yml`) runs the deterministic checks — lint-shell
 
 ## Measure once, review once
 Run the full gate once, after your last edit: lint/typecheck/tests are remembered for the identical code (`cached`), so the gatekeeper and any later call are free. Only changed code is measured again.
-G5 runs the tests related to the change (`APP_<id>_TEST_SCOPED`, e.g. `jest --findRelatedTests {files}`, `vitest related`, `flutter test {tests}`), not the app's whole suite.
-The whole suite (`APP_<id>_TEST`) runs with `--all-tests` (VERIFY at FULL level), when a `TEST_ALL_RE` file changes (dependencies, test config) or when a source file is deleted.
+G5 decides how much to test, by the suite's own measured time — nobody has to know it in advance. The gate times every whole-suite run (per app, in `ai-sdlc/.state/`).
+A suite that fits `SDLC_SUITE_BUDGET` (seconds, default 300) runs **whole** at every `gate --full` — related tests cannot see indirect effects, and a fast suite makes that free;
+a suite never timed runs whole once, to be timed. A slower suite runs the **tests related to the change** (`APP_<id>_TEST_SCOPED`, e.g. `jest --findRelatedTests {files}`,
+`vitest related`, `flutter test {tests}`), and still the whole suite with `--all-tests` (VERIFY at FULL level), when a `TEST_ALL_RE` file changes (dependencies, test config;
+`/ai-sdlc:learn` adds paths there after a regression slipped through), when a source file is deleted, or when a confirmed spec covers the change. The G5 line says which and why.
+`SDLC_SUITE_BUDGET=off` keeps related tests unless one of those signals.
 While building: only the test files you wrote; a hook lints each edited file; typecheck and suites run once, in the gate. `--fast` is the cheap optional check (staged files in pre-commit, else the branch diff).
 Touching any source file means one review (the Stop hook enforces it). `sdlc review tier` decides who, by a mechanical rule: a small, low-risk diff (≤ `SDLC_SELF_REVIEW_MAX_LINES`
 = 40 changed source lines in ≤ `SDLC_SELF_REVIEW_MAX_FILES` = 2 files, tests excluded; no path matching `SDLC_REVIEW_RISK_RE` — auth, roles, secrets, payments, migrations,
 dependency manifests…; no confirmed spec covering it; no FULL task) gets the agent's own review against `sdlc checklist self-review`, recorded with
 `sdlc review self "<what you checked>"` (refused unless the tier says self and the gate is green on that code; logged). Everything else gets the gatekeeper, which
 reviews each piece of code once and, after a BLOCK and a fix, just the delta (`sdlc diff --since-review`). `SDLC_SELF_REVIEW=off` sends every change to the gatekeeper.
+The gatekeeper sorts findings by what has to happen, not by a felt severity: **must-fix** (BLOCK; labelled `[wrong-behavior]` `[security]` `[data-loss]`
+`[broken-contract]` `[weak-test]`), **should-fix** (small, inside the diff's lines — fixed in the same round as the must-fix items, never a round of its own) and **note**.
+After `SDLC_REVIEW_MAX_ROUNDS` (3) BLOCKs on a branch the agent stops and hands the open items to the user. The agent ends every stop with a status card
+(tests, review, e2e, decisions, open items, what it needs from the user).
+**Done = `sdlc ready`:** a green `gate --full` and a review on exactly this code (it reads state, runs nothing). The pre-push hook and `bb create-pr` ask it,
+so unverified or unreviewed code is not pushed by an agent; a committed tree counts even when later edits sit uncommitted.
 RECORD writes specs only when the user stated a rule or the task changed product behavior; EDGE tests cover branches with business meaning, not every `if`.
 Change dependencies? `sdlc gate --no-cache` for one fresh measurement.
 
@@ -146,7 +156,7 @@ Nothing in the flow asks the user to type a command. Three kinds of decisions, a
 
 | Who | What | How |
 |---|---|---|
-| User, in chat | ambiguous business rule · PENDING decision · implied architecture choice · the FULL plan · won't-fix of a CRITICAL/HIGH finding | the agent asks; `sdlc log user …` when it shapes the task |
+| User, in chat | ambiguous business rule · PENDING decision · implied architecture choice · the FULL plan · won't-fix of a must-fix finding · going on after the review limit | the agent asks; `sdlc log user …` when it shapes the task |
 | User, one click | new dependency · `sdlc e2e waive "<why>"` · `sdlc rules/specs confirm` · `gate --reset-baseline` · `sdlc testdb refresh` · `git reset --hard`, `clean -f`, `prisma migrate reset`, DROP/TRUNCATE | the agent runs it; the Bash hook answers `ask`, so Claude Code shows a yes/no prompt; the `sdlc` ones log themselves |
 | Agent, then tells | level when unsure · code vs stale docs · new code follows a confirmed rule old code breaks · `--all-tests` · starting e2e servers (`sdlc e2e up`) · optional findings | decides, says it in one line, `sdlc log agent "<what>" "<why>"` |
 | Nobody | reading/editing `.env*` · gate bypass flags · pushing/merging protected branches · hand-editing `ai-sdlc/.state/`, `baseline.env` | denied; the `sdlc` command for the job exists |
@@ -156,7 +166,7 @@ Every hook rule that asks is decided after all deny rules, so one command line c
 ## Hook switches
 In non-interactive runs (scheduled agents, evals, CI) set `SDLC_ASK_MODE=deny` (the older `SDLC_DEPS_MODE=deny` works too) — every hook question then becomes a denial, because nobody can answer a prompt there.
 `SDLC_HOOKS=off` disables all hooks; `SDLC_HOOK_<BASH|EDIT|READ|DEPS|RULESREAD|POSTLINT|SESSION|COMPACT|STOPGATE|REVIEWNAG>=off` disables one
-(set in `.claude/settings.local.json` → `env`). Git hooks: `SKIP_SDLC_GATE=1 git commit …` (humans only — the Bash guard denies it to agents, like `--no-verify`, `commit -n` and `core.hooksPath`;
+(set in `.claude/settings.local.json` → `env`). Git hooks (pre-commit `gate --fast`, pre-push `sdlc ready --push`): `SKIP_SDLC_GATE=1 git commit|push …` (humans only — the Bash guard denies it to agents, like `--no-verify`, `commit -n` and `core.hooksPath`;
 the legitimate ways past a red line are the user's one-click waive / reset-baseline).
 
 What the guards hold for agents: a shell command that names a secret file (`.env*`, examples excepted) may only list or test it; workflow state (`ai-sdlc/.state/`,
@@ -164,7 +174,7 @@ What the guards hold for agents: a shell command that names a secret file (`.env
 also denies `Read(.env…)` natively. The Bash guard reads the command text, so it is best effort — OS-level enforcement is the Claude Code sandbox (see `BACKLOG.md`).
 
 ## Gates
-G0 env · G1 trace tag · G2 secrets · G3 lint (changed files) · G4 typecheck (new errors only) · G5 tests (related to the change; new failures only) ·
+G0 env · G1 trace tag · G2 secrets · G3 lint (changed files) · G4 typecheck (new errors only) · G5 tests (whole suite within `SDLC_SUITE_BUDGET`, else related to the change; new failures only) ·
 G6 protected branch · G7 data-state drift · G8 migrations · G9 golden files/spec paths still exist · G10 e2e fresh. Modes: `--fast` (pre-commit) · `--prepush` · `--full` (`--all-tests` for whole suites).
 Exit 2 = blind gate (nothing verified).
 

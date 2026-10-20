@@ -60,6 +60,16 @@ Agent cho bạn xem kế hoạch, hỏi rồi mới tạo DB. Lệnh này cũng 
 - **G5 so test fail với merge base:** test đã fail sẵn trên `dev`/`main` chỉ WARN, kèm tên người sửa file cuối.
 - **`gate --fast` khi chưa stage gì** kiểm tra diff của branch thay vì báo "blind gate".
 
+## 4b. Lên 0.14: test theo thời gian suite, review 3 nhóm, `sdlc ready`
+
+- **Không cần thêm setting.** `SDLC_SUITE_BUDGET` mặc định 300 giây. Lần `gate --full` đầu tiên của mỗi app sẽ chạy cả suite một lần để đo thời gian.
+  Suite nhanh hơn ngân sách thì lần nào cũng chạy cả suite. Chậm hơn thì chạy test liên quan, trừ khi có tín hiệu cần chạy hết.
+  Muốn đổi ngân sách: thêm `SDLC_SUITE_BUDGET=<giây>` vào `ai-sdlc/sdlc.config.sh` (`off` = giữ cách cũ).
+- **Cài lại git hook** để `git push` kiểm tra `sdlc ready` (code đã qua gate `--full` và đã review):
+  `bash ai-sdlc/bin/sdlc install-git-hooks`. `sdlc doctor` và `sdlc upgrade` báo nếu hook còn là bản cũ.
+  Đẩy code đang làm dở lên: `SKIP_SDLC_GATE=1 git push` (chỉ người dùng, agent không làm được).
+- Review dừng sau 3 vòng BLOCK (`SDLC_REVIEW_MAX_ROUNDS`) và hỏi bạn.
+
 ## 5. Cho CI hoặc agent chạy theo lịch
 
 Nơi không có ai bấm Yes: đặt `SDLC_ASK_MODE=deny` trong env. Mọi câu hỏi Yes/No khi đó thành từ chối, nên agent không bị treo.
@@ -67,7 +77,8 @@ Nơi không có ai bấm Yes: đặt `SDLC_ASK_MODE=deny` trong env. Mọi câu 
 ## Kiểm tra nhanh sau khi nâng cấp
 
 ```bash
-bash ai-sdlc/bin/sdlc doctor    # TEST_SCOPED / START của từng app, "servers started by: agent"
+bash ai-sdlc/bin/sdlc doctor    # TEST_SCOPED / START của từng app, "servers started by: agent", SDLC_SUITE_BUDGET, git hook pre-push
+bash ai-sdlc/bin/sdlc status    # tests: cách G5 sẽ chạy từng app · ready: branch đã sẵn sàng push chưa
 bash ai-sdlc/bin/sdlc e2e up    # bật server cho e2e (agent sẽ tự làm lúc VERIFY)
 bash ai-sdlc/bin/sdlc e2e check # ready (frontend)
 bash ai-sdlc/bin/sdlc e2e down  # tắt những gì e2e up đã bật

@@ -406,7 +406,7 @@ EOF
     if [ -d "$ROOT/ai-sdlc/specs" ]; then
       echo "specs:   $(find "$ROOT/ai-sdlc/specs" -name '*.md' ! -name index.md | while IFS= read -r f; do rule_status "$f"; done | sort | uniq -c | awk '{printf "%s %s · ", $1, $2}')(sdlc specs status)"
     else echo "specs:   none (sdlc specs scaffold)"; fi
-    echo "tests:   SDLC_SUITE_BUDGET=${SDLC_SUITE_BUDGET:-300} (seconds a whole suite may take at every gate --full) · review rounds: ${MAX_ROUNDS}"
+    echo "tests:   SDLC_SUITE_BUDGET=${SDLC_SUITE_BUDGET:-300} (seconds: a suite within it runs whole at every gate --full by itself — not a limit, --all-tests runs any suite whole) · review rounds: ${MAX_ROUNDS}"
     for h in pre-commit pre-push; do p="$(git -C "$ROOT" rev-parse --git-path "hooks/$h")"; case "$p" in /*) ;; *) p="$ROOT/$p";; esac
       if [ ! -x "$p" ]; then echo "git hook $h: missing (bash ai-sdlc/bin/sdlc install-git-hooks)"
       elif [ "$h" = pre-push ] && ! grep -q 'ready --push' "$p"; then echo "git hook $h: outdated — it does not check sdlc ready (bash ai-sdlc/bin/sdlc install-git-hooks)"

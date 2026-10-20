@@ -26,6 +26,8 @@ bash ai-sdlc/bin/sdlc gate --full --e2e --all-tests --quiet   # VERIFY at FULL l
 - **Red ⇒ fix and re-run before GATEKEEP.** A red run is not remembered, so a gatekeeper spawned on it measures everything again.
 - `G5 (<app> · related tests — whole suite Ns > budget)` ran only the tests related to the changed files (a slow suite). If the change can reach code that does not import
   them (DI wiring, config, global test setup, shared fixtures), run `--all-tests` once, or say in the hand-off why it is not needed.
+- The budget only decides what the gate picks by itself — it is **not a limit**. When this change needs the whole suite, run it with `--all-tests` however long it
+  takes, and log why (`sdlc log agent "--all-tests" "<why>"`). A run longer than a few minutes: the Bash tool's maximum timeout (600000) or the background.
 - Done means `bash ai-sdlc/bin/sdlc ready` says yes: a green `gate --full` and a review on exactly this code. It reads state and runs nothing.
 - **e2e** (`sdlc e2e status|check|run`): runs automatically with `--e2e` and only when everything else is green (it writes to the e2e database).
   It can take minutes — use the Bash tool's maximum timeout (600000) or run it in the background and wait for it.

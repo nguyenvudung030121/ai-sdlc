@@ -354,7 +354,7 @@ check "budget: a suite within the budget runs whole at every --full" 0 'G5 \(app
 check "budget: a whole-suite pass is remembered as whole suites (rank 4)" 0 '^[0-9a-f]+ 4 [0-9]+$' 0 "$(cat ai-sdlc/.state/last-green-tree)"
 echo "900 0" > ai-sdlc/.state/suite-time-app
 gate --full --no-cache
-check "budget: a slower suite runs the related tests and says why" 0 'G5 \(app · related tests — whole suite 900s > budget 300s\)' "$ec" "$out"
+check "budget: a slower suite runs the related tests and says why" 0 'G5 \(app · related tests — whole suite 900s > budget 300s; --all-tests when this change needs it\)' "$ec" "$out"
 check "budget: the related run gets the changed files" 0 '^--related src/one.js$' 0 "$(cat "$RAN_LOG")"
 check "budget: a related-tests pass is remembered as rank 3" 0 '^[0-9a-f]+ 3 [0-9]+$' 0 "$(cat ai-sdlc/.state/last-green-tree)"
 gate --full --all-tests

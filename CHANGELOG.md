@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.14.1 — 2026-10-20
+- `SDLC_SUITE_BUDGET` is said to be what it is: the time under which G5 runs a suite whole **by itself**, not a limit. A related-tests G5 line now ends
+  with "--all-tests when this change needs it"; `verify.md` tells the agent to run the whole suite however long it takes when the change needs it (logged;
+  long runs with the maximum Bash timeout or in the background). `doctor`, the config template and the README say the same.
+- README: `SDLC_HOOK_REVIEWMARK` was missing from the hook switches.
+
 ## 0.14.0 — 2026-10-20
 Tests and review measured once, on the code that leaves the machine; nothing in the flow depends on the agent remembering a step.
 - **G5 sizes itself by the suite's measured time.** The gate times every whole-suite run per app (`ai-sdlc/.state/suite-time-<app>`). A suite within

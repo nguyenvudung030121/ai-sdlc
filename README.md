@@ -118,6 +118,7 @@ A suite that fits `SDLC_SUITE_BUDGET` (seconds, default 300) runs **whole** at e
 a suite never timed runs whole once, to be timed. A slower suite runs the **tests related to the change** (`APP_<id>_TEST_SCOPED`, e.g. `jest --findRelatedTests {files}`,
 `vitest related`, `flutter test {tests}`), and still the whole suite with `--all-tests` (VERIFY at FULL level), when a `TEST_ALL_RE` file changes (dependencies, test config;
 `/ai-sdlc:learn` adds paths there after a regression slipped through), when a source file is deleted, or when a confirmed spec covers the change. The G5 line says which and why.
+The budget is not a limit: it only decides what the gate picks by itself, and the agent runs any suite whole with `--all-tests` when the change needs it (logged).
 `SDLC_SUITE_BUDGET=off` keeps related tests unless one of those signals.
 While building: only the test files you wrote; a hook lints each edited file; typecheck and suites run once, in the gate. `--fast` is the cheap optional check (staged files in pre-commit, else the branch diff).
 Touching any source file means one review (the Stop hook enforces it). `sdlc review tier` decides who, by a mechanical rule: a small, low-risk diff (≤ `SDLC_SELF_REVIEW_MAX_LINES`
@@ -165,7 +166,7 @@ Every hook rule that asks is decided after all deny rules, so one command line c
 
 ## Hook switches
 In non-interactive runs (scheduled agents, evals, CI) set `SDLC_ASK_MODE=deny` (the older `SDLC_DEPS_MODE=deny` works too) — every hook question then becomes a denial, because nobody can answer a prompt there.
-`SDLC_HOOKS=off` disables all hooks; `SDLC_HOOK_<BASH|EDIT|READ|DEPS|RULESREAD|POSTLINT|SESSION|COMPACT|STOPGATE|REVIEWNAG>=off` disables one
+`SDLC_HOOKS=off` disables all hooks; `SDLC_HOOK_<BASH|EDIT|READ|DEPS|RULESREAD|POSTLINT|SESSION|COMPACT|STOPGATE|REVIEWNAG|REVIEWMARK>=off` disables one
 (set in `.claude/settings.local.json` → `env`). Git hooks (pre-commit `gate --fast`, pre-push `sdlc ready --push`): `SKIP_SDLC_GATE=1 git commit|push …` (humans only — the Bash guard denies it to agents, like `--no-verify`, `commit -n` and `core.hooksPath`;
 the legitimate ways past a red line are the user's one-click waive / reset-baseline).
 

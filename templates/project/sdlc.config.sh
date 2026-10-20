@@ -83,7 +83,8 @@ SDLC_SELF_REVIEW_MAX_FILES=2     # changed source files a self-review may cover
 SDLC_REVIEW_MAX_ROUNDS=3         # gatekeeper BLOCKs on a branch before the agent stops and asks the user
 
 # ── how much G5 tests: the gate times each whole suite; within the budget it runs whole at every gate --full, slower ⇒ related tests unless a signal ──
-SDLC_SUITE_BUDGET=300            # seconds a whole suite may take (never measured ⇒ runs whole once) · off: related tests unless TEST_ALL_RE / deletion / confirmed spec
+SDLC_SUITE_BUDGET=300            # seconds under which G5 runs the whole suite by itself (never measured ⇒ whole once) — not a limit: --all-tests runs any suite whole
+                                 # off: related tests unless TEST_ALL_RE / deletion / confirmed spec
 
 # ── review routing: "path-regex|checklist names" (core is always included) ─
 SDLC_CHECKLIST_MAP='

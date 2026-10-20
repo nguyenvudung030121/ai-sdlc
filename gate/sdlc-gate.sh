@@ -461,7 +461,7 @@ else
       if [ -n "$why" ]; then TAG="$app · whole suite: $why"
       else
         SCOPE=related; TAG="$app · related tests"
-        st="$(suite_time "$app")"; [ "$SUITE_BUDGET" != off ] && [ -n "$st" ] && TAG="$TAG — whole suite ${st}s > budget ${SUITE_BUDGET}s"
+        st="$(suite_time "$app")"; [ "$SUITE_BUDGET" != off ] && [ -n "$st" ] && TAG="$TAG — whole suite ${st}s > budget ${SUITE_BUDGET}s; --all-tests when this change needs it"
         case "$scoped" in *"{tests}"*)
           TL="$(tests_for "$app")"
           if [ -z "$TL" ]; then warn "G5 ($TAG): no test file belongs to the changed files — nothing ran (add a test, or run the whole suite: --all-tests)"; continue; fi

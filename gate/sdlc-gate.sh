@@ -216,7 +216,8 @@ fi
 
 # ── G2 SECRET ──────────────────────────────────────────────────────────────────
 hdr "G2 SECRET — includes .md files"
-SECRET_RE='(-----BEGIN [A-Z ]*PRIVATE KEY-----|"private_key"[[:space:]]*:|sk-[A-Za-z0-9_-]{20,}|sk-ant-[A-Za-z0-9_-]{20,}|AIza[0-9A-Za-z_-]{30,}|xox[baprs]-[A-Za-z0-9-]{10,}|gh[pousr]_[A-Za-z0-9]{30,}|ATBB[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16})'
+# sk- needs a non-alphanumeric before it: "task-list-visible-columns" is not a key (sk-ant- keys match the sk- branch).
+SECRET_RE='(-----BEGIN [A-Z ]*PRIVATE KEY-----|"private_key"[[:space:]]*:|(^|[^A-Za-z0-9])sk-[A-Za-z0-9_-]{20,}|AIza[0-9A-Za-z_-]{30,}|xox[baprs]-[A-Za-z0-9-]{10,}|gh[pousr]_[A-Za-z0-9]{30,}|ATBB[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16})'
 [ -n "${SDLC_SECRET_EXTRA_RE:-}" ] && SECRET_RE="$SECRET_RE|$SDLC_SECRET_EXTRA_RE"
 HITS=""
 printf '%s\n' "$FILES" | grep -qE '(^|/)\.env(\.[A-Za-z0-9_-]+)?$' && \

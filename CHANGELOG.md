@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+- G2: the `sk-` key pattern needs a non-alphanumeric character before it, so identifiers such as `"task-list-visible-columns"` are no longer
+  reported as secrets. Real `sk-…`, `sk-ant-…` and `sk-proj-…` keys still match (the separate `sk-ant-` branch was redundant and is gone).
+
 ## 0.14.2 — 2026-10-20
 - **`testdb` overrides Prisma's `directUrl` too.** The Prisma CLI (migrate, reset, db push) connects through `directUrl` when the datasource has one;
   `testdb create` set only the `url` variable, so its `migrate deploy` ran against the **dev** DB and the test DB was never created (and `refresh`

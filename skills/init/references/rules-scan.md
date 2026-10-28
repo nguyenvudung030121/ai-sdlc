@@ -12,6 +12,10 @@ App with < ~5 source files, or the user says greenfield ⇒ leave that app's fil
 (architecture is their decision; record it in `project.md` Decisions). Do not invent a "typical" architecture.
 
 ## 2. Scan per app (budget: ~15 files read per app; stop when answers repeat)
+The reading is mechanical, the judgment is yours: spawn one `ai-sdlc:scout` per app to scan, all in one message so they run in parallel
+("code scan of `<app dir>` for the rules-scan"; the list below is its reading order). Each returns facts with paths and counts, no rules.
+You write the files (§3) and decide majority vs conflict (§4) from the digests; open a file yourself only when a digest is unclear,
+two digests contradict each other, or a claim would decide a rule on its own. A digest that comes back empty or off-task ⇒ scan that app yourself.
 Read, in this order, stopping early when the picture is stable:
 1. Manifest + entry points (package.json / build.gradle(.kts) / pubspec.yaml / Package.swift / main, app module).
 2. Directory tree to depth 3 (`git ls-files | head`), ignoring generated/vendor dirs.

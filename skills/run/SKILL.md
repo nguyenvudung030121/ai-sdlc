@@ -23,8 +23,10 @@ Load only the reference for the step you are on (`references/…` paths are unde
 | 6 | REVIEW | LIGHT/FULL, once the gate is green (WARN lines are fine): `sdlc review tier`. **`self`** (small, low-risk diff — a mechanical rule: ≤ 40 source lines in ≤ 2 files, no risky path, no confirmed spec, no FULL task) ⇒ read your diff against `sdlc checklist self-review`, then `sdlc review self "<what you checked>"` (logged). **`gatekeeper`** ⇒ spawn the `ai-sdlc:gatekeeper` agent (independent context) and wait for it — not in the background; a hook records its verdict. Unsure on any checklist line ⇒ gatekeeper anyway. **BLOCK** ⇒ one fix round (you or `ai-sdlc:fixer`) for every must-fix *and* should-fix item, then repeat 4-6 (the re-review covers the delta). `sdlc review status` shows the round: at `SDLC_REVIEW_MAX_ROUNDS` (3) BLOCKs stop — status card, `NEEDS_HUMAN review-limit`, the open items and the options. **PASS with should-fix items** ⇒ no round for them alone (a round re-runs the gate and a review); list them as left for later. | `checklists/self-review.md` |
 | 7 | HAND-OFF | `sdlc ready` must say yes (a green gate and a review on exactly this code; it reads state, runs nothing — the pre-push hook and `bb create-pr` ask it too). Commit on the feature branch. PR only if `SDLC_PR=bitbucket` or the user asks. Finish with the status card. Bot review comments ⇒ `ai-sdlc:fixer`. | `references/pr-bitbucket.md` · `references/review-fix.md` |
 
-Agents that judge or write (`ai-sdlc:dev`, `ai-sdlc:gatekeeper`, `ai-sdlc:fixer`) inherit the session model — the user controls it with `/model` or `CLAUDE_CODE_SUBAGENT_MODEL`.
-`ai-sdlc:scout` (read-only, Haiku) does mechanical reading: PR comments, long logs, "does the repo already have X". Use it so raw output stays out of your context.
+Agents that judge or write (`ai-sdlc:dev`, `ai-sdlc:gatekeeper`, `ai-sdlc:fixer`) set no model: they run on `CLAUDE_CODE_SUBAGENT_MODEL` when the user set it, else the session model (`/model`).
+Never pass a `model` when you spawn them — a cheaper model writing tests or judging a diff costs more in BLOCK rounds than it saves.
+`ai-sdlc:scout` (read-only, Haiku) does mechanical reading: PR comments, long logs, "does the repo already have X". Use it so raw output stays out of your context —
+when the text is long and not already in your context: a spawn starts cold, so a short output or a file you already read is cheaper to handle yourself.
 
 ## Status card (every time you stop or finish — the user reads this, not the log)
 

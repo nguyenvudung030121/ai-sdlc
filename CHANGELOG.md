@@ -1,8 +1,14 @@
 # Changelog
 
-## Unreleased
+## 0.15.0 — 2026-10-28
 - G2: the `sk-` key pattern needs a non-alphanumeric character before it, so identifiers such as `"task-list-visible-columns"` are no longer
   reported as secrets. Real `sk-…`, `sk-ant-…` and `sk-proj-…` keys still match (the separate `sk-ant-` branch was redundant and is gone).
+- **`CLAUDE_CODE_SUBAGENT_MODEL` now reaches `dev`, `gatekeeper` and `fixer`.** Their `model: inherit` outranked the variable (Claude Code resolves a
+  subagent's model as: spawn parameter → frontmatter → the variable → session model), so the README's "pick cost with `CLAUDE_CODE_SUBAGENT_MODEL`" never
+  worked. The line is gone; unset, they still run on the session model. The router tells the agent never to pass a `model` when spawning them.
+- **init's code scan goes through `scout`:** one per app, in parallel, returning facts with paths and `n/m` counts (new *code scan* mode); the main agent
+  still writes the rules and decides majority vs conflict, and reads a file itself only when a digest is unclear or decides a rule alone.
+- A long e2e failure log goes to `scout` too (`verify.md`). The router says when a scout is not worth it: short output, or text already in context.
 
 ## 0.14.2 — 2026-10-20
 - **`testdb` overrides Prisma's `directUrl` too.** The Prisma CLI (migrate, reset, db push) connects through `directUrl` when the datasource has one;

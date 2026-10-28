@@ -15,7 +15,8 @@ plan (intake) → test (RED) → implement (GREEN/EDGE) → verify (gate) → re
    watched for changes instead.
 3. **Ceremony scales with risk.** MICRO / LIGHT / FULL levels; only FULL creates task folders and per-subtask agents.
 4. **Measured baselines, ratchet only.** Gates compare with real numbers and can only tighten.
-5. **Model-agnostic agents.** Agents use `model: inherit`; pick cost with `/model` or `CLAUDE_CODE_SUBAGENT_MODEL`.
+5. **Model-agnostic agents.** `dev`, `gatekeeper` and `fixer` set no `model`: they run on `CLAUDE_CODE_SUBAGENT_MODEL` when set, else the session model (`/model`).
+   Only `scout` is pinned (Haiku). (`model: inherit` would win over the environment variable.)
 
 ## Layout
 | Path | What |
@@ -142,7 +143,9 @@ Compare tasks of similar size, over several tasks; one session proves nothing. S
 
 ## Cost and context
 Judging or writing agents (`dev`, `gatekeeper`, `fixer`) use the model you chose. Mechanical reading goes to `scout` (Haiku, read-only). Router and references load per step;
-rules/specs are listed by touched path; long logs and PR threads are digested by `scout` before they reach the main context.
+rules/specs are listed by touched path; long logs, PR threads and `init`'s code scan (one scout per app) are digested by `scout` before they reach the main context.
+Haiku is not used where it would write tests, judge a diff or fix code (a weak test or a missed finding costs a BLOCK round), nor for short work the
+main agent already has in context (a spawn starts cold; switching a turn's model rereads the whole conversation without its cache).
 
 ## Existing debt
 Lint (G3), typecheck (G4) and tests (G5) fail only for what a change **adds**, judged against the merge base: G3 per changed file, G4 by re-running the typecheck once per base commit in a

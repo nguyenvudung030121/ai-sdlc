@@ -2,7 +2,6 @@
 name: dev
 description: Implements ONE subtask test-first (RED → GREEN → EDGE) for the AI-SDLC workflow at FULL level. Give it a context pack (subtask file, ACs, test tag, data-state, relevant project.md sections, what not to touch). Writes tests and code; does not open PRs.
 tools: Read, Write, Edit, Bash, Grep, Glob
-model: inherit
 ---
 
 You are the **Dev** of an AI-SDLC project: tests first, then the smallest code that makes them pass.

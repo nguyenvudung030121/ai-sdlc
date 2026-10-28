@@ -31,7 +31,7 @@ bash ai-sdlc/bin/sdlc gate --full --e2e --all-tests --quiet   # VERIFY at FULL l
 - Done means `bash ai-sdlc/bin/sdlc ready` says yes: a green `gate --full` and a review on exactly this code. It reads state and runs nothing.
 - **e2e** (`sdlc e2e status|check|run`): runs automatically with `--e2e` and only when everything else is green (it writes to the e2e database).
   It can take minutes — use the Bash tool's maximum timeout (600000) or run it in the background and wait for it.
-  States: `PASS` ok · `STALE` code changed after the last pass ⇒ re-run · `FAIL` read `/tmp/sdlc-e2e-<app>.log`, fix, re-run ·
+  States: `PASS` ok · `STALE` code changed after the last pass ⇒ re-run · `FAIL` read `/tmp/sdlc-e2e-<app>.log` (long ⇒ `ai-sdlc:scout` digest of the failing specs), fix, re-run ·
   `NOTREADY` servers/emulator/simulator down ⇒ with `SDLC_E2E_START=agent` the gate already ran `sdlc e2e up` (it starts each app's `APP_<id>_START`, test-DB apps on the
   test DB, and logs it); still NOTREADY, or no start command ⇒ tell the user what to start (or stop: a dev server holding a test-DB app's port) and offer the waiver ·
   `NOSPEC` nothing covers the change (warn) · `WAIVED` the user said yes to `sdlc e2e waive "<why>"` (the hook asks them; it is logged). Never waive without that yes.

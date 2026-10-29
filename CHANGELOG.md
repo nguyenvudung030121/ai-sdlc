@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.15.1 — 2026-10-29
+- **`sdlc doctor` shows both versions.** The scripts run from `SDLC_CORE`, while Claude Code loads skills, agents and hooks from the plugin it installed —
+  and the two drift (a core pulled to 0.15.0 next to a project still on plugin 0.14.2). The first lines are now `core: <path> · <version> (<commit>)` and
+  `plugin: <id> <version> (<scope>)` — the install for this project, else a user-wide one, read from Claude Code's plugin list (`CLAUDE_CONFIG_DIR` honoured).
+  When they differ the line says which side is behind and the command that fixes it (`claude plugin marketplace update … && claude plugin update … --scope …`,
+  or `git -C <core> pull`); not installed for this project ⇒ the install command. Checks: `test-gate` covers same, older, newer, user-wide, other project, no list.
+- `docs/upgrade.vi.md`: `plugin update` takes the install's `--scope`; check the result with `doctor`.
+
 ## 0.15.0 — 2026-10-28
 - G2: the `sk-` key pattern needs a non-alphanumeric character before it, so identifiers such as `"task-list-visible-columns"` are no longer
   reported as secrets. Real `sk-…`, `sk-ant-…` and `sk-proj-…` keys still match (the separate `sk-ant-` branch was redundant and is gone).

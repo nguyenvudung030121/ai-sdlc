@@ -430,6 +430,26 @@ check "doctor: the new pre-push hook is installed" 0 'git hook pre-push: install
 printf '#!/usr/bin/env bash\nexec bash ai-sdlc/bin/sdlc gate --prepush --quiet\n' > .git/hooks/pre-push
 sdlc doctor
 check "doctor: an old pre-push hook is outdated" 0 'git hook pre-push: outdated' "$ec" "$out"
+# Versions: the core's own, and the plugin Claude Code installed for this project (read from a fake config dir).
+cv="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$CORE/.claude-plugin/plugin.json")"
+here="$(git rev-parse --show-toplevel)"; export CLAUDE_CONFIG_DIR="$T/claude-cfg"; mkdir -p "$CLAUDE_CONFIG_DIR/plugins"
+plugins() { printf '{"version": 2, "plugins": {"ai-sdlc@mp": [%s]}}' "$1" > "$CLAUDE_CONFIG_DIR/plugins/installed_plugins.json"; }
+sdlc doctor
+check "doctor: the core's version" 0 "core: .* · ${cv//./\\.}" "$ec" "$out"
+check "doctor: no Claude Code plugin list" 0 'plugin: +unknown \(no Claude Code plugin list\)' "$ec" "$out"
+plugins "{\"scope\": \"local\", \"projectPath\": \"$here\", \"version\": \"$cv\"}"
+sdlc doctor
+check "doctor: the installed plugin is the core's version" 0 "plugin: +ai-sdlc@mp ${cv//./\\.} \(local\) · same as the core" "$ec" "$out"
+plugins "{\"scope\": \"local\", \"projectPath\": \"$here\", \"version\": \"0.0.1\"}"
+sdlc doctor
+check "doctor: an older plugin names the update" 0 "plugin: +ai-sdlc@mp 0\.0\.1 \(local\) ≠ core .*claude plugin update ai-sdlc@mp --scope local" "$ec" "$out"
+plugins "{\"scope\": \"local\", \"projectPath\": \"/elsewhere\", \"version\": \"0.0.1\"}, {\"scope\": \"user\", \"version\": \"999.0.0\"}"
+sdlc doctor
+check "doctor: a user-wide plugin newer than the core names the core pull" 0 "plugin: +ai-sdlc@mp 999\.0\.0 \(user\) ≠ core .*git -C .* pull" "$ec" "$out"
+plugins "{\"scope\": \"local\", \"projectPath\": \"/elsewhere\", \"version\": \"$cv\"}"
+sdlc doctor
+check "doctor: installed only for another project" 0 'plugin: +not installed for this project \(claude plugin install ai-sdlc@ai-sdlc-custom --scope local\)' "$ec" "$out"
+unset CLAUDE_CONFIG_DIR
 sdlc upgrade
 check "upgrade: names an old pre-push hook" 0 'pre-push hook predates 0.14' "$ec" "$out"
 sdlc status

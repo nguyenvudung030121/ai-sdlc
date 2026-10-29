@@ -18,7 +18,7 @@
 #   specs new <module> <path-prefix>...   create a draft spec for a module from the template
 #   specs status | scaffold | confirm <file|all>   (confirm: the user approves it in a prompt)
 #   install-git-hooks         pre-commit (gate --fast) + pre-push (ready --push)
-#   doctor                    sanity-check config, commands and hooks
+#   doctor                    sanity-check config, commands, hooks and versions (core vs installed plugin)
 #   status                    where this branch stands: task, last gate, review, e2e, rules/specs (read-only)
 #   testdb plan|create <app>|run <app> -- <cmd>|check   test database for e2e (Prisma apps; refresh: the user approves it in a prompt)
 #   upgrade [--apply]         settings newer versions added that this project's config lacks (written only with --apply)
@@ -42,6 +42,51 @@ changed_files() {
 }
 rule_status() { awk 'NR==1&&$0!="---"{exit} NR>1&&$0=="---"{exit} /^status:/{print $2; exit}' "$1" 2>/dev/null; }
 app_dir() { eval "local d=\${APP_$1_DIR:-$1}"; printf '%s' "$d"; }
+
+# ── versions: the scripts run from SDLC_CORE, but Claude Code loads skills, agents and hooks from the installed plugin — the two can differ ──
+version_lines() { # → "core: …" and "plugin: …" lines for doctor
+  local sha; sha="$(git -C "$CORE" rev-parse --short HEAD 2>/dev/null)"
+  command -v python3 >/dev/null || { echo "core:    $CORE"; echo "plugin:  unknown (python3 not found)"; return; }
+  python3 - "$CORE" "$ROOT" "${CLAUDE_CONFIG_DIR:-$HOME/.claude}" "$sha" <<'PY'
+import json, os, sys
+core, root, cfg, sha = sys.argv[1:5]
+def load(p):
+    try: return json.load(open(p))
+    except Exception: return None
+meta = load(os.path.join(core, ".claude-plugin", "plugin.json")) or {}
+name, cv = meta.get("name", "ai-sdlc"), meta.get("version", "?")
+print(f"core:    {core} · {cv}" + (f" ({sha})" if sha else ""))
+inst = load(os.path.join(cfg, "plugins", "installed_plugins.json"))
+if inst is None:
+    print("plugin:  unknown (no Claude Code plugin list)"); sys.exit()
+here = os.path.realpath(root)
+found = []  # (rank, id, entry): an install for this project beats a user-wide one
+for pid, entries in (inst.get("plugins", inst) or {}).items():
+    if not pid.startswith(name + "@") or not isinstance(entries, list): continue
+    for e in entries:
+        p = e.get("projectPath")
+        if p and os.path.realpath(p) == here: found.append((0, pid, e))
+        elif not p and e.get("scope") == "user": found.append((1, pid, e))
+if not found:
+    mp = (load(os.path.join(core, ".claude-plugin", "marketplace.json")) or {}).get("name", "<marketplace>")
+    print(f"plugin:  not installed for this project (claude plugin install {name}@{mp} --scope local)"); sys.exit()
+_, pid, e = min(found, key=lambda f: f[0])
+pv, scope = e.get("version", "?"), e.get("scope", "?")
+line = f"plugin:  {pid} {pv} ({scope})"
+def key(v):
+    try: return tuple(int(x) for x in v.split("."))
+    except ValueError: return None
+if pv == cv: print(line + " · same as the core"); sys.exit()
+mp = pid.split("@", 1)[1]
+if key(pv) and key(cv) and key(pv) < key(cv):
+    fix = f"claude plugin marketplace update {mp} && claude plugin update {pid} --scope {scope}, then restart Claude Code"
+elif key(pv) and key(cv):
+    fix = f"git -C {core} pull"
+else:
+    fix = "check both versions"
+print(f"{line} ≠ core {cv}: skills, agents and hooks run {pv}, the scripts run {cv} · {fix}")
+PY
+}
 
 # ── review tier: a small, low-risk diff gets the agent's own checklist review instead of a gatekeeper run (the costliest step of a LIGHT task) ──
 RISK_RE_DEFAULT='(auth|permission|rbac|role|guard|polic|secret|token|crypt|password|session|payment|billing|invoice|migration|schema\.prisma|\.sql$|(^|/)(package\.json|pubspec\.yaml|build\.gradle(\.kts)?|Podfile|Package\.swift|go\.mod|requirements\.txt)$)'
@@ -393,7 +438,7 @@ EOF
       printf '%-8s %s\n' "$d:" "${c:-none yet}"
     done; exit 0 ;;
   doctor)
-    echo "core:    $CORE"
+    version_lines
     echo "config:  $CONFIG $([ -f "$CONFIG" ] && echo ok || echo MISSING)"
     echo "apps:    ${SDLC_APPS:-<none>} · base=${SDLC_BASE_BRANCH:-?} · protected=${SDLC_PROTECTED_BRANCHES:-?} · pr=${SDLC_PR:-manual}"
     for app in ${SDLC_APPS:-}; do

@@ -11,10 +11,11 @@ cd <SDLC_CORE> && git checkout main && git pull
 
 # plugin (skills, agents, hooks) — Claude Code chạy plugin từ cache theo version
 claude plugin marketplace update ai-sdlc-custom
-claude plugin update ai-sdlc@ai-sdlc-custom
+claude plugin update ai-sdlc@ai-sdlc-custom --scope local   # scope bạn đã dùng khi install
 ```
 
-Khởi động lại Claude Code trong project. Lệnh `bash ai-sdlc/bin/sdlc help` có dòng `upgrade` và `log` nghĩa là core đã là bản mới.
+Khởi động lại Claude Code trong project. Hai dòng đầu của `bash ai-sdlc/bin/sdlc doctor` (từ 0.15.1) cho biết version của core (script) và của plugin
+Claude Code đã cài cho project (skills, agents, hooks). Hai bản lệch nhau thì dòng `plugin:` ghi lệnh cần chạy.
 
 ## 2. Thêm các setting mới vào config: `sdlc upgrade`
 
@@ -77,7 +78,7 @@ Nơi không có ai bấm Yes: đặt `SDLC_ASK_MODE=deny` trong env. Mọi câu 
 ## Kiểm tra nhanh sau khi nâng cấp
 
 ```bash
-bash ai-sdlc/bin/sdlc doctor    # TEST_SCOPED / START của từng app, "servers started by: agent", SDLC_SUITE_BUDGET, git hook pre-push
+bash ai-sdlc/bin/sdlc doctor    # version core / plugin, TEST_SCOPED / START của từng app, "servers started by: agent", SDLC_SUITE_BUDGET, git hook pre-push
 bash ai-sdlc/bin/sdlc status    # tests: cách G5 sẽ chạy từng app · ready: branch đã sẵn sàng push chưa
 bash ai-sdlc/bin/sdlc e2e up    # bật server cho e2e (agent sẽ tự làm lúc VERIFY)
 bash ai-sdlc/bin/sdlc e2e check # ready (frontend)

@@ -30,7 +30,7 @@ plan (intake) → test (RED) → implement (GREEN/EDGE) → verify (gate) → re
 | `bin/sdlc` | dispatcher called through each project's `ai-sdlc/bin/sdlc` shim |
 | `pr/bitbucket.sh` | the only Bitbucket API client (token from `.env.sdlc`) |
 | `templates/` | project adapter, task folder, `rules/`, `specs/` and `perf/` (module file, k6 http/browser scenarios) templates |
-| `tools/` | `session_report.py` — measures real sessions (`sdlc report`) · `lint-shell.sh`, `test-gate.sh`, `test-hooks.sh`, `test-perf.sh`, `test-testdb.sh` — checks for the core's own scripts |
+| `tools/` | `session_report.py` — measures real sessions (`sdlc report`) · `lint-shell.sh`, `test-gate.sh`, `test-hooks.sh`, `test-perf.sh`, `test-testdb.sh` — checks for the core's own scripts · `check-version.sh` (+ `test-release.sh`) — the release rule CI applies to PRs |
 | `evals/` | `run.py` automated behaviour evals + `scenarios.md` (manual checklist) |
 
 ## Install (per project, local scope)
@@ -43,11 +43,11 @@ Then in the project run `/ai-sdlc:init`. A project initialized by an older versi
 `ai-sdlc/{sdlc.config.sh,project.md,baseline.env,queue.md,data-state.md,bin/sdlc}`, `CLAUDE.local.md`,
 `.claude/settings.local.json`.
 
-**After editing this repo:** bump `version` in `.claude-plugin/plugin.json` + `marketplace.json`, then
-`claude plugin marketplace update ai-sdlc-custom && claude plugin update ai-sdlc@ai-sdlc-custom` (Claude Code runs
-plugins from a versioned cache). Gate/bin changes take effect immediately — projects call `SDLC_CORE` directly.
-Every version that reaches `main` keeps a branch `version/<x.y.z>` (created by `.github/workflows/version-branch.yml` at the first `main` commit with that
-version, never moved), so older versions stay available after later releases. The workflow fails when `plugin.json` and `marketplace.json` disagree.
+**Changing this repo:** every change ships as a new version through a PR — the steps are in [CLAUDE.md](CLAUDE.md). CI refuses a PR whose version
+did not go up, whose manifests disagree, or whose `CHANGELOG.md` does not start with that version (`tools/check-version.sh`).
+Every version that reaches `main` keeps a branch `version/<x.y.z>` and a release `v<x.y.z>` with its CHANGELOG section (`.github/workflows/version-branch.yml`,
+at the first `main` commit with that version; never moved), so older versions stay available after later releases.
+**Getting a new version into projects** (core and plugin, by hand or auto-update from GitHub): [docs/update.vi.md](docs/update.vi.md).
 
 ## Commands (called by hand, never by the model)
 They are `disable-model-invocation: true`: their descriptions are not in the context and they add no step to the pipeline — use them when you want them.
@@ -153,7 +153,7 @@ throw-away worktree, G5 by running the tests that fail now on the merge base (on
 (`APP_<id>_BASE_LINKS`, default `node_modules`, links installed/generated folders into the worktree). Errors and failing tests already on the base branch are a WARN that names the files and
 their last author, so someone else's debt neither blocks the branch nor its e2e run. A test that fails on the branch but passes on the base, or is new, fails the gate — also when the
 failure count stays within the baseline. `TEST_PARSER=exit` prints no test names, so there a failing run stays red. The counts in `baseline.env` are a ratchet and the fallback when the base
-cannot be measured; a baseline is reset only by the user with `bash ai-sdlc/bin/sdlc gate --full --all-tests --reset-baseline` (agents are blocked from doing it). Before committing a change to the core's scripts run `bash tools/lint-shell.sh`, `bash tools/test-gate.sh`, `bash tools/test-hooks.sh`, `bash tools/test-perf.sh` and `bash tools/test-testdb.sh`.
+cannot be measured; a baseline is reset only by the user with `bash ai-sdlc/bin/sdlc gate --full --all-tests --reset-baseline` (agents are blocked from doing it). Before committing a change to the core's scripts run `bash tools/lint-shell.sh`, `bash tools/test-gate.sh`, `bash tools/test-hooks.sh`, `bash tools/test-perf.sh`, `bash tools/test-testdb.sh` and `bash tools/test-release.sh` (the full release steps: [CLAUDE.md](CLAUDE.md)).
 
 ## Who decides
 Nothing in the flow asks the user to type a command. Three kinds of decisions, all visible afterwards in `sdlc log` (`ai-sdlc/decisions.log`, per branch) and in the hand-off:

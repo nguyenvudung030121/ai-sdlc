@@ -1,5 +1,6 @@
 # Keeps every released version: the first commit on main that carries a new version in plugin.json gets the branch version/<x.y.z>.
 # The branch is never moved afterwards, so it is that version as it was released.
+# Each version also gets a GitHub release v<x.y.z> on that branch, with its CHANGELOG.md section as notes.
 name: version-branch
 
 on:
@@ -21,7 +22,17 @@ jobs:
           m="$(python3 -c 'import json; print(json.load(open(".claude-plugin/marketplace.json"))["plugins"][0]["version"])')"
           case "$v" in [0-9]*.[0-9]*.[0-9]*) ;; *) echo "::error::plugin.json version '$v' is not x.y.z"; exit 1 ;; esac
           [ "$v" = "$m" ] || { echo "::error::plugin.json says $v, marketplace.json says $m — bump both"; exit 1; }
+          echo "version=$v" >> "$GITHUB_ENV"
           b="version/$v"
           if git ls-remote --exit-code --heads origin "$b" >/dev/null; then echo "$b exists — left where it is"; exit 0; fi
           git push origin "HEAD:refs/heads/$b"
           echo "created $b at $(git rev-parse --short HEAD)"
+      - name: Create release v<x.y.z> when this version has none yet
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v="$version"
+          if gh release view "v$v" >/dev/null 2>&1; then echo "release v$v exists — left as it is"; exit 0; fi
+          notes="$(awk -v h="## $v " 'index($0, h) == 1 { on = 1; next } on && /^## / { exit } on' CHANGELOG.md)"
+          gh release create "v$v" --target "version/$v" --title "$v" --notes "${notes:-See CHANGELOG.md}"
+          echo "released v$v"

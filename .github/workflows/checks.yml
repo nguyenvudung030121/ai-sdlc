@@ -38,3 +38,17 @@ jobs:
         run: bash tools/test-testdb.sh
       - name: Eval fixtures (dry run, no model calls)
         run: python3 evals/run.py dry-run all
+      - name: Release rule checker (tools/check-version.sh)
+        run: bash tools/test-release.sh
+
+  # Release rule: every PR ships a new version (CLAUDE.md). Users only receive a change whose version moved.
+  version:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: Version bumped, manifests agree, CHANGELOG starts with its section
+        run: bash tools/check-version.sh "origin/${{ github.base_ref }}"

@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.15.2 — 2026-10-29
+- **Release rule in the repo, checked by CI.** `CLAUDE.md` holds the steps for every change: a branch, never `main` · a version bump in both manifests ·
+  a `CHANGELOG.md` section for it · every local check · a PR · all CI green (push and pull_request runs) · rebase-merge · confirm the release.
+  A new `version` job in `checks` refuses a PR whose version did not go up (compared as numbers against the base), whose `plugin.json` and
+  `marketplace.json` disagree, or whose `CHANGELOG.md` does not start with `## <version> — <date>` (`tools/check-version.sh`, tested by `tools/test-release.sh`).
+- **A GitHub release per version.** `version-branch` now also creates `v<x.y.z>` on `version/<x.y.z>`, with that version's CHANGELOG section as notes
+  (once per version; a failed run is safe to re-run).
+- **`docs/update.vi.md`** — getting a new version into projects that already run the plugin: by hand (core `git pull` on `main`, marketplace update,
+  `plugin update --scope local` per project, `doctor` to check), or from GitHub with auto-update, where core and plugin come from the same released clone.
+
 ## 0.15.1 — 2026-10-29
 - **`sdlc doctor` shows both versions.** The scripts run from `SDLC_CORE`, while Claude Code loads skills, agents and hooks from the plugin it installed —
   and the two drift (a core pulled to 0.15.0 next to a project still on plugin 0.14.2). The first lines are now `core: <path> · <version> (<commit>)` and

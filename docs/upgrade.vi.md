@@ -5,6 +5,8 @@ Các bước dưới đây để bật các tính năng mới.
 
 ## 1. Cập nhật plugin và core (một lần cho mỗi máy)
 
+Cách nhận mọi bản mới, kể cả tự update từ GitHub: [update.vi.md](update.vi.md).
+
 ```bash
 # core — thư mục SDLC_CORE trong ai-sdlc/sdlc.config.sh (bản clone repo ai-sdlc của bạn)
 cd <SDLC_CORE> && git checkout main && git pull

@@ -51,7 +51,7 @@ bad()  { printf '[ FAIL ] %s\n' "$*"; FAILS=$((FAILS+1)); RAN=$((RAN+1)); }
 warn() { printf '[ WARN ] %s\n' "$*"; WARNS=$((WARNS+1)); RAN=$((RAN+1)); }
 skip() { [ "$QUIET" = 1 ] || printf '[ SKIP ] %s\n' "$*"; }
 hdr()  { [ "$QUIET" = 1 ] || printf '\n── %s\n' "$*"; }
-strip_ansi() { LC_ALL=C sed -e $'s/\x1b\\[[0-9;]*[A-Za-z]//g'; }
+. "$CORE/gate/measure.sh"   # strip_ansi, type_err_count, parse_tests (shared with sdlc baseline)  # shellcheck source=/dev/null
 hhmm() { date -r "$1" '+%H:%M' 2>/dev/null || date -d "@$1" '+%H:%M' 2>/dev/null; }   # epoch → HH:MM (BSD date -r, GNU date -d)
 appvar() { eval "printf '%s' \"\${APP_$1_$2:-}\""; }   # appvar <app> <FIELD>
 basevar() { eval "printf '%s' \"\${BASELINE_$1_$2:-}\""; }  # basevar <METRIC> <app>
@@ -101,11 +101,20 @@ has_pack() { case " $(appvar "$1" PACKS) " in *" $2 "*) return 0 ;; esac; return
 
 for p in "$CORE"/gate/packs/*.sh; do . "$p"; done   # shellcheck source=/dev/null
 
-lint_err_count() { # stdin = linter output → number of errors (eslint "✖ N problems (E errors…" else "line:col error" rows)
+lint_err_count() { # stdin = linter output → number of errors. Formats: eslint summary "✖ N problems (E errors…", else error rows of
+  # eslint stylish "  line:col  error", compiler style "path:line[:col]: error: …" (SwiftLint, swiftc, clang, gcc; "<nopath>:" from stdin)
+  # and dart/flutter analyze "  error • …". 0 = none of these seen — G3 never reads that as clean when the linter failed.
   local t e; t="$(strip_ansi)"
   e="$(printf '%s\n' "$t" | grep -oE '✖ [0-9]+ problems? \([0-9]+ errors?' | tail -1 | grep -oE '\([0-9]+' | tr -d '(')"
-  [ -z "$e" ] && e="$(printf '%s\n' "$t" | grep -cE '^[[:space:]]+[0-9]+:[0-9]+[[:space:]]+error' || true)"
+  [ -z "$e" ] && e="$(printf '%s\n' "$t" | grep -cE '^[[:space:]]+[0-9]+:[0-9]+[[:space:]]+error|:[0-9]+(:[0-9]+)?:[[:space:]]*(fatal )?error:|^[[:space:]]*error[[:space:]]+•' || true)"
   printf '%s' "${e:-0}"
+}
+lint_stdin_cmd() { # <app> <lint cmd> → the command that lints one file read from stdin ({file} = its path), for comparing with the merge base
+  local c; c="$(appvar "$1" LINT_STDIN)"; [ -n "$c" ] && { printf '%s' "$c"; return; }
+  case "$2" in
+    *eslint*) printf '%s' 'npx eslint --stdin --stdin-filename {file}' ;;
+    *swiftlint*"{files}"*) printf '%s' "${2//\{files\}/--use-stdin}" ;;   # same binary and options; .swiftlint.yml is read from the app dir
+  esac
 }
 
 type_sig_of() { # <err_re> <log line> → "file: <err_re match>". Line/col move with edits and tsc prints unions in an unstable
@@ -273,15 +282,18 @@ for app in ${SDLC_APPS:-}; do
   else
     # Lint errors exist. Fail only for errors this change ADDED: compare each changed file with its version at the merge base.
     # A file that did not exist at the base must be clean. No stdin linter configured / no merge base ⇒ the old strict rule.
-    stdin_cmd="$(appvar "$app" LINT_STDIN)"
-    [ -z "$stdin_cmd" ] && case "$cmd" in *eslint*) stdin_cmd='npx eslint --stdin --stdin-filename {file}' ;; esac
+    stdin_cmd="$(lint_stdin_cmd "$app" "$cmd")"
     NEWERR=""; OLDERR=""; ADIR="$(app_dir "$app")"
     if [ -n "$stdin_cmd" ] && [ -n "$MERGE_BASE" ] && case "$cmd" in *"{files}"*) true ;; *) false ;; esac; then
       while IFS= read -r rf; do
         [ -z "$rf" ] && continue
         arel="$(printf '%s\n' "$rf" | rel_to_app "$app")"
-        out_cur="$( (cd "$ADIR" && eval "${cmd//\{files\}/$arel}") 2>&1 )"; ec="$(printf '%s' "$out_cur" | lint_err_count)"
-        [ "$ec" -eq 0 ] && continue
+        out_cur="$( (cd "$ADIR" && eval "${cmd//\{files\}/$arel}") 2>&1 )"; rc_cur=$?; ec="$(printf '%s' "$out_cur" | lint_err_count)"
+        if [ "$ec" -eq 0 ]; then
+          # exit 0: this file is clean. Failing with no error line G3 can count: an output it cannot read — unknown, so it fails.
+          [ "$rc_cur" = 0 ] || NEWERR="${NEWERR} ${rf}(linter exited ${rc_cur} but printed no error line G3 can count — use a format listed at lint_err_count, or make it exit 0 on warnings)"
+          continue
+        fi
         if git cat-file -e "$MERGE_BASE:$rf" 2>/dev/null; then
           out_base="$(git show "$MERGE_BASE:$rf" | (cd "$ADIR" && eval "${stdin_cmd//\{file\}/$arel}") 2>&1 )"; eb="$(printf '%s' "$out_base" | lint_err_count)"
         else eb=0; fi
@@ -305,11 +317,12 @@ else
     G4_RAN=1; LOG="/tmp/sdlc-g4-$app.log"
     (cd "$(app_dir "$app")" && eval "$cmd" >"$LOG" 2>&1); RC=$?
     ERR_RE="$(appvar "$app" TYPECHECK_ERR_RE)"
-    if [ -n "$ERR_RE" ]; then N="$(strip_ansi < "$LOG" | grep -cE "$ERR_RE" || true)"
-    else N=$([ "$RC" = 0 ] && echo 0 || echo 1); fi
+    N="$(type_err_count "$ERR_RE" "$LOG" "$RC")"
     B="$(basevar TYPECHECK "$app")"
-    if [ -z "$B" ]; then warn "G4 ($app): no baseline (measured $N) — run with --update-baseline"
-      [ "$UPDATE_BASELINE" = 1 ] && set_baseline "BASELINE_TYPECHECK_$app" "$N"
+    if [ -z "$B" ]; then   # a missing baseline is set at 0 by --update-baseline; above 0 it is debt — the user's call, never the ratchet's
+      if [ "$N" = 0 ] && [ "$UPDATE_BASELINE" = 1 ]; then warn "G4 ($app): no baseline — measured 0"; set_baseline "BASELINE_TYPECHECK_$app" 0
+      elif [ "$RESET_BASELINE" = 1 ]; then warn "G4 ($app): no baseline — $N set by the user's decision"; set_baseline "BASELINE_TYPECHECK_$app" "$N"
+      else warn "G4 ($app): no baseline (measured $N) ⇒ bash ai-sdlc/bin/sdlc baseline init$([ "$N" = 0 ] || printf ' (above 0 it records the debt only with --accept: the user decides)')"; fi
     elif [ "$N" -gt "$B" ] && [ "$RESET_BASELINE" = 1 ]; then warn "G4 ($app): baseline raised $B → $N by the user's decision"; set_baseline "BASELINE_TYPECHECK_$app" "$N"
     elif [ "$N" -gt "$B" ] && [ -n "$ERR_RE" ] && BSIGS="$(base_type_sigs "$app" "$cmd" "$ERR_RE")"; then
       # Above the baseline: fail only for errors this change ADDED. Errors identical at the merge base are someone else's debt.
@@ -329,22 +342,6 @@ else
 fi
 
 # ── G5 TEST (ratchet) ──────────────────────────────────────────────────────────
-parse_tests() { # <parser> <log> → "failed passed" (passed may be -)
-  local p="$1" log="$2" f="" ps=""
-  case "$p" in
-    jest)
-      f="$(strip_ansi < "$log" | grep -E '^Test Suites:' | grep -oE '[0-9]+ failed' | grep -oE '[0-9]+' | head -1)"
-      ps="$(strip_ansi < "$log" | grep -E '^Tests:' | grep -oE '[0-9]+ passed' | grep -oE '[0-9]+' | head -1)" ;;
-    vitest)
-      f="$(strip_ansi < "$log" | grep -E 'Test Files' | grep -oE '[0-9]+ failed' | grep -oE '[0-9]+' | tail -1)"
-      ps="$(strip_ansi < "$log" | grep -E '^ *Tests ' | grep -oE '[0-9]+ passed' | grep -oE '[0-9]+' | tail -1)" ;;
-    flutter)
-      local last; last="$(strip_ansi < "$log" | grep -oE '\+[0-9]+( ~[0-9]+)?( -[0-9]+)?:' | tail -1)"
-      ps="$(printf '%s' "$last" | grep -oE '^\+[0-9]+' | tr -d '+')"
-      f="$(printf '%s' "$last" | grep -oE ' -[0-9]+' | tr -d ' -')" ;;
-  esac
-  printf '%s %s' "${f:-0}" "${ps:--}"
-}
 test_sigs() { # <parser> <run dir> [single test file], stdin = test log → sorted "test-file > test name", one line per failing test
   # jest: "FAIL <file>" then "  ● <name>" · vitest: " FAIL  <file> > <name>" · flutter: "<time> +n -m: [<file>: ]<name> [E]"
   # (flutter omits the file when it runs one file — the third argument names it then)

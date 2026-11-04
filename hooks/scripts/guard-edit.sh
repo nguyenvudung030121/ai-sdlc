@@ -36,7 +36,7 @@ esac
 case "$REL" in ai-sdlc/.state/*) deny "ai-sdlc/.state/ is written only by the sdlc tools (gate, review, e2e, rules). Run the sdlc command instead of editing its state." ;; esac
 
 if [ "$REL" = "${SDLC_BASELINE_FILE:-ai-sdlc/baseline.env}" ] && [ "${SDLC_ALLOW_BASELINE_EDIT:-0}" != 1 ]; then
-  deny "baseline.env is ratchet-only: run '$(in_root)bash ai-sdlc/bin/sdlc gate --full --update-baseline' (it never loosens). Raising a baseline needs the user's OK."
+  deny "baseline.env holds measured numbers, written only by the sdlc tools. First baseline (or a key it lacks): '$(in_root)bash ai-sdlc/bin/sdlc baseline init' (measures with the gate's commands). Tighten: '$(in_root)bash ai-sdlc/bin/sdlc gate --full --update-baseline'. Raising a baseline is the user's call (--reset-baseline)."
 fi
 
 edit_path_checks "$REL"   # immutable files, rules read first, protected branch (shared with shell writes: lib.sh)

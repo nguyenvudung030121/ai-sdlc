@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.17.0 — 2026-11-04
+- **The first baseline is measured by the tools: `sdlc baseline init`.** Init's step 7 told the agent to write `ai-sdlc/baseline.env`, which the Edit guard
+  denies — so the step was blocked, or (an older plugin above several repos) slipped past the guard with numbers the agent typed in.
+  `baseline init [--accept] [app …]` runs each app's TYPECHECK and whole TEST suite with the gate's own commands and counters (now shared: `gate/measure.sh`),
+  times the suites for G5's `SDLC_SUITE_BUDGET` and writes only the keys the file lacks: a clean result (0 errors, 0 failing, the passed count as floor) at once,
+  existing debt only with `--accept` — the user's call (the Bash hook asks), logged in `decisions.log`. Keys already there never change; G0 red ⇒ nothing is
+  measured or written; the first error lines are printed, so a failure the environment causes (a missing git-ignored config file) is fixed, not recorded.
+  `sdlc baseline show` lists the keys; `doctor` names the missing ones. The init skill, `verify.md`, the README and the guards' messages say so.
+- **G4: `--update-baseline` sets a missing typecheck baseline only at 0.** Above 0 it wrote the debt without anyone's OK; it now names `baseline init`
+  (`--accept`) — or the user's `--reset-baseline` sets it.
+- **G3 reads compiler-style linters.** `lint_err_count` knew only eslint, so SwiftLint's `path:line:col: error:` rows counted 0: with `LINT_STDIN` set every
+  SwiftLint error passed as "already at the base", without it every touched file with an error failed as "cannot compare". It now also counts
+  `path:line[:col]: error:` (SwiftLint, swiftc, clang, gcc; `<nopath>:` from stdin) and `error •` (dart/flutter analyze); the stdin command is derived for
+  SwiftLint (`--use-stdin`, same binary and options) as for eslint; a linter that fails with no error line G3 can count fails G3 instead of passing as clean.
+- **G8 (android pack) for an app at the repo root.** With `APP_<id>_DIR="."` the default schema regex was `^./.*/schemas/…`, which never matches a
+  repo-relative `app/schemas/…`: edits to released Room schemas passed silently. The prefix is dropped for `.`; `<app>/schemas/` directly also counts.
+- Checks: `test-gate` +24 (G8 at the root · G3 SwiftLint at the base / added / new file / unreadable output · baseline init clean, kept, debt, `--accept`, show,
+  G0 red · G4 missing baseline · doctor) — each fix's checks fail on 0.16.0; `test-hooks` +4 (`baseline init` allowed, `--accept` asks).
+
 ## 0.16.0 — 2026-11-04
 - **A session can sit above several repos** (an Android and an iOS repo side by side, the folder itself no repo). Before, every hook took its project
   from the session's folder: opened there, it found none and every edit into either repo skipped the protected-branch, rules-read, dependency,

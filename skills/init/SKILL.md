@@ -37,10 +37,11 @@ every step below run inside it (`cd <repo> && …`) — each gets its own `ai-sd
    Never mark anything `confirmed`.
    Also `bash ai-sdlc/bin/sdlc specs scaffold` (an empty specs index only — specs are recorded lazily while working, never scanned up front).
    **E2E:** if any app has or needs an e2e suite, follow `${CLAUDE_SKILL_DIR}/references/e2e-setup.md` — including asking the user whether e2e runs on the local dev DB or on a test database that init creates now (`sdlc testdb`).
-7. **Baseline:** `bash ai-sdlc/bin/sdlc doctor`, then on a clean tree measure each app's typecheck/test numbers and write
-   `ai-sdlc/baseline.env` (`BASELINE_TYPECHECK_<app>`, `BASELINE_TEST_FAILED_<app>`, `BASELINE_TEST_PASSED_<app>`) — real numbers, never wishes.
-   Red G0 first? Fix the environment before measuring. Suite times are not measured here: the first `gate --full` of each app runs its whole suite once
-   and times it (`SDLC_SUITE_BUDGET`, default 300 s) — say so in the report.
+7. **Baseline:** `bash ai-sdlc/bin/sdlc doctor`, then on a clean tree `bash ai-sdlc/bin/sdlc baseline init` — it runs each app's TYPECHECK and whole TEST suite
+   with the gate's own counters, times the suites (`SDLC_SUITE_BUDGET`, default 300 s) and writes the keys `ai-sdlc/baseline.env` lacks. Never write that file
+   yourself (the hooks deny it). Red G0 ⇒ it writes nothing: fix the environment first. Read the error lines it prints: a failure the environment causes
+   (a git-ignored config file, SDK, simulator) is fixed, then run it again — never recorded. Errors or failing tests that are debt in the code are written only by
+   `baseline init --accept`, the user's call (the hook asks): say which they are. Report the numbers and suite times it measured.
 8. **Git hooks** (ask first — it changes the user's `git commit` and `git push`): `bash ai-sdlc/bin/sdlc install-git-hooks` — pre-commit runs `gate --fast`,
    pre-push runs `sdlc ready --push` (the pushed code must have a green `gate --full` and a review; a human can still push work in progress with `SKIP_SDLC_GATE=1`).
 9. Report: files written, baseline numbers, rules status (`sdlc rules status`) and which drafts need the user's review, what to decide next. Remind: enable the plugin for this repo with

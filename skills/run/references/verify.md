@@ -38,7 +38,8 @@ bash ai-sdlc/bin/sdlc gate --full --e2e --all-tests --quiet   # VERIFY at FULL l
 - Servers started by `sdlc e2e up` keep running for the next VERIFY; say so in the hand-off (`sdlc e2e down` stops them).
 - A gate/e2e/test log that is long (> ~100 lines): ask `ai-sdlc:scout` for a digest of the failing parts instead of reading it all yourself.
 - Read every WARN and say why it is acceptable.
-- Better than baseline ⇒ `--update-baseline` locks the improvement in (it can only tighten). Never edit baseline.env by hand. Accepting old debt the gate cannot
-  judge: offer `gate --full --all-tests --reset-baseline` — the user approves it in the prompt.
+- Better than baseline ⇒ `--update-baseline` locks the improvement in (it can only tighten). Never edit baseline.env by hand. A key it lacks (G4 "no baseline"):
+  `bash ai-sdlc/bin/sdlc baseline init`. Accepting old debt the gate cannot judge: offer `gate --full --all-tests --reset-baseline` (or `baseline init --accept`
+  for a missing key) — the user approves it in the prompt.
 - Exit 2 (blind gate) is red: nothing was measured — wrong base branch or empty diff.
 - Before treating any error as a code bug, check whether G0 explains it.

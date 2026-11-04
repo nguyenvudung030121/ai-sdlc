@@ -25,7 +25,7 @@ plan (intake) → test (RED) → implement (GREEN/EDGE) → verify (gate) → re
 | `skills/init/` | `ai-sdlc:init` — bootstrap a project (`scripts/detect.sh` fingerprints the stack) |
 | `skills/{status,review,pr-fix,learn,perf,testdb}/` | commands you call by hand (`/ai-sdlc:<name>`) — see *Commands* |
 | `agents/` | `dev` (test-first implementer) · `gatekeeper` (read-only verdict) · `fixer` (back to green) · `scout` (Haiku, read-only digests) |
-| `hooks/` | SessionStart state · Bash/Edit guards · post-edit lint · PreCompact snapshot · Stop gate reminder |
+| `hooks/` | SessionStart state · Bash/Edit guards · post-edit lint · PreCompact snapshot · Stop gate reminder — each judged by the project holding the file or command, so a session may sit above several repos |
 | `gate/` | `sdlc-gate.sh` G0–G10 engine, `e2e.sh` + `packs/` (node, prisma, flutter, android, ios), `perf.sh` (`sdlc perf`, k6 runs), `testdb.sh` (`sdlc testdb`, e2e test database) |
 | `bin/sdlc` | dispatcher called through each project's `ai-sdlc/bin/sdlc` shim |
 | `pr/bitbucket.sh` | the only Bitbucket API client (token from `.env.sdlc`) |
@@ -42,6 +42,14 @@ Then in the project run `/ai-sdlc:init`. A project initialized by an older versi
 `--apply` writes them (guide in Vietnamese: `docs/upgrade.vi.md`). It writes (all git-ignored / `.git/info/exclude`d):
 `ai-sdlc/{sdlc.config.sh,project.md,baseline.env,queue.md,data-state.md,bin/sdlc}`, `CLAUDE.local.md`,
 `.claude/settings.local.json`.
+
+**Several repos in one folder** (e.g. an Android and an iOS repo side by side, the folder itself no repo): init each repo on its own — `/ai-sdlc:init` inside it,
+or from the folder, where init sets up the repos you pick one at a time from inside each; every repo keeps its own config, baseline, rules, specs, branches and PRs.
+A session can then be opened in the folder (enable the plugin there too: user scope, or `--scope local` in the folder). SessionStart lists the projects and their branches;
+each edit, shell write and post-edit lint is judged by the repo holding the file, not the session's folder; Stop and PreCompact check every repo; the gatekeeper writes
+`Project: <folder>` under its verdict so the hook records it for that repo. Changes still go one project at a time (`cd <project> && bash ai-sdlc/bin/sdlc …`).
+A note both sides should see (which screen matches which, the shared API) fits in `<folder>/CLAUDE.md` — Claude Code also loads it in a session opened inside either repo.
+Guide in Vietnamese: [docs/multi-repo.vi.md](docs/multi-repo.vi.md).
 
 **Changing this repo:** every change ships as a new version through a PR — the steps are in [CLAUDE.md](CLAUDE.md). CI refuses a PR whose version
 did not go up, whose manifests disagree, or whose `CHANGELOG.md` does not start with that version (`tools/check-version.sh`).

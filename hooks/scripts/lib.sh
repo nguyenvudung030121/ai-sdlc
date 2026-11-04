@@ -13,9 +13,23 @@ hook_off() { [ "${SDLC_HOOKS:-on}" = "off" ] && return 0; eval "[ \"\${SDLC_HOOK
 HOOK_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CORE="$(cd "$HOOK_DIR/../.." && pwd)"
 CWD="$(jget cwd)"; [ -z "$CWD" ] && CWD="$PWD"
-ROOT=""; _d="$CWD"   # nearest ancestor holding ai-sdlc/sdlc.config.sh (ai-sdlc/ may itself be a nested git repo)
-while [ -n "$_d" ] && [ "$_d" != "/" ]; do [ -f "$_d/ai-sdlc/sdlc.config.sh" ] && { ROOT="$_d"; break; }; _d="$(dirname "$_d")"; done
-[ -z "$ROOT" ] && ROOT="$(git -C "$CWD" rev-parse --show-toplevel 2>/dev/null || true)"
+project_of() { # <dir> → nearest ancestor holding ai-sdlc/sdlc.config.sh (ai-sdlc/ may itself be a nested git repo); none ⇒ exit 1
+  local d="$1"
+  while [ -n "$d" ] && [ "$d" != "/" ]; do
+    [ -f "$d/ai-sdlc/sdlc.config.sh" ] && { printf '%s' "$d"; return 0; }
+    case "$d" in */*) d="${d%/*}" ;; *) d="" ;; esac
+  done
+  return 1
+}
+# A file tool works in the project holding its file, not the session's: a session opened above two repos edits both.
+# guard-edit and post-edit-lint set HOOK_FILE_TOOL=1 before sourcing this; HOOK_FILE is the file, absolute.
+ANCHOR="$CWD"; HOOK_FILE=""
+if [ "${HOOK_FILE_TOOL:-0}" = 1 ]; then
+  HOOK_FILE="$(jget tool_input.file_path)"; [ -z "$HOOK_FILE" ] && HOOK_FILE="$(jget tool_input.notebook_path)"
+  case "$HOOK_FILE" in "") ;; /*) ANCHOR="$(dirname "$HOOK_FILE")" ;; *) HOOK_FILE="$CWD/$HOOK_FILE"; ANCHOR="$(dirname "$HOOK_FILE")" ;; esac
+fi
+ROOT="$(project_of "$ANCHOR" || true)"
+[ -z "$ROOT" ] && ROOT="$(git -C "$ANCHOR" rev-parse --show-toplevel 2>/dev/null || true)"
 SDLC_ACTIVE=0
 if [ -n "$ROOT" ] && [ -f "$ROOT/ai-sdlc/sdlc.config.sh" ]; then
   # shellcheck source=/dev/null
@@ -48,7 +62,7 @@ hhmm() { date -r "$1" '+%H:%M' 2>/dev/null || date -d "@$1" '+%H:%M' 2>/dev/null
 # <path relative to ROOT>. Denies (and exits) on a violation. EDIT_SKIP_BRANCH=1 / EDIT_SKIP_RULES=1 when the same shell command
 # first creates the feature branch or runs `sdlc rules` (the hook sees the state before the command runs).
 edit_path_checks() {
-  local rel="${1#./}" g ref imm="${SDLC_IMMUTABLE_GLOBS:-}"
+  local rel="${1#./}" g ref imm="${SDLC_IMMUTABLE_GLOBS:-}" pr
   [ "$SDLC_ACTIVE" = 1 ] || return 0
   [ -n "${PRISMA_MIGRATIONS:-}" ] && imm="$imm $PRISMA_MIGRATIONS/*/migration.sql"
   if [ -n "$imm" ]; then
@@ -68,13 +82,13 @@ edit_path_checks() {
       *)
         if grep -rqE '^status:[[:space:]]*(draft|confirmed)' "$ROOT/ai-sdlc/rules" 2>/dev/null \
            && [ ! -f "$ROOT/ai-sdlc/.state/rules-read.$(printf '%s' "$BRANCH" | tr '/' '_')" ]; then
-          deny "Read this project's rules before changing code: run  bash ai-sdlc/bin/sdlc rules $rel  (and  bash ai-sdlc/bin/sdlc specs $rel ), follow the golden files and conventions it lists, then retry this edit."
+          pr="$(proj_rel)"; deny "${pr:+$pr: }Read this project's rules before changing code: run  ${pr:+cd $pr && }bash ai-sdlc/bin/sdlc rules $rel  (and  ${pr:+cd $pr && }bash ai-sdlc/bin/sdlc specs $rel ), follow the golden files and conventions it lists, then retry this edit."
         fi ;;
     esac
   fi
   if [ "${EDIT_SKIP_BRANCH:-0}" != 1 ] && [ -n "$BRANCH" ] && is_protected "$BRANCH"; then
     case "$rel" in *.md) return 0 ;; esac
-    deny "On protected branch '$BRANCH'. First: git checkout -b ${SDLC_BRANCH_PREFIX:-feat/}<slug> (from an up-to-date ${SDLC_BASE_BRANCH:-main})."
+    pr="$(proj_rel)"; deny "${pr:+$pr: }On protected branch '$BRANCH'. First: ${pr:+cd $pr && }git checkout -b ${SDLC_BRANCH_PREFIX:-feat/}<slug> (from an up-to-date ${SDLC_BASE_BRANCH:-main})."
   fi
   return 0
 }
@@ -82,13 +96,41 @@ edit_path_checks() {
 # Re-evaluate project context for the repo a command really runs in (`cd <dir> && …`, `git -C <dir>`).
 # Outside any ai-sdlc project the branch/project rules switch off; universal safety rules still apply.
 retarget() {
-  local d="$1" r=""
-  while [ -n "$d" ] && [ "$d" != "/" ]; do [ -f "$d/ai-sdlc/sdlc.config.sh" ] && { r="$d"; break; }; d="$(dirname "$d")"; done
+  local r; r="$(project_of "$1" || true)"
   [ "$r" = "$ROOT" ] && return 0
+  config_clear
   ROOT="$r"; SDLC_ACTIVE=0; BRANCH=""; SDLC_PROTECTED_BRANCHES=""; SDLC_DENY_BASH=""; STATE_DIR=""
   if [ -n "$r" ]; then
     # shellcheck source=/dev/null
     . "$r/ai-sdlc/sdlc.config.sh"; SDLC_ACTIVE=1
     BRANCH="$(git -C "$r" rev-parse --abbrev-ref HEAD 2>/dev/null || true)"; STATE_DIR="$r/ai-sdlc/.state"
   fi
+}
+config_clear() { # forget what the loaded project's config set before loading another's; values from the environment stay
+  local v ex; ex=" $(compgen -e | tr '\n' ' ') "
+  for v in $(compgen -v | grep -E '^(SDLC|APP|PRISMA)_'); do
+    case "$ex" in *" $v "*) ;; *) unset "$v" ;; esac
+  done
+}
+
+# ── a session opened above several projects (e.g. an Android and an iOS repo side by side, the folder itself in none) ──
+child_projects() { # the projects one or two levels below the session's folder, one root per line; nothing when the folder is in a project
+  project_of "$CWD" >/dev/null && return 0
+  case "$CWD" in /|"$HOME") return 0 ;; esac   # never sweep the home folder (macOS asks for Documents, Desktop… access)
+  local f
+  for f in "$CWD"/*/ai-sdlc/sdlc.config.sh "$CWD"/*/*/ai-sdlc/sdlc.config.sh; do
+    [ -f "$f" ] && printf '%s\n' "${f%/ai-sdlc/sdlc.config.sh}"
+  done
+  return 0
+}
+proj_rel() { # ROOT as seen from the session's folder: nothing when the session is inside it, else its path (relative when below)
+  case "$CWD/" in "$ROOT"/*) return 0 ;; esac
+  case "$ROOT" in "$CWD"/*) printf '%s' "${ROOT#"$CWD"/}" ;; *) printf '%s' "$ROOT" ;; esac
+}
+path_checks_at() { # <absolute path> — the path rules of whichever project holds it (a command may write into another repo than the session's)
+  local r out
+  r="$(project_of "$(dirname "$1")" || true)"; [ -z "$r" ] && return 0
+  [ "$r" = "$ROOT" ] && { edit_path_checks "${1#"$ROOT"/}"; return 0; }
+  out="$(retarget "$r"; edit_path_checks "${1#"$r"/}")"   # a subshell: this project's config stays this project's
+  [ -z "$out" ] || { printf '%s\n' "$out"; exit 0; }
 }

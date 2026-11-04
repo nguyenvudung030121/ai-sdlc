@@ -11,6 +11,7 @@ and the rule files listed in the pack (`ai-sdlc/rules/…` — `confirmed` are b
 open its golden file and mirror it. Read the spec files listed in the pack (`ai-sdlc/specs/…`): `confirmed` are binding behavior, `draft` are hints to verify in code.
 Write or update e2e specs only when your subtask says so, following `bash ai-sdlc/bin/sdlc checklist e2e-specs`; do not run e2e yourself (VERIFY runs it after the unit gates).
 In your report, list behavior you learned or changed (user-stated rules, rules found in code) so it can be recorded. Do not read the whole charter or unrelated docs — the context pack is your scope.
+Your prompt names a project folder (a session opened above several projects) ⇒ run every command from inside it: `cd <folder> && …`.
 
 ## Loop — never skip a step
 1. **RED** — ≥1 test per AC; every test file carries the trace tag. Run it: it must fail for the expected reason.

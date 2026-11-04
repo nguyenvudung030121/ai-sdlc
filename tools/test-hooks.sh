@@ -197,4 +197,73 @@ bash_is allow "k6 run -e BASE_URL=http://localhost:3001/api ai-sdlc/perf/orders/
 bash_is allow "k6 run -e BASE_URL=http://[::1]:3001 ai-sdlc/perf/orders/list.js"
 bash_is allow "bash ai-sdlc/bin/sdlc perf run orders list --label baseline"
 
+# ── a session opened above several repos (an Android and an iOS repo side by side; the folder itself is no repo) ──
+P="$(mktemp -d)"; trap 'rm -rf "$T" "$P"' EXIT
+mkproj() { # <dir> <branch it stays on> <extra config lines> — its own repo and ai-sdlc project, base branch main (protected)
+  mkdir -p "$P/$1/ai-sdlc/.state" "$P/$1/src" "$P/$1/db/001"
+  cat > "$P/$1/ai-sdlc/sdlc.config.sh" <<EOF
+SDLC_BASE_BRANCH=main
+SDLC_PROTECTED_BRANCHES="main"
+SDLC_BRANCH_PREFIX=feature/
+SDLC_E2E=off
+SDLC_APPS=app
+APP_app_DIR=.
+APP_app_SRC_RE='\.(kt|swift)\$'
+$3
+EOF
+  ( cd "$P/$1" && git init -q -b main . && git config user.email t@t && git config user.name t
+    printf 'ai-sdlc/\n' > .git/info/exclude
+    echo "class A" > src/A.kt; echo "CREATE TABLE t (id int);" > db/001/migration.sql
+    git add -A && git commit -qm base && { [ "$2" = main ] || git checkout -qb "$2"; } )
+}
+mkproj android main "PRISMA_MIGRATIONS=db
+APP_app_LINT='echo LINTED {files}; false'"
+mkproj ios feature/x ""
+pjson() { # <cwd> <event> <tool> <key> <value> → hook input from that folder
+  python3 -c 'import json,sys; c,e,t,k,v=sys.argv[1:6]; print(json.dumps({"cwd": c, "hook_event_name": e, "tool_name": t, "tool_input": {k: v}}))' "$@"
+}
+ev() { python3 -c 'import json,sys; d={"cwd": sys.argv[1], "hook_event_name": sys.argv[2]}; d.update(json.loads(sys.argv[3])); print(json.dumps(d))' "$@"; }
+at_is() { # <want> <cwd> <hook> <tool> <key> <value> <label>
+  local got; got="$(decision "$3" "$(pjson "$2" PreToolUse "$4" "$5" "$6")")"
+  if [ "$got" = "$1" ]; then echo "PASS  $7"; else echo "FAIL  $7 (want $1, got $got)"; rc=1; fi
+}
+has() { # <label> <output> <pattern…> — every pattern is in the output
+  local l="$1" o="$2"; shift 2
+  for p in "$@"; do printf '%s' "$o" | grep -qF -- "$p" || { echo "FAIL  $l (no '$p' in: $o)"; rc=1; return; }; done
+  echo "PASS  $l"
+}
+at_is deny  "$P"         guard-edit.sh Write file_path "$P/android/src/B.kt"  "parent folder: an edit in a repo on its protected branch is denied"
+at_is allow "$P"         guard-edit.sh Write file_path "$P/ios/src/B.swift"   "parent folder: an edit in a repo on a feature branch is allowed"
+at_is deny  "$P/ios"     guard-edit.sh Write file_path "$P/android/src/B.kt"  "inside one repo, an edit in the other follows the other's rules"
+at_is allow "$P/android" guard-edit.sh Write file_path "$P/ios/db/001/migration.sql" "an edit is judged by its own repo's config only"
+at_is deny  "$P"         guard-bash.sh Bash command "echo 'class B' > android/src/B.kt" "parent folder: a shell write into a repo on its protected branch is denied"
+at_is allow "$P"         guard-bash.sh Bash command "echo 'class B' > ios/src/B.swift"  "parent folder: a shell write into a repo on a feature branch is allowed"
+at_is deny  "$P/ios"     guard-bash.sh Bash command "echo x >> ../android/db/001/migration.sql" "a ../ write is judged by the repo it reaches"
+at_is allow "$P/android" guard-bash.sh Bash command "echo x >> ../ios/db/001/migration.sql" "one repo's config does not leak into another's checks (PRISMA_MIGRATIONS)"
+at_is deny  "$P"         guard-bash.sh Bash command "echo x > ios/ai-sdlc/.state/reviewed-tree" "parent folder: a repo's workflow state stays the sdlc tools'"
+out="$(pjson "$P" PreToolUse Write file_path "$P/android/src/B.kt" | bash "$H/guard-edit.sh")"
+has "parent folder: the deny names the repo and how to reach it" "$out" "android: On protected branch 'main'" "cd android && git checkout -b feature/<slug>"
+out="$(pjson "$P" PostToolUse Write file_path "$P/android/src/A.kt" | bash "$H/post-edit-lint.sh")"
+has "parent folder: an edited file is linted by its own repo's linter" "$out" "lint errors in src/A.kt" "LINTED src/A.kt"
+out="$(ev "$P" SessionStart '{"source": "startup"}' | bash "$H/session-start.sh")"
+has "parent folder: SessionStart names each repo and its branch" "$out" "holds 2 ai-sdlc projects" "android (branch main, protected" "ios (branch feature/x)" "cd <project> && bash ai-sdlc/bin/sdlc"
+mkdir -p "$P/empty"
+out="$(ev "$P/empty" SessionStart '{"source": "startup"}' | bash "$H/session-start.sh")"
+if [ -z "$out" ]; then echo "PASS  a folder with no project below stays silent"; else echo "FAIL  a folder with no project below said: $out"; rc=1; fi
+echo "class B" > "$P/ios/src/B.swift"
+out="$(ev "$P/ios" Stop '{"stop_hook_active": false}' | bash "$H/stop-gate.sh")"
+has "inside a repo: Stop asks for the review, commands as before" "$out" '"decision": "block"' "run  bash ai-sdlc/bin/sdlc review tier"
+rm -f "$P/ios/ai-sdlc/.state/stop-nag-review"
+out="$(ev "$P" Stop '{"stop_hook_active": false}' | bash "$H/stop-gate.sh")"
+has "parent folder: Stop checks each repo and names the one with unfinished work" "$out" '"decision": "block"' "ios: source files changed" "cd ios && bash ai-sdlc/bin/sdlc review tier" "with the project folder ios"
+ev "$P" PreCompact '{}' | bash "$H/pre-compact.sh"
+if [ -f "$P/android/ai-sdlc/.state/precompact.md" ] && grep -q 'B.swift' "$P/ios/ai-sdlc/.state/precompact.md"; then echo "PASS  parent folder: PreCompact snapshots each repo"
+else echo "FAIL  parent folder: PreCompact did not snapshot each repo"; rc=1; fi
+out="$(ev "$P" SessionStart '{"source": "compact"}' | bash "$H/session-start.sh")"
+has "parent folder: after compaction each repo's snapshot is shown" "$out" "Snapshots taken just before" "ios:" "B.swift"
+ev "$P" SubagentStop '{"agent_type": "ai-sdlc:gatekeeper", "last_assistant_message": "VERDICT: BLOCK"}' | bash "$H/review-verdict.sh"
+has "parent folder: a verdict naming no project is not guessed" "$(cd "$P/ios" && bash "$CORE/bin/sdlc" review status 2>&1)" "no previous review"
+ev "$P" SubagentStop '{"agent_type": "ai-sdlc:gatekeeper", "last_assistant_message": "VERDICT: BLOCK\n**Project:** `ios`"}' | bash "$H/review-verdict.sh"
+has "parent folder: the verdict is recorded for the project the gatekeeper names" "$(cd "$P/ios" && bash "$CORE/bin/sdlc" review status 2>&1)" "unchanged since the last review (BLOCK)"
+
 exit $rc

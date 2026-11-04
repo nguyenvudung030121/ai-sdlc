@@ -2,10 +2,31 @@
 # SessionStart: short, dynamic project state instead of large static docs.
 . "$(dirname "$0")/lib.sh"
 hook_off SESSION && exit 0
-[ "$SDLC_ACTIVE" = 1 ] || exit 0
-mkdir -p "$STATE_DIR" 2>/dev/null
 L=""; add() { L="$L$1
 "; }
+
+# A session opened above several projects (two repos side by side): name them; each keeps its own branch, gate, review and PR.
+if [ "$SDLC_ACTIVE" != 1 ]; then
+  kids="$(child_projects)"; [ -z "$kids" ] && exit 0
+  n=0; list=""; snaps=""; src="$(jget source)"
+  while IFS= read -r r; do
+    n=$((n + 1))
+    list="$list${list:+ · }$(retarget "$r"; pr="$(proj_rel)"
+      if [ -n "$BRANCH" ] && is_protected "$BRANCH"; then printf '%s (branch %s, protected: edits blocked until %s<slug>)' "$pr" "$BRANCH" "${SDLC_BRANCH_PREFIX:-feat/}"
+      else printf '%s (branch %s)' "$pr" "${BRANCH:-?}"; fi)"
+    if [ "$src" = "compact" ] && [ -f "$r/ai-sdlc/.state/precompact.md" ]; then
+      snaps="$snaps
+${r#"$CWD"/}:
+$(head -8 "$r/ai-sdlc/.state/precompact.md")"
+    fi
+  done <<< "$kids"
+  add "[ai-sdlc] This folder holds $n ai-sdlc projects, each with its own branch, gate, review and PR: $list."
+  add "[ai-sdlc] A code change belongs to one project and goes through the ai-sdlc:run skill there: run git and its tools from inside it (cd <project> && bash ai-sdlc/bin/sdlc …) and name the project folder in every agent prompt. A change both need = one run per project, same ACs. Hooks judge each edit by the project holding the file."
+  [ -n "$snaps" ] && add "[ai-sdlc] Context was compacted. Snapshots taken just before:$snaps"
+  add_context SessionStart "$L"
+  exit 0
+fi
+mkdir -p "$STATE_DIR" 2>/dev/null
 
 add "[ai-sdlc] Code changes go through the ai-sdlc:run skill. Project rules: ai-sdlc/project.md. Tools: bash ai-sdlc/bin/sdlc <gate|rules|specs|e2e|status|doctor>."
 if [ -n "$BRANCH" ] && is_protected "$BRANCH"; then

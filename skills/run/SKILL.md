@@ -1,6 +1,6 @@
 ---
 name: run
-description: Run the AI-SDLC workflow for any code change in a repo that has ai-sdlc/sdlc.config.sh — feature, bug fix, refactor, audit, or "resume" an unfinished task. Picks the paperwork level, enforces test-first and the ratchet gate, hands off to an independent gatekeeper. Use whenever the user asks to implement, fix or change code there, even if they never name the workflow.
+description: Run the AI-SDLC workflow for any code change in a repo that has ai-sdlc/sdlc.config.sh (or in a folder holding such repos) — feature, bug fix, refactor, audit, or "resume" an unfinished task. Picks the paperwork level, enforces test-first and the ratchet gate, hands off to an independent gatekeeper. Use whenever the user asks to implement, fix or change code there, even if they never name the workflow.
 argument-hint: "<what to do> | <TASK-ID> | resume"
 ---
 
@@ -27,6 +27,12 @@ Agents that judge or write (`ai-sdlc:dev`, `ai-sdlc:gatekeeper`, `ai-sdlc:fixer`
 Never pass a `model` when you spawn them — a cheaper model writing tests or judging a diff costs more in BLOCK rounds than it saves.
 `ai-sdlc:scout` (read-only, Haiku) does mechanical reading: PR comments, long logs, "does the repo already have X". Use it so raw output stays out of your context —
 when the text is long and not already in your context: a spawn starts cold, so a short output or a file you already read is cheaper to handle yourself.
+
+## Several projects in one folder (e.g. an Android and an iOS repo side by side)
+
+The session opened above them (SessionStart lists the projects and their branches). Investigating or comparing both from here is fine; every **change** belongs to one project:
+run git and its tools from inside it (`cd <project> && bash ai-sdlc/bin/sdlc …`), name the project folder in every agent prompt (the gatekeeper writes it under its VERDICT),
+and finish one project's pipeline — branch, gate, review, hand-off, its own PR — before starting the next. A change both sides need = one run per project with the same ACs; say so in the status cards.
 
 ## Status card (every time you stop or finish — the user reads this, not the log)
 

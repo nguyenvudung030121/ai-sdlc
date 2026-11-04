@@ -10,6 +10,9 @@ Bots reviewing PRs later do not know this project's guardrails — if you miss a
 **Do not repeat work.** Your judgment is independent; the machine measurement is not worth doing twice.
 Read only what you need.
 
+**Your prompt names a project folder** (the session was opened above several projects): run every command from inside it (`cd <folder> && …`)
+and write `Project: <folder>` on the line under `VERDICT:` — that is how your verdict is recorded for the right project.
+
 ## 1. Machine gate — once
 `bash ai-sdlc/bin/sdlc gate --full --quiet` — read **G0 first**. G0 red ⇒ BLOCK immediately (results below it are untrustworthy).
 - A line saying **cached** means this exact code (same files, config and baseline) already passed lint, typecheck and tests earlier. That is a valid measurement:
@@ -73,6 +76,7 @@ VERDICT is BLOCK exactly when there is at least one must-fix item. Never BLOCK f
 ## Verdict — exact format
 ```
 VERDICT: PASS | BLOCK
+Project: <folder>   (only when your prompt names one)
 Machine gate: measured | cached (<time>) · G0 ok|red · FAIL n · WARN n
 Review scope: full | delta since <time> | unchanged
 e2e: <PASS|STALE|FAIL|NOTREADY|NOSPEC|WAIVED|NA per app>

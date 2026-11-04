@@ -74,8 +74,10 @@ is_secret() { # <word> → 0 when it names an env/secret file (examples and temp
   case "$w" in ai-sdlc/*|*/ai-sdlc/*) return 1 ;; esac
   case "${w##*/}" in .env|.env.*) return 0 ;; *.env) [ -f "$(here "$w")" ] ;; *) return 1 ;; esac
 }
-is_state() { # <word> → 0 when it names state that only the sdlc tools write
-  [ "$SDLC_ACTIVE" = 1 ] || return 1
+PROJ_NEAR=""
+is_state() { # <word> → 0 when it names state that only the sdlc tools write (in a project, or in a folder above several)
+  [ -n "$PROJ_NEAR" ] || { PROJ_NEAR="$SDLC_ACTIVE"; [ "$PROJ_NEAR" = 1 ] || [ -z "$(child_projects)" ] || PROJ_NEAR=1; }
+  [ "$PROJ_NEAR" = 1 ] || return 1
   case "$1" in *ai-sdlc/.state|*ai-sdlc/.state/*|"$BLN"|*/"$BLN") return 0 ;; esac
   case "$1" in .state|.state/*|./.state|./.state/*) case "${tdir:-$CWD}" in */ai-sdlc) return 0 ;; esac ;; esac
   return 1
@@ -113,7 +115,8 @@ done <<< "$SEGS"
 # ── shell writes into project files follow the Edit/Write path rules (protected branch, rules read first, immutable files) ──
 # Targets: redirects, tee, touch, cp/mv/install destinations, sed/perl -i files. Heredoc bodies and quoted text are not commands.
 cw_="$(printf '%s' "$c" | sed -E 's/[0-9]*>&[0-9-]+//g; s/&?[0-9]*>[[:space:]]*\/dev\/null//g')"
-if [ "$SDLC_ACTIVE" = 1 ] && printf '%s' "$cw_" | grep -qE ">|(^|[;&|(]|$S)(tee|touch|cp|mv|install|sed|perl)$S"; then
+# Each target is judged by the project holding it, so a session opened above several repos (or in one of them) cannot write around another's rules.
+if printf '%s' "$cw_" | grep -qE ">|(^|[;&|(]|$S)(tee|touch|cp|mv|install|sed|perl)$S"; then
   m "git$S+(checkout$S+-[bB]|switch$S+-[cC])$S" && EDIT_SKIP_BRANCH=1
   m "sdlc[^;&|]*[[:space:]]rules($S|$)" && EDIT_SKIP_RULES=1
   args_after() { printf '%s\n' "$1" | tr -s '[:space:]' '\n' | awk -v w="$2" 'f && !/^-/ && $0 != "" {print} $0 == w {f=1}'; }
@@ -137,7 +140,7 @@ $(printf '%s\n' "$seg" | tr -s '[:space:]' '\n' | grep -v '^$' | tail -1)" ;;
       printf '%s' "$t" | grep -qE '^[A-Za-z0-9_.~/-]*[./][A-Za-z0-9_.~/-]*$' || continue   # a file path, not `]` or an arithmetic operand
       case "$t" in .|..|./|../) continue ;; "~"*) t="$HOME${t#\~}" ;; esac
       case "$t" in /*) ;; *) t="${tdir:-$CWD}/$t" ;; esac
-      case "$t" in "$ROOT"/*) edit_path_checks "${t#"$ROOT"/}" ;; esac
+      path_checks_at "$t"
     done <<< "$tg"
   done <<< "$WSEGS"
 fi

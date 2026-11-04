@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.16.0 — 2026-11-04
+- **A session can sit above several repos** (an Android and an iOS repo side by side, the folder itself no repo). Before, every hook took its project
+  from the session's folder: opened there, it found none and every edit into either repo skipped the protected-branch, rules-read, dependency,
+  baseline and immutable-file checks, the post-edit lint and the Stop reminders; opened inside one repo, edits into the other were skipped the same way.
+  - Edit/Write and the post-edit lint take the project from the edited file's path; shell writes (`>`, `tee`, `cp`, `sed -i`…) from each target's,
+    `../other-repo/…` included (it used to be judged by the session's repo).
+  - Checking another repo no longer carries the first repo's settings along: `retarget` forgets the variables the loaded config set (the
+    environment's stay), and a shell write into a second repo is judged in a subshell.
+  - From the parent folder: SessionStart lists the projects with their branches (protected ones marked) and says how to work there; Stop checks every
+    repo and names the one with unfinished work, with commands as `cd <repo> && bash ai-sdlc/bin/sdlc …`; PreCompact snapshots each repo and SessionStart
+    shows them after a compaction; workflow state of the repos below stays the `sdlc` tools'.
+  - The gatekeeper writes `Project: <folder>` under its `VERDICT:` when its prompt names one; the SubagentStop hook records the verdict for that repo
+    (no such line above several repos ⇒ nothing is guessed; the gatekeeper's own `review mark` stays the record).
+  - Router: a change belongs to one project — run its tools from inside it, name the folder in every agent prompt, finish one project's pipeline before
+    the next; a change both sides need = one run per project with the same ACs. `dev`/`fixer` run their commands inside the folder they are given;
+    `init` opened in such a folder sets up the repos the user picks, one at a time.
+- `test-hooks`: 19 checks on a folder holding two repos (edits, shell writes, `../` paths, config isolation, lint, SessionStart, Stop, PreCompact, verdict).
+- Guide in Vietnamese: `docs/multi-repo.vi.md`.
+
 ## 0.15.2 — 2026-10-29
 - **Release rule in the repo, checked by CI.** `CLAUDE.md` holds the steps for every change: a branch, never `main` · a version bump in both manifests ·
   a `CHANGELOG.md` section for it · every local check · a PR · all CI green (push and pull_request runs) · rebase-merge · confirm the release.

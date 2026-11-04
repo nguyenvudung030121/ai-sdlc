@@ -8,6 +8,8 @@ disable-model-invocation: true
 # AI-SDLC init
 
 Everything this writes is **local**: never commit it, never edit the team's `.gitignore` — use `.git/info/exclude`.
+Opened in a folder that is no git repo but holds several (e.g. `android/` and `ios/`, each with its own git): set up each repo the user picks, one at a time,
+every step below run inside it (`cd <repo> && …`) — each gets its own `ai-sdlc/`. Then the session can stay in the folder: hooks judge each edit by the repo holding the file.
 
 1. **Fingerprint:** `bash ${CLAUDE_SKILL_DIR}/scripts/detect.sh`. Read the output; open files only to resolve doubts.
 2. **Ask the user (one AskUserQuestion, ≤4 questions)** what the repo cannot tell you:

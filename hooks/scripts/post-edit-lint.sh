@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # PostToolUse(Edit|Write|MultiEdit): lint the edited file right away (G3, shifted left). Non-blocking.
+HOOK_FILE_TOOL=1   # lib.sh takes the project from the edited file
 . "$(dirname "$0")/lib.sh"
 hook_off POSTLINT && exit 0
 [ "$SDLC_ACTIVE" = 1 ] || exit 0
-FILE="$(jget tool_input.file_path)"; [ -f "$FILE" ] || exit 0
+FILE="$HOOK_FILE"; [ -f "$FILE" ] || exit 0
 case "$FILE" in "$ROOT"/*) REL="${FILE#"$ROOT"/}" ;; *) exit 0 ;; esac
 for app in ${SDLC_APPS:-}; do
   eval "dir=\${APP_${app}_DIR:-$app}; cmd=\${APP_${app}_LINT:-}; re=\${APP_${app}_SRC_RE:-}"

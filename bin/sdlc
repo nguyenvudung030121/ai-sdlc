@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Single entry point for project-side tools. Projects call it through their shim: bash ai-sdlc/bin/sdlc <cmd>
 #   gate [--fast|--prepush|--full] [--all-tests] [--e2e] [--quiet] [--update-baseline]
+#   baseline show | init [--accept] [app ...]   the numbers G4/G5 ratchet against: init measures the missing keys with the gate's commands and writes them (debt only with --accept: the user's call)
 #   bb <check|create-pr|get|comments|comment|merge> ...      Bitbucket (PR stage)
 #   checklist <name>          print one review checklist
 #   checklists                list checklist names
@@ -162,6 +163,7 @@ suite_time() { [ -f "$ROOT/ai-sdlc/.state/suite-time-$1" ] && awk '{print $1; ex
 cmd="${1:-}"; shift || true
 case "$cmd" in
   gate) exec bash "$CORE/gate/sdlc-gate.sh" "$@" ;;
+  baseline) exec bash "$CORE/gate/baseline.sh" "$@" ;;
   report) exec python3 "$CORE/tools/session_report.py" --project-dir "$ROOT" "$@" ;;
   e2e) exec bash "$CORE/gate/e2e.sh" "$@" ;;
   perf) exec bash "$CORE/gate/perf.sh" "$@" ;;
@@ -452,6 +454,13 @@ EOF
       echo "specs:   $(find "$ROOT/ai-sdlc/specs" -name '*.md' ! -name index.md | while IFS= read -r f; do rule_status "$f"; done | sort | uniq -c | awk '{printf "%s %s · ", $1, $2}')(sdlc specs status)"
     else echo "specs:   none (sdlc specs scaffold)"; fi
     echo "tests:   SDLC_SUITE_BUDGET=${SDLC_SUITE_BUDGET:-300} (seconds: a suite within it runs whole at every gate --full by itself — not a limit, --all-tests runs any suite whole) · review rounds: ${MAX_ROUNDS}"
+    bl="$ROOT/${SDLC_BASELINE_FILE:-ai-sdlc/baseline.env}"; miss=""
+    for a in ${SDLC_APPS:-}; do   # the keys G4/G5 ratchet against: TYPECHECK when the app has one; FAILED/PASSED when its parser counts tests
+      eval "tc=\${APP_${a}_TYPECHECK:-}; ts=\${APP_${a}_TEST:-}; tp=\${APP_${a}_TEST_PARSER:-exit}"
+      ks=""; [ -n "$tc" ] && ks="TYPECHECK"; [ -n "$ts" ] && [ "$tp" != exit ] && ks="$ks TEST_FAILED TEST_PASSED"
+      for k in $ks; do grep -qE "^BASELINE_${k}_${a}=" "$bl" 2>/dev/null || miss="$miss BASELINE_${k}_${a}"; done
+    done
+    if [ -n "$miss" ]; then echo "baseline: missing$miss ⇒ bash ai-sdlc/bin/sdlc baseline init"; else echo "baseline: complete (sdlc baseline show)"; fi
     for h in pre-commit pre-push; do p="$(git -C "$ROOT" rev-parse --git-path "hooks/$h")"; case "$p" in /*) ;; *) p="$ROOT/$p";; esac
       if [ ! -x "$p" ]; then echo "git hook $h: missing (bash ai-sdlc/bin/sdlc install-git-hooks)"
       elif [ "$h" = pre-push ] && ! grep -q 'ready --push' "$p"; then echo "git hook $h: outdated — it does not check sdlc ready (bash ai-sdlc/bin/sdlc install-git-hooks)"

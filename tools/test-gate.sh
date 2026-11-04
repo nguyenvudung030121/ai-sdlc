@@ -456,4 +456,125 @@ sdlc status
 check "status shows the suite policy per app" 0 'tests: +app: related tests unless a whole-suite signal' "$ec" "$out"
 check "status shows whether the branch is ready" 0 'ready: +NO \(sdlc ready\)' "$ec" "$out"
 
+# ── G8 android pack: Room schemas of an app at the repo root (APP_<id>_DIR=".") ──────────────────────────────────
+A="$T/android"; mkdir -p "$A/ai-sdlc" "$A/app/schemas/db" && cd "$A" && git init -q -b main . && git config user.email t@t && git config user.name t
+printf 'ai-sdlc/\n' > .git/info/exclude
+cat > ai-sdlc/sdlc.config.sh <<'CFG'
+SDLC_APPS="android"
+SDLC_BASE_BRANCH=main
+SDLC_PROTECTED_BRANCHES="main"
+SDLC_E2E=off
+APP_android_DIR=.
+APP_android_PACKS=android
+CFG
+printf '#!/bin/sh\n' > gradlew && chmod +x gradlew && echo 'sdk.dir=/sdk' > local.properties
+echo '{"version":1}' > app/schemas/db/1.json && git add -A && git commit -qm base && git checkout -qb feat/s
+echo '{"version":1,"x":2}' > app/schemas/db/1.json
+out="$(JAVA_HOME=/jdk bash "$CORE/gate/sdlc-gate.sh" --fast --quiet 2>&1)"; ec=$?
+check "G8: an edited released Room schema of an app at the repo root FAILs" 1 'G8 \(android\): exported DB schema of a released version edited: app/schemas/db/1\.json' "$ec" "$out"
+git checkout -q -- app/schemas/db/1.json && echo '{"version":2}' > app/schemas/db/2.json
+out="$(JAVA_HOME=/jdk bash "$CORE/gate/sdlc-gate.sh" --fast 2>&1)"; ec=$?
+check "G8: a new schema version is not an edit" 0 'G8 \(android\): no released DB schema edited' "$ec" "$out"
+
+# ── G3: compiler-style linters (SwiftLint "path:line:col: error:"), compared with the merge base; unreadable output fails ──
+L="$T/lint"; mkdir -p "$L/ai-sdlc" "$L/src" && cd "$L" && git init -q -b main . && git config user.email t@t && git config user.name t
+printf 'ai-sdlc/\n' > .git/info/exclude
+cat > ai-sdlc/sdlc.config.sh <<'CFG'
+SDLC_APPS="ios"
+SDLC_BASE_BRANCH=main
+SDLC_PROTECTED_BRANCHES="main"
+SDLC_E2E=off
+APP_ios_DIR=.
+APP_ios_SRC_RE='\.swift$'
+APP_ios_LINT='./swiftlint lint --quiet {files}'
+CFG
+# A fake SwiftLint: each line holding BAD is an error, MEH a warning; exits 2 only on errors; --use-stdin lints stdin as "<nopath>".
+cat > swiftlint <<'SH'
+#!/usr/bin/env bash
+stdin=0; files=""
+for a in "$@"; do case "$a" in lint|--quiet) ;; --use-stdin) stdin=1 ;; *) files="$files $a" ;; esac; done
+rows() { awk -v p="$1" '/BAD/ {print p ":" NR ":1: error: Bad Violation (bad)"} /MEH/ {print p ":" NR ":1: warning: Meh Violation (meh)"}'; }
+if [ "$stdin" = 1 ]; then out="$(rows '<nopath>')"; else out="$(for f in $files; do rows "$f" < "$f"; done)"; fi
+[ -n "$out" ] && printf '%s\n' "$out"
+printf '%s\n' "$out" | grep -q ': error: ' && exit 2; exit 0
+SH
+chmod +x swiftlint
+printf 'let a = 1 // BAD\n' > src/old.swift && git add -A && git commit -qm base && git checkout -qb feat/l
+printf 'let a = 1 // BAD\nlet b = 2 // MEH\n' > src/old.swift
+out="$(bash "$CORE/gate/sdlc-gate.sh" --fast --quiet 2>&1)"; ec=$?
+check "G3: a SwiftLint error already at the base is a WARN (stdin command derived)" 0 'G3 \(ios\): lint errors in changed files, none added.*src/old\.swift\(1 errors\)' "$ec" "$out"
+printf 'let a = 1 // BAD\nlet c = 3 // BAD\n' > src/old.swift
+out="$(bash "$CORE/gate/sdlc-gate.sh" --fast --quiet 2>&1)"; ec=$?
+check "G3: a SwiftLint error the branch adds FAILs" 1 'G3 \(ios\): lint errors ADDED by this change: src/old\.swift\(1 -> 2 errors\)' "$ec" "$out"
+printf 'let d = 4 // BAD\n' > src/new.swift; git checkout -q -- src/old.swift
+out="$(bash "$CORE/gate/sdlc-gate.sh" --fast --quiet 2>&1)"; ec=$?
+check "G3: a new file with a SwiftLint error FAILs" 1 'lint errors ADDED by this change: src/new\.swift\(0 -> 1 errors\)' "$ec" "$out"
+rm -f src/new.swift
+printf '#!/bin/sh\necho "something is off"; exit 1\n' > weird && chmod +x weird
+printf "APP_ios_LINT='./weird {files}'\nAPP_ios_LINT_STDIN='./weird'\n" >> ai-sdlc/sdlc.config.sh
+echo '// touched' >> src/old.swift
+out="$(bash "$CORE/gate/sdlc-gate.sh" --fast --quiet 2>&1)"; ec=$?
+check "G3: a failing linter whose output cannot be counted FAILs (never read as clean)" 1 'src/old\.swift\(linter exited 1 but printed no error line G3 can count' "$ec" "$out"
+
+# ── sdlc baseline init: the first baseline is measured by the tools; debt only with --accept; existing keys never move ──
+B="$T/baseline"; mkdir -p "$B/ai-sdlc" && cd "$B" && git init -q -b main . && git config user.email t@t && git config user.name t
+printf 'ai-sdlc/\n' > .git/info/exclude
+cat > ai-sdlc/sdlc.config.sh <<'CFG'
+SDLC_APPS="app"
+SDLC_BASE_BRANCH=main
+SDLC_E2E=off
+APP_app_DIR=.
+APP_app_TYPECHECK='cat errors.txt; test ! -s errors.txt'
+APP_app_TYPECHECK_ERR_RE='error TS[0-9]+'
+APP_app_TEST='./fakejest'
+APP_app_TEST_PARSER=jest
+CFG
+cat > fakejest <<'SH'
+#!/bin/sh
+f="$(grep -c . failing.txt 2>/dev/null)"; f="${f:-0}"
+if [ "$f" -gt 0 ]; then echo "Test Suites: $f failed, 2 total"; echo "Tests:       $f failed, 5 passed, $((f + 5)) total"; exit 1; fi
+echo "Test Suites: 2 passed, 2 total"; echo "Tests:       5 passed, 5 total"
+SH
+chmod +x fakejest && : > errors.txt && git add -A && git commit -qm base
+bl() { cat ai-sdlc/baseline.env 2>/dev/null | grep -v '^#' | sort | tr '\n' ' '; }
+sdlc baseline init
+check "baseline init: a clean project gets 0 / 0 / its passed count" 0 'baseline: BASELINE_TEST_FAILED_app=0' "$ec" "$out"
+check "baseline init: the written keys" 0 '.' 0 "$(bl | grep -E '^BASELINE_TEST_FAILED_app=0 BASELINE_TEST_PASSED_app=5 BASELINE_TYPECHECK_app=0 $')"
+check "baseline init: the whole suite was timed for G5" 0 '^[0-9]+ [0-9]+$' 0 "$(cat ai-sdlc/.state/suite-time-app)"
+check "baseline init: logged as measured" 0 '\|agent\|baseline init on main@.*measured clean' 0 "$(cat ai-sdlc/decisions.log)"
+echo "src/a.ts(1,1): error TS2304: x" > errors.txt
+sdlc baseline init
+check "baseline init: keys already there are never changed" 0 'BASELINE_TYPECHECK_app=0 kept.*Nothing to write' "$ec" "$(printf '%s' "$out" | tr '\n' ' ')"
+check "baseline init: the file is untouched" 0 'BASELINE_TYPECHECK_app=0 $' 0 "$(bl)"
+rm ai-sdlc/baseline.env; printf 'a > fails\n' > failing.txt
+sdlc baseline init
+check "baseline init: existing debt is not written without --accept" 1 'Not written — existing debt is the user.s call: BASELINE_TYPECHECK_app=1 BASELINE_TEST_FAILED_app=1' "$ec" "$out"
+check "baseline init: the type error line is shown before anything is recorded" 1 '↳ src/a\.ts\(1,1\): error TS2304' "$ec" "$out"
+check "baseline init: the clean key (passed floor) is still written" 0 '^BASELINE_TEST_PASSED_app=5 $' 0 "$(bl)"
+sdlc baseline init --accept
+check "baseline init --accept: the user's call writes the debt" 0 'baseline: BASELINE_TYPECHECK_app=1' "$ec" "$out"
+check "baseline init --accept: all keys" 0 '^BASELINE_TEST_FAILED_app=1 BASELINE_TEST_PASSED_app=5 BASELINE_TYPECHECK_app=1 $' 0 "$(bl)"
+check "baseline init --accept: logged as the user's decision" 0 '\|user\|baseline init on main@.*existing debt accepted: BASELINE_TYPECHECK_app=1' 0 "$(cat ai-sdlc/decisions.log)"
+sdlc baseline show
+check "baseline show: keys and suite time per app" 0 'app +TYPECHECK=1 TEST_FAILED=1 TEST_PASSED=5 · whole suite [0-9]+s' "$ec" "$out"
+rm ai-sdlc/baseline.env; echo '{}' > package.json; printf 'APP_app_PACKS=node\n' >> ai-sdlc/sdlc.config.sh
+sdlc baseline init
+check "baseline init: G0 red ⇒ nothing measured, nothing written" 1 'G0 is red: fix the environment.*nothing written' "$ec" "$(printf '%s' "$out" | tr '\n' ' ')"
+[ -f ai-sdlc/baseline.env ] && { echo "FAIL  baseline init wrote a file while G0 was red"; rc=1; }
+# The gate's ratchet sets a missing typecheck baseline only at 0: errors above it are debt, written by the user's --accept / --reset-baseline.
+grep -v 'APP_app_PACKS' ai-sdlc/sdlc.config.sh > ai-sdlc/c.tmp && mv ai-sdlc/c.tmp ai-sdlc/sdlc.config.sh; rm -f package.json failing.txt
+git add -A && git commit -qm "base 2" && git checkout -qb feat/b
+echo "export const b = 1" > b.ts && echo "src/a.ts(1,1): error TS2304: x" > errors.txt
+out="$(bash "$CORE/gate/sdlc-gate.sh" --prepush --quiet --no-cache --update-baseline 2>&1)"; ec=$?
+check "G4 --update-baseline does not write a missing baseline above 0" 0 'G4 \(app\): no baseline \(measured 1\) ⇒ bash ai-sdlc/bin/sdlc baseline init \(above 0 it records the debt only with --accept' "$ec" "$out"
+[ -f ai-sdlc/baseline.env ] && { echo "FAIL  G4 --update-baseline wrote a missing baseline above 0"; rc=1; }
+: > errors.txt
+out="$(bash "$CORE/gate/sdlc-gate.sh" --prepush --quiet --no-cache --update-baseline 2>&1)"; ec=$?
+check "G4 --update-baseline sets a missing baseline measured at 0" 0 'baseline: BASELINE_TYPECHECK_app=0' "$ec" "$out"
+sdlc doctor
+check "doctor: names the baseline keys still missing" 0 'baseline: missing BASELINE_TEST_FAILED_app BASELINE_TEST_PASSED_app ⇒ bash ai-sdlc/bin/sdlc baseline init' "$ec" "$out"
+bash "$CORE/bin/sdlc" baseline init >/dev/null 2>&1
+sdlc doctor
+check "doctor: a complete baseline" 0 'baseline: complete' "$ec" "$out"
+
 exit $rc

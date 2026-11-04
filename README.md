@@ -161,7 +161,11 @@ throw-away worktree, G5 by running the tests that fail now on the merge base (on
 (`APP_<id>_BASE_LINKS`, default `node_modules`, links installed/generated folders into the worktree). Errors and failing tests already on the base branch are a WARN that names the files and
 their last author, so someone else's debt neither blocks the branch nor its e2e run. A test that fails on the branch but passes on the base, or is new, fails the gate — also when the
 failure count stays within the baseline. `TEST_PARSER=exit` prints no test names, so there a failing run stays red. The counts in `baseline.env` are a ratchet and the fallback when the base
-cannot be measured; a baseline is reset only by the user with `bash ai-sdlc/bin/sdlc gate --full --all-tests --reset-baseline` (agents are blocked from doing it). Before committing a change to the core's scripts run `bash tools/lint-shell.sh`, `bash tools/test-gate.sh`, `bash tools/test-hooks.sh`, `bash tools/test-perf.sh`, `bash tools/test-testdb.sh` and `bash tools/test-release.sh` (the full release steps: [CLAUDE.md](CLAUDE.md)).
+cannot be measured. They are measured, never typed: `bash ai-sdlc/bin/sdlc baseline init` (init's step, or an app added later) runs each app's typecheck and whole suite with
+the gate's counters and writes the keys the file lacks — clean numbers at once, existing debt only with `--accept`; `gate --update-baseline` only tightens; a baseline is
+raised only by the user with `bash ai-sdlc/bin/sdlc gate --full --all-tests --reset-baseline` (agents are blocked from both).
+G3 compares each changed file's lint errors with its merge-base version for eslint and SwiftLint (stdin command derived) or any linter with `APP_<id>_LINT_STDIN`;
+it counts eslint, `path:line:col: error:` (SwiftLint, swiftc, clang) and `error •` (dart/flutter analyze) output, and a failing linter whose output it cannot count fails. Before committing a change to the core's scripts run `bash tools/lint-shell.sh`, `bash tools/test-gate.sh`, `bash tools/test-hooks.sh`, `bash tools/test-perf.sh`, `bash tools/test-testdb.sh` and `bash tools/test-release.sh` (the full release steps: [CLAUDE.md](CLAUDE.md)).
 
 ## Who decides
 Nothing in the flow asks the user to type a command. Three kinds of decisions, all visible afterwards in `sdlc log` (`ai-sdlc/decisions.log`, per branch) and in the hand-off:
@@ -169,7 +173,7 @@ Nothing in the flow asks the user to type a command. Three kinds of decisions, a
 | Who | What | How |
 |---|---|---|
 | User, in chat | ambiguous business rule · PENDING decision · implied architecture choice · the FULL plan · won't-fix of a must-fix finding · going on after the review limit | the agent asks; `sdlc log user …` when it shapes the task |
-| User, one click | new dependency · `sdlc e2e waive "<why>"` · `sdlc rules/specs confirm` · `gate --reset-baseline` · `sdlc testdb refresh` · `git reset --hard`, `clean -f`, `prisma migrate reset`, DROP/TRUNCATE | the agent runs it; the Bash hook answers `ask`, so Claude Code shows a yes/no prompt; the `sdlc` ones log themselves |
+| User, one click | new dependency · `sdlc e2e waive "<why>"` · `sdlc rules/specs confirm` · `gate --reset-baseline` · `sdlc baseline init --accept` · `sdlc testdb refresh` · `git reset --hard`, `clean -f`, `prisma migrate reset`, DROP/TRUNCATE | the agent runs it; the Bash hook answers `ask`, so Claude Code shows a yes/no prompt; the `sdlc` ones log themselves |
 | Agent, then tells | level when unsure · code vs stale docs · new code follows a confirmed rule old code breaks · `--all-tests` · starting e2e servers (`sdlc e2e up`) · optional findings | decides, says it in one line, `sdlc log agent "<what>" "<why>"` |
 | Nobody | reading/editing `.env*` · gate bypass flags · pushing/merging protected branches · hand-editing `ai-sdlc/.state/`, `baseline.env` | denied; the `sdlc` command for the job exists |
 

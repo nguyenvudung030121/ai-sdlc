@@ -15,7 +15,9 @@ SDLC_APPS="app"                           # space-separated app ids; each needs 
 # PACKS        env/migration packs: node prisma flutter android ios
 # SRC_RE       regex of lintable source files (repo-relative path)
 # LINT         lint command run inside DIR; {files} = changed files relative to DIR (no {files} ⇒ whole app, skipped in --fast). NEVER an auto-fix script.
-#              LINT_STDIN lints one file from stdin ({file} = its path) so G3 can compare with the merge base; derived for eslint, set it for other linters
+#              LINT_STDIN lints one file from stdin ({file} = its path) so G3 can compare with the merge base; derived for eslint and swiftlint, set it for other linters
+#              G3 counts errors from eslint, "path:line:col: error:" (SwiftLint, swiftc, clang) and "error •" (dart/flutter analyze) output; a failing linter
+#              with nothing it can count fails G3
 # TYPECHECK    command run inside DIR; TYPECHECK_ERR_RE counts error lines (empty ⇒ exit code only)
 # BASE_LINKS   folders linked into the merge-base worktree where G4/G5 tell old errors and failing tests from new ones (default node_modules; Next.js: 'node_modules .next')
 #              (TYPECHECK_BASE_LINKS is the older name and still read)

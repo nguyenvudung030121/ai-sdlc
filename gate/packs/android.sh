@@ -12,8 +12,9 @@ pack_android_env() { # <app> <dir>
 
 # Room/SQLDelight style schema exports: an exported schema file that already exists at the merge base must not change.
 pack_android_migration() { # <app> <dir>
-  local app="$1" dir="$2" edited=""
-  local re="${ANDROID_SCHEMA_RE:-^$dir/.*/schemas/.+\.json$}"
+  local app="$1" dir="$2" edited="" pre=""
+  [ "$dir" = "." ] || pre="$dir/"   # FILES are repo-relative: an app at the repo root has no prefix ("./" never matches)
+  local re="${ANDROID_SCHEMA_RE:-^${pre}(.+/)?schemas/.+\.json$}"   # <module>/schemas/<db>/<version>.json (Room exportSchema)
   while IFS= read -r f; do
     [ -z "$f" ] && continue
     [ -n "$MERGE_BASE" ] && git cat-file -e "$MERGE_BASE:$f" 2>/dev/null && edited="$edited $f"

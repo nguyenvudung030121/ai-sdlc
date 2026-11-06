@@ -60,6 +60,8 @@ check "create sets SDLC_E2E_DB=dedicated (replacing local)" 0 '^SDLC_E2E_DB="ded
 check "the e2e note says how to start the server" 0 'testdb run backend -- npm run start:dev' 0 "$(grep SDLC_E2E_NOTE ai-sdlc/sdlc.config.sh)"
 
 # --int: the integration-test DB — its own name and env file, and no e2e settings (its tests run in-process, no server).
+out="$(bash "$CORE/gate/testdb.sh" plan --int 2>&1)"; ec=$?
+check "plan --int names the integration DB and its create command" 0 'shop_int — not created yet ⇒ bash ai-sdlc/bin/sdlc testdb create backend --int$' "$ec" "$out"
 cp ai-sdlc/sdlc.config.sh "$T/cfg-before-int"; : > "$NPX_LOG"
 out="$(bash "$CORE/gate/testdb.sh" create backend --int 2>&1)"; ec=$?
 check "create --int makes <dev db>_int" 0 'integration test DB postgresql://\*\*\*@localhost:5432/shop_int' "$ec" "$out"

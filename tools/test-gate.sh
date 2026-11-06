@@ -98,7 +98,7 @@ if [ "${1:-}" = "--related" ]; then shift
   for f in "$@"; do case "$f" in *.spec.ts) files="$files $f" ;; *.ts) [ -f "${f%.ts}.spec.ts" ] && files="$files ${f%.ts}.spec.ts" ;; esac; done
   [ -z "$files" ] && { echo "No tests found, exiting with code 0"; exit 0; }
 else
-  files="$*"; [ -z "$files" ] && files="$(find src -name '*.spec.ts' | sort | tr '\n' ' ')"
+  files="$*"; [ -z "$files" ] && files="$(find src -name "${PAT:-*.spec.ts}" | sort | tr '\n' ' ')"
 fi
 sf=0; sp=0; tf=0; tp=0
 for f in $files; do
@@ -201,6 +201,40 @@ git add web/src/a.ts
 gate --fast --quiet
 check "--fast with staged files checks only those" 0 'files=1 \(staged\)' "$ec" "$out"
 git reset -q
+
+# ── G11: integration specs — a boundary change without one WARNs; failing ones are judged against the merge base ──────────
+# In a copy of this repo: the integration suite added here must not reach the sections below.
+cp -R "$R" "$T/g11" && cd "$T/g11" && git checkout -q -- . && git checkout -q main && git config user.name "Base Owner"
+cat >> ai-sdlc/sdlc.config.sh <<'EOF'
+APP_web_INT='PAT="*.int.ts" bash fakejest.sh {tests}'
+APP_web_INT_RE='\.int\.ts$'
+APP_web_INT_REQUIRED_RE='\.controller\.ts$'
+APP_web_TEST_RE='\.(spec|int)\.ts$'
+APP_web_TEST_SCOPED='bash fakejest.sh {tests}'
+EOF
+echo "// @legacy" > web/src/legacy.int.ts; echo "src/legacy.int.ts|legacy › old failure" >> web/failing.txt
+git add -A && git commit -qm "integration suite on main"
+git checkout -qb feat/int && git config user.name "Branch Dev"
+echo "export class OrdersController {}" > web/src/orders.controller.ts
+gate --prepush --quiet
+check "G11 a boundary file changed without an integration spec is a WARN" 0 'G11 \(web\): boundary file\(s\) changed without an integration spec: web/src/orders.controller.ts' "$ec" "$out"
+out="$(bash "$CORE/bin/sdlc" checklists-for-diff 2>&1)"; ec=$?
+check "checklists-for-diff adds integration-specs for a boundary file" 0 ' integration-specs' "$ec" "$out"
+echo "// no tag" > web/src/orders.int.ts
+gate --prepush --quiet
+check "G1 integration specs carry the trace tag too" 1 'G1: test files missing tag @int:.*web/src/orders.int.ts' "$ec" "$out"
+echo "// @int" > web/src/orders.int.ts
+gate --full --no-cache
+check "G11 a boundary change with an integration spec is OK" 0 'G11 \(web\): boundary change with 1 integration spec' "$ec" "$out"
+check "G11 an integration failure the base has too is a WARN naming its owner" 0 'G11 \(web\): 1 failing integration test\(s\), none added.*src/legacy.int.ts \(Base Owner\)' "$ec" "$out"
+if grep -q 'orders.int.ts' "$RAN_LOG"; then echo "FAIL  G5 handed an integration spec to the unit runner"; rc=1; else echo "PASS  G5 leaves integration specs to G11"; fi
+echo "src/orders.int.ts|orders › outsider is refused" >> web/failing.txt
+gate --full --no-cache
+check "G11 an integration test failing because of the branch FAILs" 1 '1 failing integration test\(s\) ADDED by this change' "$ec" "$out"
+check "G11 names the new failure, not the inherited one" 1 '↳ src/orders.int.ts > orders › outsider is refused' "$ec" "$out"
+gate --fast --quiet
+check "G11 does not run in --fast" 0 'GATE GREEN' "$ec" "$out"
+cd "$R"
 
 # vitest and flutter output: test names parsed from recorded logs (base.log = what the base prints for the failing files).
 # flutter prints absolute paths, and no path at all when it runs a single file.

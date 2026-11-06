@@ -13,7 +13,8 @@ not_in() { if printf '%s\n' "$3" | grep -qF -- "$2"; then echo "FAIL  $1"; rc=1;
 mkdir -p "$T/bin" && cat > "$T/bin/npx" <<'EOF2'
 #!/usr/bin/env bash
 printf '%s | %s | direct=%s\n' "$*" "${DATABASE_URL:-}" "${DIRECT_URL:-}" >> "$NPX_LOG"
-case "$*" in *"migrate deploy"*) echo "All migrations have been successfully applied." ;; *"db seed"*) echo "seeded" ;; esac
+case "$*" in *"migrate deploy"*) echo "All migrations have been successfully applied." ;; *"db seed"*) echo "seeded" ;;
+  *"migrate status"*) [ -f "${PENDING:-/nonexistent}" ] && { printf 'Following migration have not yet been applied:\n2_add\n'; exit 1; }; echo "Database schema is up to date!" ;; esac
 EOF2
 chmod +x "$T/bin/npx"; export PATH="$T/bin:$PATH" NPX_LOG="$T/npx.log"
 
@@ -57,6 +58,74 @@ check "the test env file is kept out of git" 0 'backend/.env.e2e' 0 "$(git check
 check "create points e2e at the test DB" 0 '^SDLC_TESTDB_APPS="backend"$' 0 "$(cat ai-sdlc/sdlc.config.sh)"
 check "create sets SDLC_E2E_DB=dedicated (replacing local)" 0 '^SDLC_E2E_DB="dedicated"$' 0 "$(grep SDLC_E2E_DB ai-sdlc/sdlc.config.sh)"
 check "the e2e note says how to start the server" 0 'testdb run backend -- npm run start:dev' 0 "$(grep SDLC_E2E_NOTE ai-sdlc/sdlc.config.sh)"
+
+# --int: the integration-test DB — its own name and env file, and no e2e settings (its tests run in-process, no server).
+cp ai-sdlc/sdlc.config.sh "$T/cfg-before-int"; : > "$NPX_LOG"
+out="$(bash "$CORE/gate/testdb.sh" create backend --int 2>&1)"; ec=$?
+check "create --int makes <dev db>_int" 0 'integration test DB postgresql://\*\*\*@localhost:5432/shop_int' "$ec" "$out"
+not_in "create --int never prints the password" 's3cr' "$out"
+check "create --int migrates the integration DB" 0 'migrate deploy .*\| postgresql://app:s3cr%40t@localhost:5432/shop_int\?schema=public' 0 "$(cat "$NPX_LOG")"
+check "create --int writes .env.int" 0 "^DATABASE_URL='postgresql://app:s3cr%40t@localhost:5432/shop_int\?schema=public'$" 0 "$(cat backend/.env.int)"
+check "the integration env file is private" 0 '^-rw-------' 0 "$(ls -l backend/.env.int)"
+check "the integration env file is kept out of git" 0 'backend/.env.int' 0 "$(git check-ignore -v backend/.env.int)"
+check "create --int sets APP_<id>_INT_DB" 0 '^APP_backend_INT_DB="testdb"$' 0 "$(cat ai-sdlc/sdlc.config.sh)"
+if [ "$(grep -v '^APP_backend_INT_DB=' ai-sdlc/sdlc.config.sh)" = "$(cat "$T/cfg-before-int")" ]; then echo "PASS  create --int leaves the e2e settings alone"
+else echo "FAIL  create --int changed other settings"; diff "$T/cfg-before-int" ai-sdlc/sdlc.config.sh | sed 's/^/      /'; rc=1; fi
+check "the e2e env file still points at the e2e DB" 0 'shop_e2e' 0 "$(cat backend/.env.e2e)"
+echo "APP_backend_INT='npx jest --config test/jest-int.json {tests}'" >> ai-sdlc/sdlc.config.sh
+out="$(bash "$CORE/gate/testdb.sh" plan 2>&1)"; ec=$?
+check "plan lists the integration DB of an app with integration tests" 0 'integration test DB: postgresql://\*\*\*@localhost:5432/shop_int — set up \(backend/.env.int\)' "$ec" "$out"
+mkdir -p "$T/elsewhere"
+out="$(bash "$CORE/gate/testdb.sh" run backend --int --dir "$T/elsewhere" -- bash -c 'printf "%s|%s" "$DATABASE_URL" "$(pwd -P)"' 2>&1)"; ec=$?
+check "run --int gives the command the integration DB" 0 'localhost:5432/shop_int' "$ec" "$out"
+check "run --dir runs the command in that folder" 0 "\|$(cd "$T/elsewhere" && pwd -P)\$" "$ec" "$out"
+[ -f ai-sdlc/.state/testdb-run.backend ] && { echo "FAIL  run --int was recorded as an e2e server"; rc=1; } || echo "PASS  run --int is not recorded as an e2e server"
+: > "$NPX_LOG"
+out="$(bash "$CORE/gate/testdb.sh" migrate backend --int 2>&1)"; ec=$?
+check "migrate --int with nothing pending applies nothing" 0 'integration test DB — up to date, nothing applied' "$ec" "$out"
+if grep -q 'migrate deploy' "$NPX_LOG"; then echo "FAIL  migrate deployed with nothing pending"; rc=1; else echo "PASS  migrate only reads the state when nothing is pending"; fi
+touch "$T/pending"; export PENDING="$T/pending"
+out="$(bash "$CORE/gate/testdb.sh" migrate backend --int 2>&1)"; ec=$?
+check "migrate --int applies pending migrations" 0 'integration test DB — pending migrations applied' "$ec" "$out"
+check "migrate --int deploys to the integration DB only" 0 'migrate deploy .*\| postgresql://app:s3cr%40t@localhost:5432/shop_int' 0 "$(cat "$NPX_LOG")"
+not_in "migrate never resets" 'migrate reset' "$(cat "$NPX_LOG")"
+out="$(bash "$CORE/gate/testdb.sh" migrate backend 2>&1)"; ec=$?
+check "migrate without --int is the e2e DB" 0 '^backend: test DB — pending migrations applied' "$ec" "$out"
+unset PENDING
+cp backend/.env.int "$T/env-int"; printf "DATABASE_URL='postgresql://app:x@localhost:5432/other'\n" > backend/.env.int
+out="$(bash "$CORE/gate/testdb.sh" migrate backend --int 2>&1)"; ec=$?
+check "migrate refuses an env file that points at another database" 1 'refused: backend/.env.int points at another database' "$ec" "$out"
+cp "$T/env-int" backend/.env.int
+out="$(APP_backend_INT_TESTDB_NAME=shop_x bash "$CORE/gate/testdb.sh" migrate backend --int 2>&1)"; ec=$?
+check "migrate refuses when the configured name and the env file disagree" 1 'refused: backend/.env.int points at another database' "$ec" "$out"
+mv backend/.env.int "$T/env-int"
+out="$(bash "$CORE/gate/testdb.sh" migrate backend --int 2>&1)"; ec=$?
+check "migrate without an integration DB says how to create it" 3 'testdb create backend --int' "$ec" "$out"
+mv "$T/env-int" backend/.env.int
+
+# G11 with INT_DB=testdb: the suite runs on the integration DB in the working tree, and failing specs again in the merge-base worktree (in a copy of this repo).
+cp -R "$R" "$T/p2" && cd "$T/p2" || exit 1
+mkdir -p backend/src && export INT_LOG="$T/int.log" && : > "$INT_LOG"
+cat > backend/fakeint.sh <<'EOF2'
+printf 'db=%s pwd=%s\n' "$DATABASE_URL" "$(pwd -P)" >> "$INT_LOG"
+if [ -f failing-int.txt ]; then printf 'FAIL src/a.int-spec.ts\n  ● a › outsider is refused\n\nTest Suites: 1 failed, 1 total\nTests:       1 failed, 1 passed, 2 total\n'; exit 1; fi
+printf 'PASS src/a.int-spec.ts\nTest Suites: 1 passed, 1 total\nTests:       2 passed, 2 total\n'
+EOF2
+echo "// @x" > backend/src/a.int-spec.ts; echo "known bug" > backend/failing-int.txt
+printf "APP_backend_INT='bash fakeint.sh {tests}'\nAPP_backend_INT_RE='\\\\.int-spec\\\\.ts\$'\nAPP_backend_TEST_PARSER=jest\nSDLC_E2E=off\n" >> ai-sdlc/sdlc.config.sh
+git add -A && git commit -qm "integration suite" && git checkout -qb feat/int-db && echo "export const b = 1" > backend/src/b.ts
+out="$(bash "$CORE/gate/sdlc-gate.sh" --full --no-cache 2>&1)"; ec=$?
+check "G11 runs the suite on the integration DB in the working tree" 0 "^db=postgresql://app:s3cr%40t@localhost:5432/shop_int\?schema=public pwd=$(cd backend && pwd -P)\$" 0 "$(cat "$INT_LOG")"
+check "G11 runs a failing spec again in the merge-base worktree, on the integration DB" 0 '^db=postgresql://.*/shop_int.* pwd=.*/base/backend$' 0 "$(cat "$INT_LOG")"
+check "G11 a failure the base has too is a WARN" 0 'G11 \(backend\): 1 failing integration test\(s\), none added' 0 "$out"   # G0 is red in this fixture (no node_modules): only the G11 line counts
+not_in "G11 never prints the password" 's3cr' "$out"
+git rm -q backend/failing-int.txt
+out="$(bash "$CORE/gate/sdlc-gate.sh" --full --no-cache 2>&1)"; ec=$?
+check "G11 a green suite on the integration DB" 0 'G11 \(backend\): integration tests pass \(2 passed\)' 0 "$out"
+mv backend/.env.int "$T/env-int2"
+out="$(bash "$CORE/gate/sdlc-gate.sh" --full --no-cache 2>&1)"; ec=$?
+check "G11 without the integration DB FAILs with the create command" 1 'G11 \(backend\): integration test DB not ready — .*testdb create backend --int' "$ec" "$out"
+cd "$R"
 
 git checkout -qb feat/x && echo "y" >> web/a.ts
 out="$(bash "$CORE/bin/sdlc" e2e check 2>&1)"; ec=$?

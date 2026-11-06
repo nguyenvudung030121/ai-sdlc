@@ -37,6 +37,7 @@ every step below run inside it (`cd <repo> && …`) — each gets its own `ai-sd
    Never mark anything `confirmed`.
    Also `bash ai-sdlc/bin/sdlc specs scaffold` (an empty specs index only — specs are recorded lazily while working, never scanned up front).
    **E2E:** if any app has or needs an e2e suite, follow `${CLAUDE_SKILL_DIR}/references/e2e-setup.md` — including asking the user whether e2e runs on the local dev DB or on a test database that init creates now (`sdlc testdb`).
+   **Integration:** for every server app with a database, follow `${CLAUDE_SKILL_DIR}/references/integration-setup.md` — a framework's sample spec is not an integration layer; no layer ⇒ an honest gap in `testing.md` and the user decides now or later.
 7. **Baseline:** `bash ai-sdlc/bin/sdlc doctor`, then on a clean tree `bash ai-sdlc/bin/sdlc baseline init` — it runs each app's TYPECHECK and whole TEST suite
    with the gate's own counters, times the suites (`SDLC_SUITE_BUDGET`, default 300 s) and writes the keys `ai-sdlc/baseline.env` lacks. Never write that file
    yourself (the hooks deny it). Red G0 ⇒ it writes nothing: fix the environment first. Read the error lines it prints: a failure the environment causes

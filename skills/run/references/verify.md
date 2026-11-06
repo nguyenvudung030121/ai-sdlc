@@ -19,6 +19,7 @@ bash ai-sdlc/bin/sdlc gate --full --e2e --all-tests --quiet   # VERIFY at FULL l
 | G8 MIGRATION | schema change ships a new migration; committed migrations untouched |
 | G9 RULES/SPECS | golden files and spec `paths:` still exist (warn) |
 | G10 E2E | applicable e2e (web/mobile) passed on the current code; with `--e2e` it runs them after every other gate is green |
+| G11 INTEGRATION | apps with `APP_<id>_INT`: a boundary file (`INT_REQUIRED_RE`) changed without an integration spec ⇒ WARN, the reviewer decides (`--prepush`, `--full`). At `--full` the whole integration suite runs on the app's integration DB (pending migrations applied first, never wiped); failures are judged against the merge base like G5. DB missing ⇒ FAIL with the create command |
 
 - **Run it once, after the last edit.** The gate remembers a green run for the identical code, config and baseline (`cached`): the gatekeeper's call and any later call cost nothing,
   and touching a file without changing it is free. Changed code ⇒ measured again; a failed run is never remembered. `--no-cache` forces a fresh measurement (after changing dependencies).

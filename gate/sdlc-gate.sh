@@ -2,8 +2,8 @@
 # AI-SDLC gate engine. Project behaviour comes from ai-sdlc/sdlc.config.sh; numbers from ai-sdlc/baseline.env.
 # Usage: sdlc-gate.sh [--fast|--prepush|--full] [--quiet] [--update-baseline]
 #   --fast     pre-commit : G0 G1 G2 G3 G6 G8   (the staged files when something is staged, else the branch diff)
-#   --prepush  before push: + G4 G7 G9
-#   --full     before PR  : + G5 G10        (default) — G5 runs the app's whole suite while it fits SDLC_SUITE_BUDGET (seconds, default 300; measured on each
+#   --prepush  before push: + G4 G7 G9 G11 (G11: boundary files changed without an integration test — WARN)
+#   --full     before PR  : + G5 G10, G11 runs the integration suite (default) — G5 runs the app's whole suite while it fits SDLC_SUITE_BUDGET (seconds, default 300; measured on each
 #                                           whole run, never measured ⇒ whole); a slower suite runs the tests related to the change (APP_<id>_TEST_SCOPED) unless
 #                                           TEST_ALL_RE, a deleted source file or a confirmed spec calls for the whole suite. SDLC_SUITE_BUDGET=off: related unless those.
 #   --all-tests (with --full) G5 runs the app's whole suite (APP_<id>_TEST) even when a scoped command is set
@@ -12,7 +12,7 @@
 #   --no-cache measure lint/typecheck/tests again even if this exact code already passed (use after changing dependencies)
 #   --e2e      (with --full) run the applicable e2e suites after every other gate is green, then judge G10
 #   --update-baseline  ratchet baseline.env toward measured values (never loosens it)
-# G4 and G5 judge errors and failing tests against the merge base: what already fails there is a WARN naming its owner, only what the branch adds fails.
+# G4, G5 and G11 judge errors and failing tests against the merge base: what already fails there is a WARN naming its owner, only what the branch adds fails.
 # Exit: 0 pass · 1 failed gate · 2 blind gate (nothing was measured) or config error
 # Bash 3.2 compatible (macOS default shell).
 set -uo pipefail
@@ -204,8 +204,10 @@ fi
 hdr "G1 TRACE — new/changed tests carry the trace tag"
 TESTS=""
 for app in ${SDLC_APPS:-}; do
-  re="$(appvar "$app" TEST_RE)"; [ -n "$re" ] && TESTS="$TESTS
+  for k in TEST_RE INT_RE; do
+    re="$(appvar "$app" "$k")"; [ -n "$re" ] && TESTS="$TESTS
 $(files_in "$app" "$re")"
+  done
 done
 TESTS="$(printf '%s\n' "$TESTS" | grep -v '^$' | sort -u || true)"
 if [ -z "$TESTS" ]; then
@@ -373,11 +375,12 @@ test_files_cmd() { # <app> → command that runs given test files ({tests}): TES
   [ -z "$c" ] && [ -n "$(appvar "$1" TEST)" ] && c="$(appvar "$1" TEST) {tests}"
   printf '%s' "$c"
 }
-base_test_sigs() { # <app> <parser> <failing test files, app-relative> → path of the failing-test signatures of those files at the merge base; 1 = could not measure
+base_test_sigs() { # <app> <parser> <failing test files, app-relative> [cmd with {tests}] → path of the failing-test signatures of those files at the merge base; 1 = could not measure
   # Only the files that fail now are run at the base, once per merge base + file set. A file that does not exist there fails only with new tests.
+  # The command defaults to the unit suite's (test_files_cmd); G11 passes the integration suite's.
   local app="$1" parser="$2" cmd d f p exist="" one="" key out bf bp
   [ -n "$MERGE_BASE" ] || return 1
-  cmd="$(test_files_cmd "$app")"; [ -n "$cmd" ] || return 1
+  cmd="${4:-$(test_files_cmd "$app")}"; [ -n "$cmd" ] || return 1
   d="$(app_dir "$app")"
   while IFS= read -r f; do
     [ -z "$f" ] && continue
@@ -401,6 +404,7 @@ base_test_sigs() { # <app> <parser> <failing test files, app-relative> → path 
 }
 tests_for() { # <app> → app-relative test files for the change: changed test files + tests named after a changed source file
   # (orders.service.ts → orders.service.spec.ts / .test.ts, bar.dart → bar_test.dart, Foo.kt → FooTest.kt)
+  # Integration specs (INT_RE) are G11's: they need their own DB and command, so they never go to the unit runner.
   local app="$1" re src all f t b stem sfx
   re="$(appvar "$app" TEST_RE)"; [ -n "$re" ] || return 0
   src="$(appvar "$app" SRC_RE)"
@@ -415,7 +419,7 @@ tests_for() { # <app> → app-relative test files for the change: changed test f
         for sfx in .spec. .test. _test. -test. Test. Tests.; do case "$b" in "$stem$sfx"*) printf '%s\n' "$t"; break ;; esac; done
       done
     done
-  } | grep -v '^$' | sort -u | rel_to_app "$app"
+  } | grep -v '^$' | INT="$(appvar "$app" INT_RE)" awk 'ENVIRON["INT"] == "" || $0 !~ ENVIRON["INT"]' | sort -u | rel_to_app "$app"
 }
 whole_suite_reason() { # <app> → why this change needs the app's whole suite; empty = the scoped run is enough
   local app="$1" re hit d src tre
@@ -576,6 +580,64 @@ else
   if [ -n "$MISSING" ]; then warn "G9: path(s) no longer exist:$MISSING ⇒ update ai-sdlc/rules or specs (the user re-confirms)"
   elif [ "$CHECKED" -eq 0 ]; then skip "G9: no filled golden-files.md / spec paths yet"
   else ok "G9: $CHECKED rules/specs path(s) exist"; fi
+fi
+
+# ── G11 INTEGRATION ────────────────────────────────────────────────────────────
+# APP_<id>_INT runs the app's integration suite ({tests} = given spec files, empty = all) in-process against a real database; INT_RE names its
+# spec files; INT_REQUIRED_RE the boundary files (routes, guards, DTOs, schema …) whose change usually needs one. INT_DB=testdb runs it on the
+# app's own integration DB (`sdlc testdb create <app> --int`), applying pending migrations first. Coverage is a WARN: the reviewer decides.
+int_cmd() { # <app> <cmd> → <cmd>, wrapped to run on the integration DB in the current directory when INT_DB=testdb
+  local q; q="$(printf '%s' "$2" | sed "s/'/'\\\\''/g")"
+  if [ "$(appvar "$1" INT_DB)" = testdb ]; then
+    # testdb.sh finds the project from its own working directory, so it starts in ROOT and is told where to run (the merge-base worktree too)
+    printf 'd="$PWD"; cd %s && bash %s run %s --int --dir "$d" -- sh -c '\''%s'\''' "$(printf '%q' "$ROOT")" "$(printf '%q' "$CORE/gate/testdb.sh")" "$1" "$q"
+  else printf '%s' "$2"; fi
+}
+if [ "$MODE" = "--fast" ]; then skip "G11: runs in --prepush/--full"
+else
+  hdr "G11 INTEGRATION — boundary changes carry an integration test (WARN, the reviewer decides); no failing integration test added"
+  G11_ANY=0
+  for app in ${SDLC_APPS:-}; do
+    icmd="$(appvar "$app" INT)"; [ -z "$icmd" ] && continue
+    touched "$app" || { skip "G11 ($app): not touched"; continue; }
+    G11_ANY=1
+    ire="$(appvar "$app" INT_RE)"; req="$(appvar "$app" INT_REQUIRED_RE)"; tre="$(appvar "$app" TEST_RE)"
+    if [ -n "$req" ]; then
+      hits="$(files_in "$app" "$req" | RE="$ire" awk 'ENVIRON["RE"] == "" || $0 !~ ENVIRON["RE"]' | RE="$tre" awk 'ENVIRON["RE"] == "" || $0 !~ ENVIRON["RE"]')"
+      ints=""; [ -n "$ire" ] && ints="$(files_in "$app" "$ire")"
+      if [ -z "$hits" ]; then ok "G11 ($app): no boundary file changed"
+      elif [ -n "$ints" ]; then ok "G11 ($app): boundary change with $(printf '%s\n' "$ints" | grep -c .) integration spec(s) in the diff"
+      else warn "G11 ($app): boundary file(s) changed without an integration spec:$(printf '%s\n' "$hits" | head -3 | sed 's/^/ /' | tr -d '\n')$([ "$(printf '%s\n' "$hits" | grep -c .)" -gt 3 ] && printf ' …') — the reviewer decides; none needed ⇒ say why in the hand-off"; fi
+    fi
+    [ "$MODE" = "--full" ] || continue
+    if [ "$(appvar "$app" INT_DB)" = testdb ]; then
+      mout="$(bash "$CORE/gate/testdb.sh" migrate "$app" --int 2>&1)"; mrc=$?
+      if [ "$mrc" != 0 ]; then bad "G11 ($app): integration test DB not ready — $(printf '%s\n' "$mout" | grep -v '^[[:space:]]*$' | tail -1)"; continue; fi
+      case "$mout" in *"pending migrations applied"*) printf '        ↳ %s\n' "$mout" ;; esac
+    fi
+    LOG="/tmp/sdlc-g11-$app.log"; PARSER="$(appvar "$app" INT_PARSER)"; [ -z "$PARSER" ] && PARSER="$(appvar "$app" TEST_PARSER)"
+    (cd "$(app_dir "$app")" && eval "$(int_cmd "$app" "${icmd//\{tests\}/}")" >"$LOG" 2>&1); RC=$?
+    if [ -z "$PARSER" ] || [ "$PARSER" = exit ]; then
+      if [ "$RC" = 0 ]; then ok "G11 ($app): integration tests pass (exit 0)"; else bad "G11 ($app): integration tests failed (exit $RC) — $LOG"; fi
+      continue
+    fi
+    read -r F P <<< "$(parse_tests "$PARSER" "$LOG")"
+    SIGS="$(test_sigs "$PARSER" "$ROOT/$(app_dir "$app")" < "$LOG")"
+    NS="$(printf '%s\n' "$SIGS" | grep -c . || true)"
+    if [ "$NS" = 0 ]; then
+      if [ "$RC" = 0 ]; then ok "G11 ($app): integration tests pass ($P passed)"
+      else bad "G11 ($app): integration runner exited $RC with no failing test named — $LOG"; fi
+      continue
+    fi
+    if BSIGS="$(base_test_sigs "$app" "$PARSER" "$(printf '%s\n' "$SIGS" | sed 's/ > .*$//' | sort -u)" "$(int_cmd "$app" "$icmd")")"; then
+      NEWSIGS="$(printf '%s\n' "$SIGS" | LC_ALL=C comm -23 - "$BSIGS")"
+      if [ -n "$NEWSIGS" ]; then
+        bad "G11 ($app): $(printf '%s\n' "$NEWSIGS" | grep -c .) failing integration test(s) ADDED by this change (they pass on $BASE_BRANCH or are new) — $LOG"
+        printf '%s\n' "$NEWSIGS" | head -5 | cut -c1-240 | sed 's/^/        ↳ /'
+      else warn "G11 ($app): $NS failing integration test(s), none added by this change (they fail on $BASE_BRANCH too) — owners:$(printf '%s\n' "$SIGS" | test_owners "$app") — $LOG"; fi
+    else bad "G11 ($app): $NS failing integration test(s) — could not run them on $BASE_BRANCH to tell old from new — $LOG"; fi
+  done
+  [ "$G11_ANY" = 0 ] && skip "G11: no touched app with integration tests (APP_<id>_INT)"
 fi
 
 # ── G10 E2E ────────────────────────────────────────────────────────────────────

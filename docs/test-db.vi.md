@@ -60,9 +60,23 @@ bash ai-sdlc/bin/sdlc testdb create backend            # hoặc: create backend 
 | Quay lại phát triển trên DB dev | `bash ai-sdlc/bin/sdlc e2e down`, rồi bật backend như bình thường |
 | Kiểm tra backend có đang ở DB test không | `bash ai-sdlc/bin/sdlc testdb check` |
 | Dữ liệu test bị rác, muốn làm sạch | nhắn agent "làm sạch DB test": agent chạy `sdlc testdb refresh backend`, bạn bấm **Yes** ở hộp xác nhận (xoá, migrate và seed lại DB test; có ghi log) |
-| Sau khi pull migration mới | `bash ai-sdlc/bin/sdlc testdb create backend` (áp phần migration còn thiếu và chạy lại seed; seed không chạy lại được, ví dụ không dùng upsert, thì dùng `refresh`) |
+| Sau khi pull migration mới | không cần làm gì: `sdlc e2e up` tự áp các migration còn thiếu trước khi bật server (không xoá dữ liệu). Làm tay: `bash ai-sdlc/bin/sdlc testdb migrate backend` |
 
 Server do `sdlc e2e up` bật vẫn chạy sau khi task xong, để lần VERIFY sau nhanh hơn. Agent nhắc điều này khi bàn giao.
+
+## DB riêng cho integration test (`--int`)
+
+Integration test của backend (G11: gọi API thật qua route → guard → validation → service → DB) dùng một DB riêng, tách khỏi DB e2e để hai bộ test không đụng dữ liệu của nhau.
+
+| Việc | Lệnh |
+|---|---|
+| Tạo một lần | `bash ai-sdlc/bin/sdlc testdb create backend --int` — tạo `<db dev>_int`, migrate, seed, ghi `backend/.env.int` và `APP_backend_INT_DB=testdb`. Không đổi cấu hình e2e |
+| Chạy integration test | không cần làm gì: `gate --full` (G11) tự áp migration còn thiếu rồi chạy cả suite. Không cần bật server |
+| Chạy tay một file | `bash ai-sdlc/bin/sdlc testdb run backend --int -- npx jest --config test/jest-int.json <file>` |
+| Sau khi pull migration mới | không cần làm gì: G11 chỉ áp migration còn thiếu, không có thì không làm gì. Làm tay: `bash ai-sdlc/bin/sdlc testdb migrate backend --int` |
+| Làm sạch | nhắn agent "làm sạch DB integration": agent chạy `sdlc testdb refresh backend --int`, bạn bấm **Yes** |
+
+Khi nào bắt buộc phải có integration test: xem `skills/run/references/test-layers.md` (I1–I7). Thiếu thì G11 chỉ cảnh báo (WARN), gatekeeper quyết định.
 
 ## An toàn
 

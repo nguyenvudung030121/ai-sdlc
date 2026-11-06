@@ -33,4 +33,9 @@ Show the commands and run them once the user says yes in chat:
 3. In `ai-sdlc/sdlc.config.sh`: `SDLC_E2E_DB="dedicated"`, `SDLC_TESTDB_APPS="<app>"`, `APP_<app>_START="<start command>"`, `APP_<app>_START_URL`,
    `SDLC_E2E_START="agent"`. `sdlc e2e up` then starts it through `sdlc testdb run`, which loads `<app dir>/.env.e2e` for any stack.
 
+## Integration-test DB (`--int`)
+Integration specs (G11) get their own database, apart from e2e: `bash ai-sdlc/bin/sdlc testdb create <app> --int` (`<dev db>_int`, `<app dir>/.env.int`,
+`APP_<app>_INT_DB=testdb`; no e2e setting changes). No server: G11 runs the suite in-process on it, applying only pending migrations first
+(`sdlc testdb migrate <app> --int`). By hand: `bash ai-sdlc/bin/sdlc testdb run <app> --int -- <test command>`. Record it as a decision row too.
+
 Finish with `SDLC_RESULT: DONE testdb <name> | NEEDS_HUMAN <why>`.

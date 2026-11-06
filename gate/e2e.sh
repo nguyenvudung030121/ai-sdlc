@@ -145,6 +145,9 @@ up_app() { # <app> → 0 already running · 10 started now · 3 cannot (prints w
     if [ -n "$url" ] && answers "$url"; then
       echo "$app: $url answers, but that server does not run on the test DB — the dev $app server holds the port; stop it, then run e2e again"; return 3
     fi
+    # Migrations pulled since the test DB was made would leave it behind the code; apply only what is pending (never wipes).
+    out="$(bash "$CORE/gate/testdb.sh" migrate "$app" 2>&1)" || echo "$app: test DB migrations not applied — $(printf '%s\n' "$out" | tail -1)"
+    case "$out" in *"pending migrations applied"*) echo "$out" ;; esac
     cmd="bash \"$CORE/gate/testdb.sh\" run $app -- $cmd"; dir="$ROOT"   # testdb run loads <dir>/.env.e2e and changes into the app dir itself
   elif [ -n "$url" ] && answers "$url"; then echo "$app: running ($url)"; return 0
   fi

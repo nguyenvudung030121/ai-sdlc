@@ -43,7 +43,7 @@ m "SDLC_(SELF_REVIEW[A-Z_]*|REVIEW_RISK_RE)=" && deny "Who reviews a diff is the
 if m "sdlc[^;&|]*[[:space:]]review[[:space:]]+mark"; then   # agent_type is set by Claude Code when the call comes from a subagent
   case "$(jget agent_type)" in gatekeeper|*:gatekeeper) ;; *) deny "Only the gatekeeper agent records a review verdict. Spawn ai-sdlc:gatekeeper; it marks the review it did." ;; esac
 fi
-m "sdlc[^;&|]*[[:space:]]testdb[[:space:]]+refresh" && want_ask "Wipe the test database and migrate + seed it again? Only the test DB in <app>/.env.e2e is touched. Recorded in ai-sdlc/decisions.log."
+m "sdlc[^;&|]*[[:space:]]testdb[[:space:]]+refresh" && want_ask "Wipe the test database and migrate + seed it again? Only the test DB in <app>/.env.e2e (with --int: <app>/.env.int) is touched. Recorded in ai-sdlc/decisions.log."
 m "sdlc[^;&|]*[[:space:]]e2e[[:space:]]+waive" && want_ask "Skip e2e on this branch? G10 then passes as WAIVED with the reason given. Recorded in ai-sdlc/decisions.log."
 m "sdlc[^;&|]*[[:space:]](rules|specs)[[:space:]]+confirm" && want_ask "Mark these rule/spec files confirmed? Confirmed files bind the agents, and the gatekeeper can block on them. Recorded in ai-sdlc/decisions.log."
 m "sed[^;&|]*status:[[:space:]]*confirmed" && m "ai-sdlc/(rules|specs)" && deny "Do not edit status by shell: run  bash ai-sdlc/bin/sdlc <rules|specs> confirm <name>  — the user approves it in one click."

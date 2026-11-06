@@ -30,6 +30,11 @@ SDLC_APPS="app"                           # space-separated app ids; each needs 
 #              (set it when TEST is an npm script: 'npm test -- {tests}')
 # TEST_RE      regex of test files (repo-relative) — they must carry the trace tag (G1)
 # TEST_NOTE    optional reminder printed after G5 (e.g. "e2e not in gate — run manually")
+# INT          optional integration suite (G11): an entry point called for real against a DB, in-process; run inside DIR; {tests} = given specs, empty = all
+# INT_RE       regex of integration spec files — G1 tags them, G5 leaves them out (the unit runner's own pattern must not match them either)
+# INT_REQUIRED_RE  boundary files whose change usually needs an integration spec (routes, guards, DTOs, schema …) — G11 WARNs, the reviewer decides
+# INT_DB       testdb ⇒ run on the app's integration DB (`sdlc testdb create <app> --int`), pending migrations applied first · empty ⇒ as is
+# INT_PARSER   default TEST_PARSER · INT_TESTDB_NAME default <dev db>_int — see skills/init/references/integration-setup.md
 APP_app_DIR="."
 APP_app_PACKS="node"
 APP_app_SRC_RE='\.(ts|tsx)$'
@@ -41,6 +46,9 @@ APP_app_TEST_PARSER='jest'
 APP_app_TEST_SCOPED='npx jest --silent --passWithNoTests --findRelatedTests {files}'
 APP_app_TEST_ALL_RE='(^|/)(package(-lock)?\.json|pnpm-lock\.yaml|yarn\.lock|jest\.config\.[cm]?[jt]s|tsconfig[^/]*\.json)$'
 APP_app_TEST_RE='\.(spec|test)\.(ts|tsx)$'
+# integration suite (server apps with a DB; set up per skills/init/references/integration-setup.md):
+# APP_app_INT='npx jest --config test/jest-int.json --runInBand {tests}'   APP_app_INT_RE='\.int-spec\.ts$'   APP_app_INT_DB=testdb
+# APP_app_INT_REQUIRED_RE='\.(controller|guard|decorator|pipe|interceptor|middleware|dto)\.ts$|prisma/schema\.prisma$'
 
 # ── examples for other stacks (copy, rename the app id) ─────────────────────
 # Vitest:   TEST='npx vitest run' · TEST_PARSER=vitest · TEST_SCOPED='npx vitest related --run --passWithNoTests {files}'

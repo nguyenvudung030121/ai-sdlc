@@ -21,7 +21,7 @@
 #   install-git-hooks         pre-commit (gate --fast) + pre-push (ready --push)
 #   doctor                    sanity-check config, commands, hooks and versions (core vs installed plugin)
 #   status                    where this branch stands: task, last gate, review, e2e, rules/specs (read-only)
-#   testdb plan|create <app>|run <app> -- <cmd>|check   test database for e2e (Prisma apps; refresh: the user approves it in a prompt)
+#   testdb plan|create <app>|run <app> -- <cmd>|migrate <app>|check   test database for e2e; --int: the integration-test DB (Prisma apps; refresh: the user approves it in a prompt)
 #   upgrade [--apply]         settings newer versions added that this project's config lacks (written only with --apply)
 #   log [--all] | log <user|agent> "<what>" ["<why>"]   decisions on this branch: what the user approved, what the agent decided alone
 #   perf detect|check|new|run|summary   on-demand performance measurement with k6 (/ai-sdlc:perf; never part of the gate)
@@ -276,6 +276,12 @@ case "$cmd" in
     # e2e spec files in the diff (an app's E2E_RE) add the e2e-specs checklist
     for app in ${SDLC_APPS:-}; do
       eval "ere=\${APP_${app}_E2E_RE:-}"; [ -n "$ere" ] && printf '%s\n' "$files" | grep -qE "$ere" && out="$out e2e-specs"
+    done
+    # integration specs, or the boundary files that usually need one (an app's INT_RE / INT_REQUIRED_RE), add the integration-specs checklist
+    for app in ${SDLC_APPS:-}; do
+      eval "ire=\${APP_${app}_INT_RE:-}; rre=\${APP_${app}_INT_REQUIRED_RE:-}"
+      { [ -n "$ire" ] && printf '%s\n' "$files" | grep -qE "$ire"; } || { [ -n "$rre" ] && printf '%s\n' "$files" | grep -qE "$rre"; } || continue
+      case " $out " in *" integration-specs "*) ;; *) out="$out integration-specs" ;; esac
     done
     # FULL tasks: the task's risk class adds its checklists (the task folder is named like the branch without its prefix)
     br="$(git rev-parse --abbrev-ref HEAD 2>/dev/null)"; tf="ai-sdlc/tasks/${br#"${SDLC_BRANCH_PREFIX:-feat/}"}/index.md"

@@ -24,7 +24,7 @@
   framework sample count as a layer. Config template documents the `INT` keys. README, `docs/test-db.vi.md`, the testdb skill and the refresh prompt say so.
 - Checks: `test-gate` +9 (G11 coverage WARN, OK with a spec, base failure WARN with owner, new failure FAIL and named, not in `--fast`; G1 tags integration
   specs; G5 leaves them to G11; `checklists-for-diff` adds `integration-specs`) — 6 fail on 0.17.0, the other 3 guard behavior that already held;
-  `test-testdb` +28 (`create/run/migrate --int`, `run --dir`, pending vs nothing pending, refusals; G11 on the integration DB in the working tree and the
+  `test-testdb` +29 (`plan/create/run/migrate --int`, `run --dir`, pending vs nothing pending, refusals; G11 on the integration DB in the working tree and the
   merge-base worktree, green, DB missing) — 22 fail on 0.17.0. Evals: manual scenarios E25–E27.
 
 ## 0.17.0 — 2026-11-04

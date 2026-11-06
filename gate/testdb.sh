@@ -164,7 +164,7 @@ case "$sub" in
       echo "  dev DB:   $(U="$DEV_URL" url mask)"
       [ -z "$DVAR" ] || echo "  $DVAR (used by migrations): test $(U="$TEST_DIRECT" url mask)"
       if [ -f "$TEST_ENV" ]; then echo "  test DB:  $(U="$TEST_URL" url mask) — set up ($TEST_ENV)"
-      else echo "  test DB:  $(U="$TEST_URL" url mask) — not created yet ⇒ bash ai-sdlc/bin/sdlc testdb create $app"; fi
+      else echo "  test DB:  $(U="$TEST_URL" url mask) — not created yet ⇒ bash ai-sdlc/bin/sdlc testdb create $app$FLAG"; fi
       safe_target >/dev/null || echo "  $(safe_target)"
       if [ "$PURPOSE" = e2e ] && [ -n "$(ev "$app" INT)" ]; then   # the app has integration tests: their own DB
         iname="$(ev "$app" INT_TESTDB_NAME)"; [ -z "$iname" ] && iname="$(U="$DEV_URL" url db)_int"

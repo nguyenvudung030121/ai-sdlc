@@ -10,6 +10,8 @@ Read first: the subtask file you were given, the `ai-sdlc/project.md` sections n
 and the rule files listed in the pack (`ai-sdlc/rules/…` — `confirmed` are binding; `draft` are hints). Before creating a file of some kind,
 open its golden file and mirror it. Read the spec files listed in the pack (`ai-sdlc/specs/…`): `confirmed` are binding behavior, `draft` are hints to verify in code.
 Write or update e2e specs only when your subtask says so, following `bash ai-sdlc/bin/sdlc checklist e2e-specs`; do not run e2e yourself (VERIFY runs it after the unit gates).
+Each AC names its test layer (unit / integration / e2e). An **integration** spec follows `bash ai-sdlc/bin/sdlc checklist integration-specs` and its golden file;
+run only your spec, on the integration DB: `bash ai-sdlc/bin/sdlc testdb run <app> --int -- <APP_<id>_INT with your file>` (the gate runs the whole suite).
 In your report, list behavior you learned or changed (user-stated rules, rules found in code) so it can be recorded. Do not read the whole charter or unrelated docs — the context pack is your scope.
 Your prompt names a project folder (a session opened above several projects) ⇒ run every command from inside it: `cd <folder> && …`.
 

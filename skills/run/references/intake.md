@@ -22,7 +22,10 @@ A question here is cheaper than a rework after review.
    - Zero grep hits is not evidence of absence; a wrong pattern looks the same. Re-check with a broader pattern.
    - Enumerate counted things (models, routes); never count within a guessed line range.
 5. Write 3-5 sentences "I understand this as …" in business language (FULL: in the subtask log §8).
-6. Map every AC → test (file, layer). AC that cannot be tested yet ⇒ say why; never drop it silently.
+6. Map every AC → test (file, **layer**: unit / integration / e2e — decide with `references/test-layers.md`). A boundary change (route, guard/permission,
+   validation, multi-table write or non-trivial query, a bug at the HTTP/DB boundary, a constraint in the schema) gets an **integration** spec when the app has
+   `APP_<id>_INT`; an app that needs one but has no integration setup ⇒ say so in the plan (a follow-up, or a subtask when the user agrees). AC that cannot be
+   tested yet ⇒ say why; never drop it silently.
 7. List questions: **blocking** (ask now) vs **non-blocking** (note, continue).
 
 8. **Search before you create.** Before writing a helper, component, hook or taking a dependency, look for what the repo already has (grep the feature folder, the shared UI/common

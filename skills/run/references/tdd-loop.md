@@ -1,6 +1,7 @@
 # Step 3 — BUILD: RED → GREEN → EDGE
 
-**RED.** One or more tests per AC, each file carrying the trace tag (see levels.md) in a comment or test name.
+**RED.** One or more tests per AC, each file carrying the trace tag (see levels.md) in a comment or test name, in the layer INTAKE picked
+(`references/test-layers.md`): a boundary change starts with its **integration** spec — run it with `bash ai-sdlc/bin/sdlc testdb run <app> --int -- <APP_<id>_INT with your file>`.
 Run it; it must fail **for the expected reason**. Keep the failing output (FULL: paste into subtask §8).
 A test that passes before the code exists is a wrong test — fix the test, don't conclude "already implemented".
 App without a test runner ⇒ say "no test gate for <app>" explicitly; never write fake tests.
@@ -21,6 +22,7 @@ before a call that cannot get null, logging, a defensive default) needs no test 
 - A hook lints every file right after you edit it (apps whose `LINT` takes `{files}`; whole-project linters run in the gate); fix what it reports before moving on.
   Never run a lint script that auto-fixes.
 - Writing or changing an e2e spec ⇒ read `bash ai-sdlc/bin/sdlc checklist e2e-specs` first (the gatekeeper applies it to spec files).
+  An integration spec ⇒ `bash ai-sdlc/bin/sdlc checklist integration-specs` (real service and DB, its own data, refused cases too).
 - Follow the project's text/i18n, comment and layering rules from `ai-sdlc/project.md`.
 - Out-of-scope issue found ⇒ write it down as a follow-up, don't fix it in this change.
 

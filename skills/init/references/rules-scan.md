@@ -29,7 +29,9 @@ Read, in this order, stopping early when the picture is stable:
 - `conventions.md` — naming, where new code goes, errors/logging, "use X for Y" libraries, forbidden patterns.
 - `golden-files.md` — per kind of code, 1-2 exemplars: **recent, typical, clean** (check `git log -1 --format=%cr -- <file>`; avoid
   the oldest and the biggest). Paths in backticks; they must exist.
-- `testing.md` — runner/command, test placement, mocking style, layers in the gate (from `sdlc.config.sh`), honest gaps.
+- `testing.md` — runner/command, test placement, mocking style, layers in the gate (from `sdlc.config.sh`), honest gaps. Per layer (unit / integration /
+  e2e) say whether it exists, with a path: a framework's generated sample (e.g. a `/health` e2e-spec) is not a layer — a server app without real
+  integration specs gets "no integration layer" as a gap (see `integration-setup.md`), never "not part of the gate".
 - `shared.md` (≥2 apps) — protocol, contract source, auth between apps, client API layer, old-client/versioning concern.
 - `index.md` — 5-line overview + the file table.
 

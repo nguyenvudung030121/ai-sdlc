@@ -22,6 +22,9 @@ and write `Project: <folder>` on the line under `VERDICT:` — that is how your 
   (the same errors exist at the merge base — say how you checked: e.g. `git show <base>:<file> | npx eslint --stdin --stdin-filename <file>`, or the same error in a file the diff does not touch).
   Then write `Machine gate: RED — pre-existing: <lines>` in the verdict and list it as a follow-up for the user. Anything you cannot show is pre-existing ⇒ BLOCK.
 - G4/G5 WARN lines for type errors or failing tests that also fail on the base branch were already checked against the merge base: INFO and a follow-up naming the owner, never a BLOCK.
+- `G11 (<app>): boundary file(s) changed without an integration spec` is yours to decide with the `integration-specs` checklist (it names I1–I7): a change of
+  that kind with no integration spec and no reason in the hand-off ⇒ must-fix `[weak-test]`; a rename or a change with no behavior ⇒ INFO.
+  A G11 FAIL (integration tests the change broke) is a BLOCK item like G5; a G11 WARN for failures that also fail on the base branch is INFO naming the owner.
 - `G5 (<app> · related tests — whole suite Ns > budget)` ran only the tests related to the changed files, because that app's suite is slower than `SDLC_SUITE_BUDGET`.
   If the diff can reach code that does not import them (DI wiring, config, global setup, shared fixtures) and no whole-suite run covers it, say so as a `[note]`
   with `--all-tests` as the follow-up — don't run tests yourself.

@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.18.0 — 2026-11-06
+- **Integration tests are a layer of their own: G11.** The workflow knew unit tests (G5, collaborators faked) and UI e2e (G10) only. A server app's
+  boundary — which routes carry a guard, where the guard reads the tenant/project id, validation pipes, multi-table writes — was covered by unit tests
+  with mocked guards and ORM, which cannot fail when that wiring breaks (seen in a project: a permission guard with 14 green unit tests while one route had
+  no guard and the guard trusted a client-sent project id). Init recorded a framework's `/health` sample as "API e2e, not part of the gate", and nothing
+  asked for more. Now, per app: `APP_<id>_INT` (the suite, `{tests}` = given specs), `_INT_RE`, `_INT_REQUIRED_RE` (boundary files), `_INT_DB=testdb`,
+  `_INT_PARSER`. G11 WARNs at `--prepush`/`--full` when a boundary file changes without an integration spec — the reviewer decides — and at `--full`
+  runs the whole suite on the app's integration DB, judging failures against the merge base like G5 (`base_test_sigs` takes the suite's command).
+  G1 tags integration specs; G5 never hands them to the unit runner.
+- **When a change needs which layer: `skills/run/references/test-layers.md`** (I1–I7: routes, guards/permissions, visibility, validation, multi-table
+  writes and non-trivial queries, HTTP/DB-boundary bug fixes, schema constraints). INTAKE maps each AC to a test *and its layer*; RED starts a boundary
+  change with its integration spec; the dev agent gets the layer in its context pack. New checklist `integration-specs` (real service and DB, own data and
+  cleanup, refused cases, DB state for writes, same boot as production) — `checklists-for-diff` adds it for integration specs and boundary files; the
+  NestJS checklist BLOCKs a guard/route change with unit tests only (`[weak-test]`); the gatekeeper's G11 WARN rule says how to judge it.
+- **`sdlc testdb … --int`: the integration-test DB**, apart from e2e so the two never share rows: `<dev db>_int` (`APP_<id>_INT_TESTDB_NAME`) in
+  `<dir>/.env.int`; `create --int` writes `APP_<id>_INT_DB=testdb` and no e2e setting; `run --int` is not recorded as an e2e server; `run --dir <d>`
+  runs the command in another folder (G11 uses it for the merge-base worktree).
+- **`sdlc testdb migrate <app> [--int]` applies only pending migrations** (`prisma migrate status`, then `migrate deploy` only when something is
+  pending; never wipes; refuses an env file that points at another database). G11 runs it before the suite; `e2e up` before it starts a test-DB server —
+  before, the e2e DB was migrated only at `create` and fell behind every migration pulled since.
+- **Init sets up the layer or names the gap:** `skills/init/references/integration-setup.md`; `rules-scan` and the `testing.md` template no longer let a
+  framework sample count as a layer. Config template documents the `INT` keys. README, `docs/test-db.vi.md`, the testdb skill and the refresh prompt say so.
+- Checks: `test-gate` +9 (G11 coverage WARN, OK with a spec, base failure WARN with owner, new failure FAIL and named, not in `--fast`; G1 tags integration
+  specs; G5 leaves them to G11; `checklists-for-diff` adds `integration-specs`) — 6 fail on 0.17.0, the other 3 guard behavior that already held;
+  `test-testdb` +28 (`create/run/migrate --int`, `run --dir`, pending vs nothing pending, refusals; G11 on the integration DB in the working tree and the
+  merge-base worktree, green, DB missing) — 22 fail on 0.17.0. Evals: manual scenarios E25–E27.
+
 ## 0.17.0 — 2026-11-04
 - **The first baseline is measured by the tools: `sdlc baseline init`.** Init's step 7 told the agent to write `ai-sdlc/baseline.env`, which the Edit guard
   denies — so the step was blocked, or (an older plugin above several repos) slipped past the guard with numbers the agent typed in.

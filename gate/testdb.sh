@@ -1,12 +1,15 @@
 #!/usr/bin/env bash
-# Test database for e2e (Prisma apps). The only code that reads the app's env file: it prints URLs masked, never a password.
-#   testdb.sh plan                       per Prisma app: provider, where the URL comes from, dev DB (masked), the test DB it would create
+# Test databases for e2e and integration tests (Prisma apps). The only code that reads the app's env file: it prints URLs masked, never a password.
+#   testdb.sh plan                       per Prisma app: provider, where the URL comes from, dev DB (masked), the test DB(s) it would create
 #   testdb.sh create <app> [name]        create + migrate (+ seed) the test DB, write <dir>/.env.e2e, point e2e at it (sdlc.config.sh)
-#   testdb.sh run <app> [--] <cmd...>    run a command in the app dir with the test DB (e.g. the dev server for e2e) — the user starts servers
+#   testdb.sh run <app> [--dir <d>] [--] <cmd...>   run a command in the app dir (or <d>) with the test DB (e.g. the dev server for e2e) — the user starts servers
+#   testdb.sh migrate <app>              apply the migrations the test DB lacks (none pending ⇒ nothing is applied); never wipes
 #   testdb.sh check [app...]             exit 0 when each app's server was started with `testdb run` and is still running
 #   testdb.sh refresh <app>              the user's call (the Bash hook asks them): wipe the test DB, migrate and seed again — logged
+#   --int (create/run/migrate/refresh)   the app's integration-test DB instead: <dev db>_int in <dir>/.env.int — apart from e2e, so the two never share rows
 # Config: SDLC_TESTDB_APPS (apps whose server must run on the test DB for e2e) · SDLC_TESTDB_HOSTS (extra hosts allowed besides localhost) ·
-#   APP_<id>_DB_ENV_FILE (env file holding the dev URL, default <dir>/.env) · APP_<id>_TESTDB_NAME (default <dev db>_e2e) · PRISMA_SCHEMA.
+#   APP_<id>_DB_ENV_FILE (env file holding the dev URL, default <dir>/.env) · APP_<id>_TESTDB_NAME (default <dev db>_e2e) ·
+#   APP_<id>_INT_TESTDB_NAME (default <dev db>_int) · PRISMA_SCHEMA.
 # Never touches a database on a non-local host, never one named like the dev DB, never drops anything except through `refresh`.
 # Exit: 0 ok · 1 failed · 2 usage/config · 3 not ready / not supported
 set -uo pipefail
@@ -92,7 +95,7 @@ resolve() { # <app> → sets SCHEMA PROVIDER VAR ENVF DEV_URL TEST_NAME TEST_URL
   [ -n "$ENVF" ] || { echo "$app: no env file defines $VAR (looked in $(adir "$app")/.env, next to the schema, and .env; or set APP_${app}_DB_ENV_FILE)"; return 3; }
   DEV_URL="$(read_var "$ENVF" "$VAR")"
   case "$DEV_URL" in *'${'*|'') echo "$app: $VAR in $ENVF is empty or built from other variables — set it up by hand"; return 3 ;; esac
-  TEST_NAME="$(ev "$app" TESTDB_NAME)"; [ -z "$TEST_NAME" ] && TEST_NAME="$(U="$DEV_URL" url db)_e2e"
+  TEST_NAME="$(ev "$app" "$NAME_KEY")"; [ -z "$TEST_NAME" ] && TEST_NAME="$(U="$DEV_URL" url db)_$PURPOSE"
   TEST_URL="$(U="$DEV_URL" url with-db "$TEST_NAME")"
   TEST_ENV="$(adir "$app")/$ENV_NAME"; TEST_ENV="${TEST_ENV#./}"
   DVAR="$(directvar_of "$SCHEMA")"; DEV_DIRECT=""; TEST_DIRECT=""
@@ -133,7 +136,24 @@ migrate_seed() { # <app> → migrate (creates the DB when missing) and seed
   else echo "  no seed script (package.json \"prisma\": { \"seed\": … }) — e2e setup must create the data it needs"; fi
 }
 
+env_points_here() { # → 0 when $TEST_ENV holds exactly this test DB's URL(s); else prints the refusal
+  local rec; rec="$(read_var "$TEST_ENV" "$VAR")"
+  [ "$rec" = "$TEST_URL" ] || { echo "refused: $TEST_ENV points at another database than $(U="$TEST_URL" url mask)"; return 1; }
+  [ -n "$DVAR" ] || return 0
+  rec="$(read_var "$TEST_ENV" "$DVAR")"
+  [ "$rec" = "$TEST_DIRECT" ] || { echo "refused: $TEST_ENV points at another database than $(U="$TEST_DIRECT" url mask) through $DVAR"; return 1; }
+}
+
 sub="${1:-plan}"; shift || true
+# --int anywhere before `--` picks the integration-test DB; after `--` it belongs to the command being run.
+PURPOSE=e2e; ARGS=()
+while [ $# -gt 0 ]; do
+  case "$1" in --int) PURPOSE=int ;; --) ARGS+=("$@"); break ;; *) ARGS+=("$1") ;; esac
+  shift
+done
+set -- ${ARGS[@]+"${ARGS[@]}"}
+NAME_KEY=TESTDB_NAME; LABEL="test DB"; FLAG=""
+[ "$PURPOSE" = int ] && { ENV_NAME=".env.int"; NAME_KEY=INT_TESTDB_NAME; LABEL="integration test DB"; FLAG=" --int"; }
 case "$sub" in
   plan)
     n=0
@@ -146,23 +166,41 @@ case "$sub" in
       if [ -f "$TEST_ENV" ]; then echo "  test DB:  $(U="$TEST_URL" url mask) — set up ($TEST_ENV)"
       else echo "  test DB:  $(U="$TEST_URL" url mask) — not created yet ⇒ bash ai-sdlc/bin/sdlc testdb create $app"; fi
       safe_target >/dev/null || echo "  $(safe_target)"
+      if [ "$PURPOSE" = e2e ] && [ -n "$(ev "$app" INT)" ]; then   # the app has integration tests: their own DB
+        iname="$(ev "$app" INT_TESTDB_NAME)"; [ -z "$iname" ] && iname="$(U="$DEV_URL" url db)_int"
+        iurl="$(U="$(U="$DEV_URL" url with-db "$iname")" url mask)"; ienv="$(adir "$app")/.env.int"; ienv="${ienv#./}"
+        if [ -f "$ienv" ]; then echo "  integration test DB: $iurl — set up ($ienv)"
+        else echo "  integration test DB: $iurl — not created yet ⇒ bash ai-sdlc/bin/sdlc testdb create $app --int"; fi
+      fi
     done
     [ "$n" = 0 ] && { echo "no app with a Prisma schema (pack prisma) — set the test database up by hand (README › Test database)"; exit 3; }
     echo "e2e:     SDLC_E2E_DB=${SDLC_E2E_DB:-unset} · servers on the test DB: ${SDLC_TESTDB_APPS:-none}"
     exit 0 ;;
 
   create)
-    app="${1:?usage: testdb create <app> [name]}"; [ -n "${2:-}" ] && eval "APP_${app}_TESTDB_NAME=\$2"
+    app="${1:?usage: testdb create <app> [--int] [name]}"; [ -n "${2:-}" ] && eval "APP_${app}_${NAME_KEY}=\$2"
     resolve "$app" || exit 3
     safe_target || exit 1
-    echo "$app: test DB $(U="$TEST_URL" url mask) ($PROVIDER), from $VAR in $ENVF"
+    echo "$app: $LABEL $(U="$TEST_URL" url mask) ($PROVIDER), from $VAR in $ENVF"
     migrate_seed "$app" || exit 1
-    { printf '# Test database for e2e — written by `sdlc testdb create`, local only. Start a server on it with:\n'
-      printf '#   bash ai-sdlc/bin/sdlc testdb run %s -- %s\n' "$app" "$(start_cmd "$app")"
+    { if [ "$PURPOSE" = int ]; then
+        printf '# Test database for integration tests — written by `sdlc testdb create --int`, local only. Run tests on it with:\n'
+        printf '#   bash ai-sdlc/bin/sdlc testdb run %s --int -- <test command>\n' "$app"
+      else
+        printf '# Test database for e2e — written by `sdlc testdb create`, local only. Start a server on it with:\n'
+        printf '#   bash ai-sdlc/bin/sdlc testdb run %s -- %s\n' "$app" "$(start_cmd "$app")"
+      fi
       printf "%s='%s'\n" "$VAR" "$(printf '%s' "$TEST_URL" | sed "s/'/'\\\\''/g")"
       [ -z "$DVAR" ] || printf "%s='%s'\n" "$DVAR" "$(printf '%s' "$TEST_DIRECT" | sed "s/'/'\\\\''/g")"; } > "$TEST_ENV"
     chmod 600 "$TEST_ENV"
     git check-ignore -q "$TEST_ENV" 2>/dev/null || { printf '%s\n' "/$TEST_ENV" >> "$(git rev-parse --git-path info/exclude)"; echo "  $TEST_ENV added to .git/info/exclude"; }
+    if [ "$PURPOSE" = int ]; then   # integration tests run in-process (G11): no server, no e2e settings
+      [ -n "$(ev "$app" INT_DB)" ] || { set_config "APP_${app}_INT_DB" testdb; echo "  sdlc.config.sh: APP_${app}_INT_DB=\"testdb\""; }
+      echo "  wrote $TEST_ENV"
+      decision_log user "integration test database created for $app: $(U="$TEST_URL" url mask)"
+      echo "next: G11 runs APP_${app}_INT on it; by hand:  bash ai-sdlc/bin/sdlc testdb run $app --int -- <test command>"
+      exit 0
+    fi
     apps=" ${SDLC_TESTDB_APPS:-} "; case "$apps" in *" $app "*) ;; *) apps="$apps$app" ;; esac
     apps="$(printf '%s' "$apps" | tr -s ' ' | sed 's/^ //; s/ $//')"
     set_config SDLC_E2E_DB dedicated
@@ -177,15 +215,35 @@ case "$sub" in
     exit 0 ;;
 
   run)
-    app="${1:?usage: testdb run <app> [--] <command...>}"; shift; [ "${1:-}" = "--" ] && shift
+    app="${1:?usage: testdb run <app> [--int] [--dir <d>] [--] <command...>}"; shift; RUN_DIR=""
+    while [ $# -gt 0 ]; do
+      case "$1" in --dir) RUN_DIR="${2:?usage: testdb run $app --dir <d> -- <command...>}"; shift 2 ;; --) shift; break ;; *) break ;; esac
+    done
     [ $# -gt 0 ] || { echo "usage: testdb run $app -- <command...>"; exit 2; }
     f="$(adir "$app")/$ENV_NAME"; f="${f#./}"
-    [ -f "$f" ] || { echo "no test DB for $app yet ($f) — /ai-sdlc:testdb, or: bash ai-sdlc/bin/sdlc testdb create $app"; exit 3; }
+    [ -f "$f" ] || { echo "no $LABEL for $app yet ($f) — /ai-sdlc:testdb, or: bash ai-sdlc/bin/sdlc testdb create $app$FLAG"; exit 3; }
     set -a; . "./$f"; set +a   # shellcheck source=/dev/null
-    mkdir -p "$STATE" && printf '%s|%s\n' "$$" "$(date +%s)" > "$STATE/testdb-run.$app"
-    echo "[sdlc testdb] $app runs on the test DB ($f): $*"
-    cd "$(adir "$app")" || exit 2
+    # only an e2e server is tracked (`check`, `e2e up`); integration tests are a command that ends
+    [ "$PURPOSE" = int ] || { mkdir -p "$STATE" && printf '%s|%s\n' "$$" "$(date +%s)" > "$STATE/testdb-run.$app"; }
+    echo "[sdlc testdb] $app runs on the $LABEL ($f): $*"
+    cd "${RUN_DIR:-$(adir "$app")}" || exit 2
     exec "$@" ;;
+
+  migrate)
+    app="${1:?usage: testdb migrate <app> [--int]}"
+    resolve "$app" || exit 3
+    [ -f "$TEST_ENV" ] || { echo "$app: no $LABEL yet ($TEST_ENV) ⇒ bash ai-sdlc/bin/sdlc testdb create $app$FLAG"; exit 3; }
+    env_points_here || exit 1
+    safe_target || exit 1
+    mig="${PRISMA_MIGRATIONS:-$(dirname "$SCHEMA")/migrations}"
+    [ -d "$mig" ] && ls "$mig" | grep -q . || { echo "$app: no migrations folder — nothing to apply (a schema without migrations: testdb refresh$FLAG)"; exit 0; }
+    out="$(prisma_in "$app" "$TEST_URL" migrate status 2>&1)"; src=$?
+    if printf '%s\n' "$out" | grep -qi 'not yet been applied'; then
+      out="$(prisma_in "$app" "$TEST_URL" migrate deploy 2>&1)" || { echo "$app: applying the pending migrations to the $LABEL failed:"; printf '%s\n' "$out" | mask_out | tail -10 | sed 's/^/  /'; exit 1; }
+      echo "$app: $LABEL — pending migrations applied ($(printf '%s\n' "$out" | mask_out | grep -iE 'applied' | tail -1 | sed 's/^[[:space:]]*//'))"
+    elif [ "$src" = 0 ]; then echo "$app: $LABEL — up to date, nothing applied"
+    else echo "$app: cannot read the migration state of the $LABEL:"; printf '%s\n' "$out" | mask_out | tail -8 | sed 's/^/  /'; exit 1; fi
+    exit 0 ;;
 
   check)
     rc=0; apps="$*"; [ -z "$apps" ] && apps="${SDLC_TESTDB_APPS:-}"
@@ -199,17 +257,16 @@ case "$sub" in
     exit $rc ;;
 
   refresh)
-    app="${1:?usage: testdb refresh <app>}"
+    app="${1:?usage: testdb refresh <app> [--int]}"
     resolve "$app" || exit 3
-    [ -f "$TEST_ENV" ] || { echo "no test DB for $app yet — create it first"; exit 3; }
-    rec="$(read_var "$TEST_ENV" "$VAR")"; [ "$rec" = "$TEST_URL" ] || { echo "refused: $TEST_ENV points at another database than $(U="$TEST_URL" url mask)"; exit 1; }
-    if [ -n "$DVAR" ]; then rec="$(read_var "$TEST_ENV" "$DVAR")"; [ "$rec" = "$TEST_DIRECT" ] || { echo "refused: $TEST_ENV points at another database than $(U="$TEST_DIRECT" url mask) through $DVAR"; exit 1; }; fi
+    [ -f "$TEST_ENV" ] || { echo "no $LABEL for $app yet — create it first"; exit 3; }
+    env_points_here || exit 1
     safe_target || exit 1
-    echo "$app: wiping the test DB $(U="$TEST_URL" url mask), then migrate + seed"
+    echo "$app: wiping the $LABEL $(U="$TEST_URL" url mask), then migrate + seed"
     out="$(prisma_in "$app" "$TEST_URL" migrate reset --force --skip-generate --skip-seed 2>&1)" || { printf '%s\n' "$out" | mask_out | tail -10; exit 1; }
     migrate_seed "$app" || exit 1
-    decision_log user "test database wiped and re-seeded for $app"
+    decision_log user "$LABEL wiped and re-seeded for $app"
     exit 0 ;;
 
-  *) sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+  *) sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac

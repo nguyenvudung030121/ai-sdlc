@@ -26,7 +26,7 @@ plan (intake) → test (RED) → implement (GREEN/EDGE) → verify (gate) → re
 | `skills/{status,review,pr-fix,learn,perf,testdb}/` | commands you call by hand (`/ai-sdlc:<name>`) — see *Commands* |
 | `agents/` | `dev` (test-first implementer) · `gatekeeper` (read-only verdict) · `fixer` (back to green) · `scout` (Haiku, read-only digests) |
 | `hooks/` | SessionStart state · Bash/Edit guards · post-edit lint · PreCompact snapshot · Stop gate reminder — each judged by the project holding the file or command, so a session may sit above several repos |
-| `gate/` | `sdlc-gate.sh` G0–G10 engine, `e2e.sh` + `packs/` (node, prisma, flutter, android, ios), `perf.sh` (`sdlc perf`, k6 runs), `testdb.sh` (`sdlc testdb`, e2e test database) |
+| `gate/` | `sdlc-gate.sh` G0–G11 engine, `e2e.sh` + `packs/` (node, prisma, flutter, android, ios), `perf.sh` (`sdlc perf`, k6 runs), `testdb.sh` (`sdlc testdb`, e2e and integration test databases) |
 | `bin/sdlc` | dispatcher called through each project's `ai-sdlc/bin/sdlc` shim |
 | `pr/bitbucket.sh` | the only Bitbucket API client (token from `.env.sdlc`) |
 | `templates/` | project adapter, task folder, `rules/`, `specs/` and `perf/` (module file, k6 http/browser scenarios) templates |
@@ -97,6 +97,16 @@ postgresql, mysql, sqlite, sqlserver, cockroachdb). Init offers it; an existing 
 - `sdlc testdb run <app> -- npm run start:dev` — runs a server on the test DB, on its usual port; `e2e check` (and so G10) is NOTREADY until a server
   started this way runs. `create` also writes `APP_<app>_START` and `SDLC_E2E_START=agent`, so the gate does this itself (`sdlc e2e up`). Back to development: `sdlc e2e down`.
 - `sdlc testdb refresh <app>` — wipe, migrate and seed the test DB again (the user approves it in a prompt; logged).
+- `sdlc testdb migrate <app>` — apply only the migrations the test DB lacks (none pending ⇒ nothing applied; never wipes). `e2e up` does it before it starts a server.
+- `--int` on `create`/`run`/`migrate`/`refresh` — the app's **integration-test DB** (`<dev db>_int`, `<dir>/.env.int`), apart from e2e so the two never share rows.
+  `create --int` writes `APP_<app>_INT_DB=testdb` and no e2e setting; G11 migrates it (pending only) and runs `APP_<app>_INT` on it.
+
+## Integration tests (G11)
+API-level specs that call an entry point for real — route → guard → validation → service → DB — in-process on the integration DB. Unit tests with faked
+guards or ORM cannot fail when that wiring breaks. Per app: `APP_<id>_INT` (the suite, `{tests}` = given specs), `_INT_RE` (spec files), `_INT_REQUIRED_RE`
+(boundary files: routes, guards, DTOs, schema …), `_INT_DB=testdb`. When a change needs one: `skills/run/references/test-layers.md` (I1–I7); the
+`integration-specs` checklist is how the gatekeeper judges them. G11 WARNs when a boundary file changes without a spec (the reviewer decides) and, at
+`--full`, runs the whole suite; failures are judged against the merge base like G5. Setting it up in a project: `skills/init/references/integration-setup.md`.
 The tool reads the env file itself and never prints a password; agents never read `.env*` and never run prisma against a database by hand.
 
 ## Performance (on demand only)
@@ -191,7 +201,7 @@ also denies `Read(.env…)` natively. The Bash guard reads the command text, so 
 
 ## Gates
 G0 env · G1 trace tag · G2 secrets · G3 lint (changed files) · G4 typecheck (new errors only) · G5 tests (whole suite within `SDLC_SUITE_BUDGET`, else related to the change; new failures only) ·
-G6 protected branch · G7 data-state drift · G8 migrations · G9 golden files/spec paths still exist · G10 e2e fresh. Modes: `--fast` (pre-commit) · `--prepush` · `--full` (`--all-tests` for whole suites).
+G6 protected branch · G7 data-state drift · G8 migrations · G9 golden files/spec paths still exist · G10 e2e fresh · G11 integration (boundary change without a spec WARNs; suite runs at `--full`, new failures only). Modes: `--fast` (pre-commit) · `--prepush` · `--full` (`--all-tests` for whole suites).
 Exit 2 = blind gate (nothing verified).
 
 ## Adding a stack

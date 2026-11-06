@@ -253,6 +253,66 @@ for app in ${SDLC_APPS:-}; do
 done
 [ "$G8_RAN" = 0 ] && skip "G8: no pack with migration rules"
 
+# ── failing-test helpers: G5 and G11 use them; defined here because the cached block below is skipped when G3/G4/G5 come from the cache ──
+test_sigs() { # <parser> <run dir> [single test file], stdin = test log → sorted "test-file > test name", one line per failing test
+  # jest: "FAIL <file>" then "  ● <name>" · vitest: " FAIL  <file> > <name>" · flutter: "<time> +n -m: [<file>: ]<name> [E]"
+  # (flutter omits the file when it runs one file — the third argument names it then)
+  strip_ansi | strip_dir "$2" | case "$1" in
+    jest) awk '/^ *(FAIL|PASS) +[^ ]/ { f = $2; next }
+               /^  ● / && f != "" { n = $0; sub(/^  ● /, "", n); if (n == "Console") next
+                                    if (n ~ /^Test suite failed to run/) n = "(suite failed to run)"; print f " > " n }' ;;
+    vitest) awk '/^ *FAIL +[^ ]/ { l = $0; sub(/^ *FAIL +/, "", l); i = index(l, " > ")
+                                  if (i > 0) print substr(l, 1, i - 1) " > " substr(l, i + 3)
+                                  else { sub(/ .*$/, "", l); print l " > (suite failed to run)" } }' ;;
+    flutter) awk -v one="${3:-?}" '/ \[E\]$/ { l = $0; sub(/ \[E\]$/, "", l); sub(/^[0-9]+:[0-9]+ \+[0-9]+( ~[0-9]+)?( -[0-9]+)?: /, "", l)
+                                  if (l ~ /^loading /) { sub(/^loading /, "", l); print l " > (failed to load)"; next }
+                                  i = index(l, ": "); if (i > 0 && substr(l, 1, i - 1) ~ /\.dart$/) print substr(l, 1, i - 1) " > " substr(l, i + 2)
+                                  else print one " > " l }' ;;
+    *) cat >/dev/null ;;
+  esac | LC_ALL=C sort -u
+}
+test_owners() { # <app>, stdin = failing test signatures → " file (last author)" per test file
+  local d f who; d="$(app_dir "$1")"
+  sed 's/ > .*$//' | sort -u | while IFS= read -r f; do
+    [ -z "$f" ] && continue
+    if [ "$d" = "." ]; then who="$(git log -1 --format=%an -- "$f" 2>/dev/null)"; else who="$(git log -1 --format=%an -- "$d/$f" 2>/dev/null)"; fi
+    printf ' %s (%s)' "$f" "${who:-?}"
+  done
+}
+test_files_cmd() { # <app> → command that runs given test files ({tests}): TEST_FILES, else TEST_SCOPED when it takes {tests}, else TEST + " {tests}"
+  local c; c="$(appvar "$1" TEST_FILES)"
+  [ -z "$c" ] && case "$(appvar "$1" TEST_SCOPED)" in *"{tests}"*) c="$(appvar "$1" TEST_SCOPED)" ;; esac
+  [ -z "$c" ] && [ -n "$(appvar "$1" TEST)" ] && c="$(appvar "$1" TEST) {tests}"
+  printf '%s' "$c"
+}
+base_test_sigs() { # <app> <parser> <failing test files, app-relative> [cmd with {tests}] → path of the failing-test signatures of those files at the merge base; 1 = could not measure
+  # Only the files that fail now are run at the base, once per merge base + file set. A file that does not exist there fails only with new tests.
+  # The command defaults to the unit suite's (test_files_cmd); G11 passes the integration suite's.
+  local app="$1" parser="$2" cmd d f p exist="" one="" key out bf bp
+  [ -n "$MERGE_BASE" ] || return 1
+  cmd="${4:-$(test_files_cmd "$app")}"; [ -n "$cmd" ] || return 1
+  d="$(app_dir "$app")"
+  while IFS= read -r f; do
+    [ -z "$f" ] && continue
+    if [ "$d" = "." ]; then p="$f"; else p="$d/$f"; fi
+    git cat-file -e "$MERGE_BASE:$p" 2>/dev/null && exist="$exist $f"
+  done <<< "$3"
+  key="$(printf 'v1|%s|%s|%s|%s|%s' "$MERGE_BASE" "$cmd" "$parser" "$exist" "$(base_links "$app")" | shasum | cut -c1-12)"
+  out="$ROOT/$STATE_DIR/g5-base-$app-$key.sigs"
+  [ -f "$out.done" ] && { printf '%s' "$out"; return 0; }
+  mkdir -p "$ROOT/$STATE_DIR" || return 1
+  if [ -z "$exist" ]; then : > "$out"
+  else
+    run_at_base "$app" "${cmd//\{tests\}/${exist# }}" "$out.log" || return 1
+    case "$exist" in *" "*" "*) ;; *) one="${exist# }" ;; esac
+    test_sigs "$parser" "" "$one" < "$out.log" > "$out"
+    read -r bf bp <<< "$(parse_tests "$parser" "$out.log")"
+    rm -f "$out.log"
+    [ ! -s "$out" ] && [ "$bf" = 0 ] && [ "$bp" = "-" ] && { rm -f "$out"; return 1; }   # the runner printed no result at all
+  fi
+  : > "$out.done"; printf '%s' "$out"
+}
+
 # ── result cache: lint + typecheck + tests are the slow gates; identical code that already passed them is not measured twice ──
 # shellcheck source=/dev/null
 . "$CORE/gate/treehash.sh"
@@ -344,64 +404,6 @@ else
 fi
 
 # ── G5 TEST (ratchet) ──────────────────────────────────────────────────────────
-test_sigs() { # <parser> <run dir> [single test file], stdin = test log → sorted "test-file > test name", one line per failing test
-  # jest: "FAIL <file>" then "  ● <name>" · vitest: " FAIL  <file> > <name>" · flutter: "<time> +n -m: [<file>: ]<name> [E]"
-  # (flutter omits the file when it runs one file — the third argument names it then)
-  strip_ansi | strip_dir "$2" | case "$1" in
-    jest) awk '/^ *(FAIL|PASS) +[^ ]/ { f = $2; next }
-               /^  ● / && f != "" { n = $0; sub(/^  ● /, "", n); if (n == "Console") next
-                                    if (n ~ /^Test suite failed to run/) n = "(suite failed to run)"; print f " > " n }' ;;
-    vitest) awk '/^ *FAIL +[^ ]/ { l = $0; sub(/^ *FAIL +/, "", l); i = index(l, " > ")
-                                  if (i > 0) print substr(l, 1, i - 1) " > " substr(l, i + 3)
-                                  else { sub(/ .*$/, "", l); print l " > (suite failed to run)" } }' ;;
-    flutter) awk -v one="${3:-?}" '/ \[E\]$/ { l = $0; sub(/ \[E\]$/, "", l); sub(/^[0-9]+:[0-9]+ \+[0-9]+( ~[0-9]+)?( -[0-9]+)?: /, "", l)
-                                  if (l ~ /^loading /) { sub(/^loading /, "", l); print l " > (failed to load)"; next }
-                                  i = index(l, ": "); if (i > 0 && substr(l, 1, i - 1) ~ /\.dart$/) print substr(l, 1, i - 1) " > " substr(l, i + 2)
-                                  else print one " > " l }' ;;
-    *) cat >/dev/null ;;
-  esac | LC_ALL=C sort -u
-}
-test_owners() { # <app>, stdin = failing test signatures → " file (last author)" per test file
-  local d f who; d="$(app_dir "$1")"
-  sed 's/ > .*$//' | sort -u | while IFS= read -r f; do
-    [ -z "$f" ] && continue
-    if [ "$d" = "." ]; then who="$(git log -1 --format=%an -- "$f" 2>/dev/null)"; else who="$(git log -1 --format=%an -- "$d/$f" 2>/dev/null)"; fi
-    printf ' %s (%s)' "$f" "${who:-?}"
-  done
-}
-test_files_cmd() { # <app> → command that runs given test files ({tests}): TEST_FILES, else TEST_SCOPED when it takes {tests}, else TEST + " {tests}"
-  local c; c="$(appvar "$1" TEST_FILES)"
-  [ -z "$c" ] && case "$(appvar "$1" TEST_SCOPED)" in *"{tests}"*) c="$(appvar "$1" TEST_SCOPED)" ;; esac
-  [ -z "$c" ] && [ -n "$(appvar "$1" TEST)" ] && c="$(appvar "$1" TEST) {tests}"
-  printf '%s' "$c"
-}
-base_test_sigs() { # <app> <parser> <failing test files, app-relative> [cmd with {tests}] → path of the failing-test signatures of those files at the merge base; 1 = could not measure
-  # Only the files that fail now are run at the base, once per merge base + file set. A file that does not exist there fails only with new tests.
-  # The command defaults to the unit suite's (test_files_cmd); G11 passes the integration suite's.
-  local app="$1" parser="$2" cmd d f p exist="" one="" key out bf bp
-  [ -n "$MERGE_BASE" ] || return 1
-  cmd="${4:-$(test_files_cmd "$app")}"; [ -n "$cmd" ] || return 1
-  d="$(app_dir "$app")"
-  while IFS= read -r f; do
-    [ -z "$f" ] && continue
-    if [ "$d" = "." ]; then p="$f"; else p="$d/$f"; fi
-    git cat-file -e "$MERGE_BASE:$p" 2>/dev/null && exist="$exist $f"
-  done <<< "$3"
-  key="$(printf 'v1|%s|%s|%s|%s|%s' "$MERGE_BASE" "$cmd" "$parser" "$exist" "$(base_links "$app")" | shasum | cut -c1-12)"
-  out="$ROOT/$STATE_DIR/g5-base-$app-$key.sigs"
-  [ -f "$out.done" ] && { printf '%s' "$out"; return 0; }
-  mkdir -p "$ROOT/$STATE_DIR" || return 1
-  if [ -z "$exist" ]; then : > "$out"
-  else
-    run_at_base "$app" "${cmd//\{tests\}/${exist# }}" "$out.log" || return 1
-    case "$exist" in *" "*" "*) ;; *) one="${exist# }" ;; esac
-    test_sigs "$parser" "" "$one" < "$out.log" > "$out"
-    read -r bf bp <<< "$(parse_tests "$parser" "$out.log")"
-    rm -f "$out.log"
-    [ ! -s "$out" ] && [ "$bf" = 0 ] && [ "$bp" = "-" ] && { rm -f "$out"; return 1; }   # the runner printed no result at all
-  fi
-  : > "$out.done"; printf '%s' "$out"
-}
 tests_for() { # <app> → app-relative test files for the change: changed test files + tests named after a changed source file
   # (orders.service.ts → orders.service.spec.ts / .test.ts, bar.dart → bar_test.dart, Foo.kt → FooTest.kt)
   # Integration specs (INT_RE) are G11's: they need their own DB and command, so they never go to the unit runner.

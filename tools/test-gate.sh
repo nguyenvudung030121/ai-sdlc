@@ -228,6 +228,9 @@ gate --full --no-cache
 check "G11 a boundary change with an integration spec is OK" 0 'G11 \(web\): boundary change with 1 integration spec' "$ec" "$out"
 check "G11 an integration failure the base has too is a WARN naming its owner" 0 'G11 \(web\): 1 failing integration test\(s\), none added.*src/legacy.int.ts \(Base Owner\)' "$ec" "$out"
 if grep -q 'orders.int.ts' "$RAN_LOG"; then echo "FAIL  G5 handed an integration spec to the unit runner"; rc=1; else echo "PASS  G5 leaves integration specs to G11"; fi
+gate --full; gate --full
+check "G11 still judges failures against the base when G3/G4/G5 come from the cache" 0 'G3/G4/G5: cached' "$ec" "$out"
+check "G11 an inherited failure stays a WARN on a cached run" 0 'G11 \(web\): 1 failing integration test\(s\), none added' "$ec" "$out"
 echo "src/orders.int.ts|orders › outsider is refused" >> web/failing.txt
 gate --full --no-cache
 check "G11 an integration test failing because of the branch FAILs" 1 '1 failing integration test\(s\) ADDED by this change' "$ec" "$out"

@@ -16,6 +16,7 @@ created: __DATE__
 ## Environment — a run on another machine, build or data set is not comparable
 - Machine: __MACHINE__
 - Build: <production build / profile mode — never dev mode> · Data: <test DB, rows per table> · Started with: <command>
+- Seeded data: <its own container (project / sprint / account) | removed by <cleanup script>, run on <date>> — never left where e2e or other tests read
 
 ## Findings (latest audit, biggest impact first)
 | # | Impact | Evidence (numbers · file:line) | Fix idea | Status |

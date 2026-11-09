@@ -97,6 +97,7 @@ unset PENDING
 cp backend/.env.int "$T/env-int"; printf "DATABASE_URL='postgresql://app:x@localhost:5432/other'\n" > backend/.env.int
 out="$(bash "$CORE/gate/testdb.sh" migrate backend --int 2>&1)"; ec=$?
 check "migrate refuses an env file that points at another database" 1 'refused: backend/.env.int points at another database' "$ec" "$out"
+check "the refusal says how to fix a stale env file" 1 'backend/.env.int was written for another URL than the one DATABASE_URL in backend/.env gives now ⇒ bash ai-sdlc/bin/sdlc testdb create backend --int rewrites it \(keeps the data; then testdb refresh backend --int if a clean DB is wanted\)' "$ec" "$out"
 cp "$T/env-int" backend/.env.int
 out="$(APP_backend_INT_TESTDB_NAME=shop_x bash "$CORE/gate/testdb.sh" migrate backend --int 2>&1)"; ec=$?
 check "migrate refuses when the configured name and the env file disagree" 1 'refused: backend/.env.int points at another database' "$ec" "$out"
@@ -187,9 +188,52 @@ for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do curl -s -m 2 -o 
 out="$(bash "$CORE/bin/sdlc" e2e up 2>&1)"; ec=$?
 check "e2e up names a dev server that holds the test-DB app's port" 3 'does not run on the test DB — the dev backend server holds the port' "$ec" "$out"
 kill $devpid 2>/dev/null; bash "$CORE/bin/sdlc" e2e down >/dev/null 2>&1; sleep 1
+# A stale test env file: e2e up shows the whole refusal, with how to fix it — not only its last line.
+cp backend/.env.e2e "$T/env-e2e"; printf "DATABASE_URL='postgresql://app:x@localhost:5432/other'\n" > backend/.env.e2e
+out="$(bash "$CORE/bin/sdlc" e2e up 2>&1)"; ec=$?
+check "e2e up shows why the test DB was not migrated" 0 'backend: test DB migrations not applied:' "$ec" "$out"
+check "e2e up shows how to fix a stale test env file" 0 'backend/.env.e2e was written for another URL .* testdb create backend rewrites it' "$ec" "$out"
+bash "$CORE/bin/sdlc" e2e down >/dev/null 2>&1; sleep 1; cp "$T/env-e2e" backend/.env.e2e
+
+# Leak detection: the rows right after create/refresh vs now. A fake @prisma/client answers the count from a file and logs the URL it got.
+mkdir -p backend/node_modules/@prisma/client
+cat > backend/node_modules/@prisma/client/index.js <<'JS'
+const fs = require("fs");
+class PrismaClient {
+  async $queryRawUnsafe(q) {
+    fs.appendFileSync(process.env.ROWS_LOG, process.env.DATABASE_URL + " | " + q + "\n");
+    return [{ n: BigInt(fs.readFileSync(process.env.ROWS_FILE, "utf8").trim()) }];
+  }
+  async $disconnect() {}
+}
+module.exports = { PrismaClient };
+JS
+export ROWS_FILE="$T/rows" ROWS_LOG="$T/rows.log"; echo 120 > "$ROWS_FILE"; : > "$ROWS_LOG"
+out="$(bash "$CORE/gate/testdb.sh" refresh backend 2>&1)"; ec=$?
+check "refresh records the row count of the fresh test DB" 0 '120 rows now — sdlc testdb rows backend compares' "$ec" "$out"
+check "the rows are counted on the test DB only" 0 '^postgresql://app:s3cr%40t@localhost:5432/shop_e2e\?schema=public \| select coalesce\(sum\(n_live_tup\), 0\)::bigint as n from pg_stat_user_tables$' 0 "$(cat "$ROWS_LOG")"
+not_in "the count never prints the password" 's3cr' "$out"
+echo 400 > "$ROWS_FILE"
+out="$(bash "$CORE/gate/testdb.sh" check 2>&1)"; ec=$?
+not_in "check: a test DB within max(3x, +5000) of its start says nothing" 'has grown' "$out"
+echo 5200 > "$ROWS_FILE"
+out="$(bash "$CORE/gate/testdb.sh" check 2>&1)"; ec=$?
+check "check WARNs when the test DB grew past max(3x, +5000)" 3 'backend: WARN the test DB has grown from 120 to 5200 rows — specs or perf seeds leave data behind; find them, then bash ai-sdlc/bin/sdlc testdb refresh backend$' "$ec" "$out"
+out="$(bash "$CORE/gate/testdb.sh" rows backend 2>&1)"; ec=$?
+check "rows: now and right after create/refresh" 0 'backend: test DB holds 5200 rows · 120 right after the last create/refresh' "$ec" "$out"
+: > "$ROWS_LOG"; out="$(bash "$CORE/bin/sdlc" e2e check 2>&1)"; ec=$?
+check "e2e's readiness probe does not count rows" 0 '^$' 0 "$(cat "$ROWS_LOG")"
 # gate --e2e path: `e2e run` brings the servers up by itself, then runs the suite.
 out="$(bash "$CORE/bin/sdlc" e2e run 2>&1)"; ec=$?
 check "e2e run starts the servers itself when SDLC_E2E_START=agent" 0 'web: e2e PASS' "$ec" "$out"
+check "e2e run ends with the test DB's growth" 0 'backend: WARN the test DB has grown from 120 to 5200 rows' "$ec" "$out"
+rm -f ai-sdlc/.state/last-e2e
+out="$(PRISMA_CLIENT_STAMP=backend/node_modules/@prisma/client/index.js bash "$CORE/bin/sdlc" gate --full --e2e --quiet --no-cache 2>&1)"; ec=$?
+check "the gate repeats the test DB's growth after its e2e run" 0 'WARN \] G10 \(backend\): the test DB has grown from 120 to 5200 rows' "$ec" "$out"
+bash "$CORE/bin/sdlc" e2e down >/dev/null 2>&1
+rm -f "$ROWS_FILE"; out="$(bash "$CORE/gate/testdb.sh" check 2>&1)"; ec=$?
+not_in "a count that fails says nothing" 'WARN' "$out"
+echo 5200 > "$ROWS_FILE"
 bash "$CORE/bin/sdlc" e2e down >/dev/null 2>&1
 # A waived branch starts nothing (the waiver is the user's decision and is logged).
 bash "$CORE/bin/sdlc" e2e waive "UI copy only" >/dev/null 2>&1
@@ -205,6 +249,9 @@ rm -f ai-sdlc/.state/e2e-waiver
 printf "DATABASE_URL='postgresql://app:x@localhost:5432/other'\n" > backend/.env.e2e
 out="$(bash "$CORE/gate/testdb.sh" refresh backend 2>&1)"; ec=$?
 check "refresh refuses an env file that points at another database" 1 'refused: backend/.env.e2e points at another database' "$ec" "$out"
+: > "$ROWS_LOG"; out="$(bash "$CORE/gate/testdb.sh" check 2>&1)"; ec=$?
+not_in "check says nothing about rows of a DB the env file does not own" 'has grown' "$out"
+check "rows are never counted through an env file that points at another database" 0 '^$' 0 "$(cat "$ROWS_LOG")"
 
 printf 'datasource db {\n  provider = "sqlite"\n  url      = env("DATABASE_URL")\n}\n' > backend/prisma/schema.prisma
 printf 'DATABASE_URL="file:./dev.db"\n' > backend/.env

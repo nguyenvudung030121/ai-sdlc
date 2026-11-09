@@ -18,8 +18,9 @@ bash ai-sdlc/bin/sdlc gate --full --e2e --all-tests --quiet   # VERIFY at FULL l
 | G7 DATA-STATE | touching an UNKNOWN area ⇒ warn to audit |
 | G8 MIGRATION | schema change ships a new migration; committed migrations untouched |
 | G9 RULES/SPECS | golden files and spec `paths:` still exist (warn) |
-| G10 E2E | applicable e2e (web/mobile) passed on the current code; with `--e2e` it runs them after every other gate is green |
+| G10 E2E | applicable e2e (web/mobile) passed on the current code; with `--e2e` it runs them after every other gate is green. Not applicable when, for that app, only unit-test files changed (the app under test is the base's); a change to shared e2e setup (`APP_<id>_E2E_ALL_RE`, Playwright: its config and globalSetup folder) runs the whole suite. Failing spec files run once more alone: one that then passes WARNs (`FLAKY`, never PASS), one that fails again FAILs |
 | G11 INTEGRATION | apps with `APP_<id>_INT`: a boundary file (`INT_REQUIRED_RE`) changed without an integration spec ⇒ WARN, the reviewer decides (`--prepush`, `--full`). At `--full` the whole integration suite runs on the app's integration DB (pending migrations applied first, never wiped); failures are judged against the merge base like G5. DB missing ⇒ FAIL with the create command |
+| G12 TEST SPEED | `--full`, after G5 is green for the app: the unit-test files the branch adds or changes run once more, one file at a time, with a duration report (vitest/jest by default, `APP_<id>_TEST_TIMED` for others). Average per test above `APP_<id>_TEST_SLOW_MS` (default 300 ms, `off` disables) ⇒ WARN; a file new on the branch above twice that ⇒ FAIL. Local serial numbers — CI is usually several times slower. Identical code ⇒ the remembered result |
 
 - **Run it once, after the last edit.** The gate remembers a green run for the identical code, config and baseline (`cached`): the gatekeeper's call and any later call cost nothing,
   and touching a file without changing it is free. Changed code ⇒ measured again; a failed run is never remembered. `--no-cache` forces a fresh measurement (after changing dependencies).
@@ -35,7 +36,9 @@ bash ai-sdlc/bin/sdlc gate --full --e2e --all-tests --quiet   # VERIFY at FULL l
   States: `PASS` ok · `STALE` code changed after the last pass ⇒ re-run · `FAIL` read `/tmp/sdlc-e2e-<app>.log` (long ⇒ `ai-sdlc:scout` digest of the failing specs), fix, re-run ·
   `NOTREADY` servers/emulator/simulator down ⇒ with `SDLC_E2E_START=agent` the gate already ran `sdlc e2e up` (it starts each app's `APP_<id>_START`, test-DB apps on the
   test DB, and logs it); still NOTREADY, or no start command ⇒ tell the user what to start (or stop: a dev server holding a test-DB app's port) and offer the waiver ·
-  `NOSPEC` nothing covers the change (warn) · `WAIVED` the user said yes to `sdlc e2e waive "<why>"` (the hook asks them; it is logged). Never waive without that yes.
+  `NOSPEC` nothing covers the change (warn) · `WAIVED` the user said yes to `sdlc e2e waive "<why>"` (the hook asks them; it is logged). Never waive without that yes ·
+  `FLAKY` a spec failed in the full run and passed alone (warn): it shares data or depends on order — fix it if this change wrote it, else a follow-up naming it.
+  A FAIL on code that cannot have caused it (unit tests only, docs) usually means shared test data: `sdlc testdb rows <app>` shows whether the test DB grew.
 - Servers started by `sdlc e2e up` keep running for the next VERIFY; say so in the hand-off (`sdlc e2e down` stops them).
 - A gate/e2e/test log that is long (> ~100 lines): ask `ai-sdlc:scout` for a digest of the failing parts instead of reading it all yourself.
 - Read every WARN and say why it is acceptable.

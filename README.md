@@ -26,7 +26,7 @@ plan (intake) → test (RED) → implement (GREEN/EDGE) → verify (gate) → re
 | `skills/{status,review,pr-fix,learn,perf,testdb}/` | commands you call by hand (`/ai-sdlc:<name>`) — see *Commands* |
 | `agents/` | `dev` (test-first implementer) · `gatekeeper` (read-only verdict) · `fixer` (back to green) · `scout` (Haiku, read-only digests) |
 | `hooks/` | SessionStart state · Bash/Edit guards · post-edit lint · PreCompact snapshot · Stop gate reminder — each judged by the project holding the file or command, so a session may sit above several repos |
-| `gate/` | `sdlc-gate.sh` G0–G11 engine, `e2e.sh` + `packs/` (node, prisma, flutter, android, ios), `perf.sh` (`sdlc perf`, k6 runs), `testdb.sh` (`sdlc testdb`, e2e and integration test databases) |
+| `gate/` | `sdlc-gate.sh` G0–G12 engine, `e2e.sh` + `packs/` (node, prisma, flutter, android, ios), `perf.sh` (`sdlc perf`, k6 runs), `testdb.sh` (`sdlc testdb`, e2e and integration test databases) |
 | `bin/sdlc` | dispatcher called through each project's `ai-sdlc/bin/sdlc` shim |
 | `pr/bitbucket.sh` | the only Bitbucket API client (token from `.env.sdlc`) |
 | `templates/` | project adapter, task folder, `rules/`, `specs/` and `perf/` (module file, k6 http/browser scenarios) templates |
@@ -83,7 +83,11 @@ Agents find the relevant specs by touched path (`sdlc specs <paths>`), record at
 
 ## End-to-end tests (web + mobile)
 Configured per app (`APP_<id>_E2E…`), run automatically at VERIFY with `bash ai-sdlc/bin/sdlc gate --full --e2e` after all other gates are green.
-`sdlc e2e plan` shows which suites/specs a change needs · `check` tells whether servers/emulator are up · `status` shows PASS/STALE/FAIL/NOTREADY/NOSPEC/WAIVED.
+`sdlc e2e plan` shows which suites/specs a change needs · `check` tells whether servers/emulator are up · `status` shows PASS/FLAKY/STALE/FAIL/NOTREADY/NOSPEC/WAIVED/NA.
+A change of an app's unit-test files only (its `TEST_RE`, not `E2E_RE`) needs no e2e: the app under test is the base's. A change to shared e2e setup —
+`APP_<id>_E2E_ALL_RE`, by default Playwright's config file and the folder of its `globalSetup` — runs the whole suite. When a run fails and the runner names
+the failing spec files (Playwright), they run once more alone: one that passes then is `FLAKY` — G10 WARNs that it shares data or depends on order, never a
+plain PASS; one that fails again fails G10.
 With `SDLC_E2E_START=agent` and an `APP_<id>_START` per server, the gate starts what is down (`sdlc e2e up`, logged; `sdlc e2e down` stops it); otherwise the agent says what to start.
 Skipping e2e on a branch is the user's yes to `sdlc e2e waive "<why>"`. `init` asks whether e2e uses the local DB or a test DB it creates.
 
@@ -97,6 +101,9 @@ postgresql, mysql, sqlite, sqlserver, cockroachdb). Init offers it; an existing 
 - `sdlc testdb run <app> -- npm run start:dev` — runs a server on the test DB, on its usual port; `e2e check` (and so G10) is NOTREADY until a server
   started this way runs. `create` also writes `APP_<app>_START` and `SDLC_E2E_START=agent`, so the gate does this itself (`sdlc e2e up`). Back to development: `sdlc e2e down`.
 - `sdlc testdb refresh <app>` — wipe, migrate and seed the test DB again (the user approves it in a prompt; logged).
+- `sdlc testdb rows <app>` — postgres: the rows in the test DB now and right after the last `create`/`refresh` (recorded then). Above max(3×, +5000) it WARNs —
+  specs or perf seeds leave data behind; `testdb check` and the end of every `e2e run` say the same. Cannot count ⇒ says nothing there.
+- An env file written for another URL than the app's env gives now ⇒ `migrate`/`refresh` refuse and say `testdb create <app>` rewrites it (keeps the data).
 - `sdlc testdb migrate <app>` — apply only the migrations the test DB lacks (none pending ⇒ nothing applied; never wipes). `e2e up` does it before it starts a server.
 - `--int` on `create`/`run`/`migrate`/`refresh` — the app's **integration-test DB** (`<dev db>_int`, `<dir>/.env.int`), apart from e2e so the two never share rows.
   `create --int` writes `APP_<app>_INT_DB=testdb` and no e2e setting; G11 migrates it (pending only) and runs `APP_<app>_INT` on it.
@@ -139,6 +146,10 @@ a suite never timed runs whole once, to be timed. A slower suite runs the **test
 `/ai-sdlc:learn` adds paths there after a regression slipped through), when a source file is deleted, or when a confirmed spec covers the change. The G5 line says which and why.
 The budget is not a limit: it only decides what the gate picks by itself, and the agent runs any suite whole with `--all-tests` when the change needs it (logged).
 `SDLC_SUITE_BUDGET=off` keeps related tests unless one of those signals.
+G12 watches test speed: at `--full`, after G5 is green, the unit-test files the branch adds or changes run once more, one file at a time, with a JSON duration report
+(vitest/jest by default; `APP_<id>_TEST_TIMED` with `{files}` and `{out}` for other runners). A file averaging more than `APP_<id>_TEST_SLOW_MS` per test (default 300 ms)
+WARNs, a file new on the branch above twice that fails; each line names the file, its average, test count and three slowest tests. Local serial numbers —
+CI is usually several times slower. The build loop has a FAST step for it (`skills/run/references/tdd-loop.md`).
 While building: only the test files you wrote; a hook lints each edited file; typecheck and suites run once, in the gate. `--fast` is the cheap optional check (staged files in pre-commit, else the branch diff).
 Touching any source file means one review (the Stop hook enforces it). `sdlc review tier` decides who, by a mechanical rule: a small, low-risk diff (≤ `SDLC_SELF_REVIEW_MAX_LINES`
 = 40 changed source lines in ≤ `SDLC_SELF_REVIEW_MAX_FILES` = 2 files, tests excluded; no path matching `SDLC_REVIEW_RISK_RE` — auth, roles, secrets, payments, migrations,
@@ -201,7 +212,7 @@ also denies `Read(.env…)` natively. The Bash guard reads the command text, so 
 
 ## Gates
 G0 env · G1 trace tag · G2 secrets · G3 lint (changed files) · G4 typecheck (new errors only) · G5 tests (whole suite within `SDLC_SUITE_BUDGET`, else related to the change; new failures only) ·
-G6 protected branch · G7 data-state drift · G8 migrations · G9 golden files/spec paths still exist · G10 e2e fresh · G11 integration (boundary change without a spec WARNs; suite runs at `--full`, new failures only). Modes: `--fast` (pre-commit) · `--prepush` · `--full` (`--all-tests` for whole suites).
+G6 protected branch · G7 data-state drift · G8 migrations · G9 golden files/spec paths still exist · G10 e2e fresh (FLAKY WARNs) · G11 integration (boundary change without a spec WARNs; suite runs at `--full`, new failures only) · G12 test speed (changed test files within `APP_<id>_TEST_SLOW_MS` per test). Modes: `--fast` (pre-commit) · `--prepush` · `--full` (`--all-tests` for whole suites).
 Exit 2 = blind gate (nothing verified).
 
 ## Adding a stack

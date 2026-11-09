@@ -3,9 +3,10 @@
 # Usage: sdlc-gate.sh [--fast|--prepush|--full] [--quiet] [--update-baseline]
 #   --fast     pre-commit : G0 G1 G2 G3 G6 G8   (the staged files when something is staged, else the branch diff)
 #   --prepush  before push: + G4 G7 G9 G11 (G11: boundary files changed without an integration test — WARN)
-#   --full     before PR  : + G5 G10, G11 runs the integration suite (default) — G5 runs the app's whole suite while it fits SDLC_SUITE_BUDGET (seconds, default 300; measured on each
+#   --full     before PR  : + G5 G10 G12, G11 runs the integration suite (default) — G5 runs the app's whole suite while it fits SDLC_SUITE_BUDGET (seconds, default 300; measured on each
 #                                           whole run, never measured ⇒ whole); a slower suite runs the tests related to the change (APP_<id>_TEST_SCOPED) unless
 #                                           TEST_ALL_RE, a deleted source file or a confirmed spec calls for the whole suite. SDLC_SUITE_BUDGET=off: related unless those.
+#                                           G12 times the unit-test files the branch adds or changes, one file at a time (APP_<id>_TEST_SLOW_MS ms per test, default 300).
 #   --all-tests (with --full) G5 runs the app's whole suite (APP_<id>_TEST) even when a scoped command is set
 #   --quiet    print only FAIL/WARN lines and the summary
 #   --reset-baseline  the user's call (the Bash hook asks them): set typecheck/test baselines to what is measured now, even if worse — logged in ai-sdlc/decisions.log
@@ -13,6 +14,7 @@
 #   --e2e      (with --full) run the applicable e2e suites after every other gate is green, then judge G10
 #   --update-baseline  ratchet baseline.env toward measured values (never loosens it)
 # G4, G5 and G11 judge errors and failing tests against the merge base: what already fails there is a WARN naming its owner, only what the branch adds fails.
+# G12 (--full, after G5 is green for the app): a changed test file over the budget WARNs; a file new on the branch over twice the budget fails.
 # Exit: 0 pass · 1 failed gate · 2 blind gate (nothing was measured) or config error
 # Bash 3.2 compatible (macOS default shell).
 set -uo pipefail
@@ -317,6 +319,7 @@ base_test_sigs() { # <app> <parser> <failing test files, app-relative> [cmd with
 # shellcheck source=/dev/null
 . "$CORE/gate/treehash.sh"
 CACHE_FILE="$STATE_DIR/gate-cache"; CACHE_HIT=0; CACHE_KEY=""
+G5_RED=""   # apps whose G5 failed in this run (G12 measures only after a green G5); a cached pass means G5 is green everywhere
 # rank: 1 fast · 2 prepush · 3 full with related tests · 4 full with whole suites. A remembered pass serves any request of a lower or equal rank.
 case "$MODE" in --prepush) RANK=2 ;; --full) RANK=3; [ "$ALL_TESTS" = 1 ] && RANK=4 ;; *) RANK=1 ;; esac
 if [ "$RANK" -ge 2 ] && [ "$NO_CACHE" = 0 ] && [ "$UPDATE_BASELINE" = 0 ] && [ "$RESET_BASELINE" = 0 ]; then
@@ -455,7 +458,10 @@ else
   # Source files deleted by the branch: their importers are not "related" to any changed file any more, so the whole suite runs.
   DELETED="$( { [ -n "$MERGE_BASE" ] && git diff --name-only --diff-filter=D "$MERGE_BASE"...HEAD; git diff --name-only --diff-filter=D; git diff --cached --name-only --diff-filter=D; } 2>/dev/null \
               | sort -u | while IFS= read -r f; do [ -n "$f" ] && [ ! -e "$f" ] && printf '%s\n' "$f"; done)"
+  g5_prev=""; g5_f0=0
   for app in ${SDLC_APPS:-}; do
+    # the previous app's G5 is over (every `continue` lands here): a FAIL it added marks it red for G12
+    [ -n "$g5_prev" ] && [ "$FAILS" -gt "$g5_f0" ] && G5_RED="$G5_RED $g5_prev"; g5_prev="$app"; g5_f0="$FAILS"
     cmd="$(appvar "$app" TEST)"; [ -z "$cmd" ] && continue
     touched "$app" || { skip "G5 ($app): not touched"; continue; }
     G5_RAN=1; LOG="/tmp/sdlc-g5-$app.log"; PARSER="$(appvar "$app" TEST_PARSER)"
@@ -539,10 +545,96 @@ else
     fi
     note="$(appvar "$app" TEST_NOTE)"; [ -n "$note" ] && printf '        ↳ %s\n' "$note"
   done
+  [ -n "$g5_prev" ] && [ "$FAILS" -gt "$g5_f0" ] && G5_RED="$G5_RED $g5_prev"
   [ "$G5_RAN" = 0 ] && skip "G5: no touched app with a test command"
 fi
 
 fi   # end of the cached block (G3/G4/G5)
+
+# ── G12 TEST SPEED ─────────────────────────────────────────────────────────────
+# The unit-test files the branch adds or changes (TEST_RE without INT_RE and E2E_RE files) run once more, one file at a time, with a JSON duration
+# report. A file whose average per test is above APP_<id>_TEST_SLOW_MS (ms, default 300; off disables) WARNs; a file new on the branch above twice
+# that fails. vitest and jest have a default command; APP_<id>_TEST_TIMED ({files}, {out}: a jest-style JSON report) serves any runner.
+# Identical code, config and file set ⇒ the remembered result (its WARN lines included); a FAIL is never remembered; --no-cache measures again.
+timed_cmd() { # <app> → the command that runs {files} one file at a time and writes a jest-style JSON report to {out}; empty = none known
+  local c; c="$(appvar "$1" TEST_TIMED)"; [ -n "$c" ] && { printf '%s' "$c"; return; }
+  case "$(appvar "$1" TEST_PARSER)" in
+    vitest) printf '%s' 'npx vitest run --no-file-parallelism --reporter=json --outputFile={out} {files}' ;;
+    jest) printf '%s' 'npx jest --runInBand --json --outputFile={out} {files}' ;;
+  esac
+}
+speed_rows() { # <json report> <app dir> <repo-relative test files...> → "file|avg ms per test|tests|3 slowest" per file the report measured
+  python3 - "$ROOT" "$@" <<'PY' 2>/dev/null
+import json, os, sys
+root, rep, adir = os.path.realpath(sys.argv[1]), sys.argv[2], sys.argv[3]
+want = set(sys.argv[4:])
+for r in json.load(open(rep)).get("testResults", []):
+    name = r.get("name") or r.get("testFilePath") or ""
+    rel = os.path.relpath(os.path.realpath(name if os.path.isabs(name) else os.path.join(root, adir, name)), root)
+    if rel not in want:
+        continue
+    ts = [a for a in r.get("assertionResults", []) if a.get("status") in ("passed", "failed")]
+    if not ts:
+        continue
+    d = sorted(((float(a.get("duration") or 0), (a.get("fullName") or a.get("title") or "?").replace("|", "/")) for a in ts), key=lambda t: -t[0])
+    slow = " · ".join('"%s" %d ms' % (n if len(n) <= 70 else n[:67] + "...", round(ms)) for ms, n in d[:3])
+    print("%s|%d|%d|%s" % (rel, round(sum(ms for ms, _ in d) / len(d)), len(d), slow))
+PY
+}
+g12_emit() { # <result lines "kind<TAB>text"> [suffix] → prints them through ok/warn/bad (kind note = an indented hint)
+  local k t
+  while IFS="$(printf '\t')" read -r k t; do
+    case "$k" in ok) ok "$t${2:-}" ;; warn) warn "$t${2:-}" ;; bad) bad "$t${2:-}" ;; note) printf '        ↳ %s\n' "$t" ;; esac
+  done <<< "$1"
+}
+G12_TREE=""
+if [ "$MODE" != "--full" ]; then skip "G12: runs in --full only"
+else
+  hdr "G12 TEST SPEED — changed test files stay within the project's time per test (measured locally, one file at a time)"
+  G12_ANY=0; TAB="$(printf '\t')"; G12_HOW="local serial measurement; CI is usually several times slower"
+  for app in ${SDLC_APPS:-}; do
+    tre="$(appvar "$app" TEST_RE)"; [ -n "$tre" ] || continue
+    [ -n "$(appvar "$app" TEST)$(appvar "$app" TEST_TIMED)" ] || continue
+    TF="$(files_in "$app" "$tre" | RE="$(appvar "$app" INT_RE)" awk 'ENVIRON["RE"] == "" || $0 !~ ENVIRON["RE"]' \
+          | RE="$(appvar "$app" E2E_RE)" awk 'ENVIRON["RE"] == "" || $0 !~ ENVIRON["RE"]' | while IFS= read -r f; do [ -f "$f" ] && printf '%s\n' "$f"; done)"
+    [ -n "$TF" ] || continue
+    G12_ANY=1
+    thr="$(appvar "$app" TEST_SLOW_MS)"; thr="${thr:-300}"
+    [ "$thr" = off ] && { skip "G12 ($app): off (APP_${app}_TEST_SLOW_MS=off)"; continue; }
+    case "$thr" in *[!0-9]*|0) warn "G12 ($app): APP_${app}_TEST_SLOW_MS='$thr' is neither a number of ms nor off — nothing measured"; continue ;; esac
+    case " $G5_RED " in *" $app "*) skip "G12 ($app): not measured — G5 is red for $app"; continue ;; esac
+    cmd="$(timed_cmd "$app")"
+    [ -n "$cmd" ] || { skip "G12 ($app): no duration report for $(appvar "$app" TEST_PARSER | sed 's/^$/exit/') — APP_${app}_TEST_TIMED can name a command that writes one"; continue; }
+    [ -n "$G12_TREE" ] || G12_TREE="$(tree_hash .)"
+    key="$(printf 'g12v1|%s|%s|%s|%s|%s|%s' "$G12_TREE" "$MERGE_BASE" "$app" "$cmd" "$thr" "$TF" | shasum | cut -c1-16)"
+    cf="$STATE_DIR/g12-$app-$key"
+    if [ "$NO_CACHE" = 0 ] && [ -f "$cf" ]; then
+      g12_emit "$(tail -n +2 "$cf")" " — cached: measured at $(hhmm "$(head -1 "$cf")") on this exact code"; continue
+    fi
+    REL="$(printf '%s\n' "$TF" | rel_to_app "$app" | tr '\n' ' ')"; OUT="/tmp/sdlc-g12-$app.json"; LOG="/tmp/sdlc-g12-$app.log"; rm -f "$OUT"
+    run="${cmd//\{files\}/$REL}"; run="${run//\{out\}/$OUT}"
+    (cd "$(app_dir "$app")" && eval "$run" >"$LOG" 2>&1)
+    if [ ! -s "$OUT" ]; then warn "G12 ($app): the timed run wrote no duration report — $LOG ($run)"; continue; fi
+    # shellcheck disable=SC2086
+    ROWS="$(speed_rows "$OUT" "$(app_dir "$app")" $TF)"
+    if [ -z "$ROWS" ]; then warn "G12 ($app): the duration report measured none of the changed test files ($(printf '%s\n' "$TF" | tr '\n' ' ')) — $LOG"; continue; fi
+    RES=""; NWB=0; NOK=0; HASBAD=0
+    while IFS='|' read -r f avg n slow; do
+      [ -z "$f" ] && continue
+      new=0; [ -n "$MERGE_BASE" ] && ! git cat-file -e "$MERGE_BASE:$f" 2>/dev/null && new=1
+      if [ "$new" = 1 ] && [ "$avg" -gt $((thr * 2)) ]; then
+        RES="${RES}bad${TAB}G12 ($app): $f is new and averages $avg ms/test over $n test(s) > 2× budget $thr ms — slowest: $slow ($G12_HOW)"$'\n'; NWB=$((NWB+1)); HASBAD=1
+      elif [ "$avg" -gt "$thr" ]; then
+        RES="${RES}warn${TAB}G12 ($app): $f averages $avg ms/test over $n test(s) > budget $thr ms$([ "$new" = 1 ] && printf ' (new file: FAIL above %s)' $((thr * 2))) — slowest: $slow ($G12_HOW)"$'\n'; NWB=$((NWB+1))
+      else NOK=$((NOK+1)); fi
+    done <<< "$ROWS"
+    if [ "$NWB" = 0 ]; then RES="ok${TAB}G12 ($app): $NOK changed test file(s) within $thr ms/test ($G12_HOW)"
+    else RES="${RES}note${TAB}find the expensive part before EDGE: queries that scan the whole rendered tree, real-time waits (sleep, debounce, fixed delays), more data than the AC needs — budget: APP_${app}_TEST_SLOW_MS · $LOG"; fi
+    g12_emit "$RES"
+    [ "$HASBAD" = 0 ] && mkdir -p "$STATE_DIR" && { date +%s; printf '%s\n' "$RES"; } > "$cf"
+  done
+  [ "$G12_ANY" = 0 ] && skip "G12: no unit-test file added or changed"
+fi
 
 # ── G7 DATA-STATE DRIFT ────────────────────────────────────────────────────────
 if [ "$MODE" = "--fast" ] || [ "${SDLC_DATA_STATE:-off}" != "on" ]; then skip "G7: off or --fast"
@@ -614,7 +706,7 @@ else
     [ "$MODE" = "--full" ] || continue
     if [ "$(appvar "$app" INT_DB)" = testdb ]; then
       mout="$(bash "$CORE/gate/testdb.sh" migrate "$app" --int 2>&1)"; mrc=$?
-      if [ "$mrc" != 0 ]; then bad "G11 ($app): integration test DB not ready — $(printf '%s\n' "$mout" | grep -v '^[[:space:]]*$' | tail -1)"; continue; fi
+      if [ "$mrc" != 0 ]; then bad "G11 ($app): integration test DB not ready — $(printf '%s\n' "$mout" | grep -v '^[[:space:]]*$' | tail -2 | sed 's/^[[:space:]]*//' | tr '\n' ' ' | sed 's/ $//')"; continue; fi
       case "$mout" in *"pending migrations applied"*) printf '        ↳ %s\n' "$mout" ;; esac
     fi
     LOG="/tmp/sdlc-g11-$app.log"; PARSER="$(appvar "$app" INT_PARSER)"; [ -z "$PARSER" ] && PARSER="$(appvar "$app" TEST_PARSER)"
@@ -649,9 +741,13 @@ else
   hdr "G10 E2E — applicable end-to-end tests must have passed on the current code"
   if [ "$RUN_E2E" = 1 ]; then
     if [ "$FAILS" -eq 0 ]; then
-      if bash "$CORE/gate/e2e.sh" status --machine 2>/dev/null | awk -F'|' '$2=="MISSING"||$2=="STALE"||$2=="FAIL"||$2=="NOTREADY"{f=1} END{exit !f}'; then
+      e_now="$(bash "$CORE/gate/e2e.sh" status --machine 2>/dev/null)"
+      if printf '%s\n' "$e_now" | awk -F'|' '$2=="MISSING"||$2=="STALE"||$2=="FAIL"||$2=="NOTREADY"{f=1} END{exit !f}'; then
         bash "$CORE/gate/e2e.sh" run >/tmp/sdlc-e2e-run.log 2>&1
-      else skip "G10: e2e already passed on the current code — not run again"; fi
+        # the test DB grew far beyond its size after create/refresh (`sdlc testdb rows`): data some spec or seed leaves behind slows every later run
+        leak="$(grep -F 'has grown from' /tmp/sdlc-e2e-run.log 2>/dev/null | head -1 | sed -E 's/^([^:]*): WARN /(\1): /')"
+        [ -n "$leak" ] && warn "G10 $leak"
+      elif printf '%s\n' "$e_now" | awk -F'|' '$2=="PASS"||$2=="FLAKY"{f=1} END{exit !f}'; then skip "G10: e2e already ran on the current code — not run again"; fi
     else warn "G10: e2e not run — fix the red gates above first (e2e writes to the test database)"; fi
   fi
   G10_ANY=0
@@ -659,12 +755,17 @@ else
     [ -z "$e_app" ] && continue; G10_ANY=1
     case "$e_st" in
       PASS)     ok "G10 ($e_app): e2e passed on the current code — $e_det" ;;
+      FLAKY)    warn "G10 ($e_app): $e_det" ;;   # never a plain pass: a spec failed in the full run and passed when run alone
       WAIVED)   warn "G10 ($e_app): e2e waived by the user — $e_det" ;;
       NOSPEC)   warn "G10 ($e_app): $e_det — add an e2e spec if this changes a user flow" ;;
       NA)       skip "G10 ($e_app): $e_det" ;;
       MISSING)  bad "G10 ($e_app): $e_det ⇒ bash ai-sdlc/bin/sdlc gate --full --e2e" ;;
       STALE)    bad "G10 ($e_app): $e_det ⇒ bash ai-sdlc/bin/sdlc gate --full --e2e" ;;
-      FAIL)     bad "G10 ($e_app): e2e failed — /tmp/sdlc-e2e-$e_app.log" ;;
+      FAIL)     case "$e_det" in
+                  "failed again alone: "*) bad "G10 ($e_app): e2e failed — ${e_det%% · ISOLATION: *} — /tmp/sdlc-e2e-$e_app.log"
+                                           case "$e_det" in *" · ISOLATION: "*) warn "G10 ($e_app): ${e_det#* · ISOLATION: }" ;; esac ;;
+                  *) bad "G10 ($e_app): e2e failed — /tmp/sdlc-e2e-$e_app.log" ;;
+                esac ;;
       NOTREADY) bad "G10 ($e_app): environment not ready — $e_det ${SDLC_E2E_NOTE:+| $SDLC_E2E_NOTE} (details: bash ai-sdlc/bin/sdlc e2e check)" ;;
     esac
   done <<< "$(bash "$CORE/gate/e2e.sh" status --machine 2>/dev/null)"

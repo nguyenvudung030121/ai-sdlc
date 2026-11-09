@@ -272,7 +272,7 @@ done
 # sdlc upgrade: an older config gets the newer settings proposed, and written only with --apply.
 U="$T/up"; mkdir -p "$U/api/prisma" "$U/web/src" "$U/ai-sdlc" && cd "$U" && git init -q -b main . && git config user.email t@t && git config user.name t
 cat > ai-sdlc/sdlc.config.sh <<'CFG'
-SDLC_APPS="api web"
+SDLC_APPS="api web mob"
 SDLC_BASE_BRANCH=main
 APP_api_DIR=api
 APP_api_PACKS="node prisma"
@@ -283,6 +283,11 @@ APP_web_TEST='npm test'
 APP_web_TEST_PARSER='jest'
 APP_web_E2E='npx playwright test {files}'
 APP_web_E2E_URLS='http://localhost:3000 http://localhost:3001/api'
+APP_mob_DIR=mob
+APP_mob_PACKS=flutter
+APP_mob_TEST='flutter test'
+APP_mob_TEST_PARSER='flutter'
+APP_mob_E2E='flutter test integration_test'
 CFG
 printf '{ "scripts": { "start:dev": "nest start --watch" } }\n' > api/package.json
 printf '{ "scripts": { "dev": "vite", "test": "jest" } }\n' > web/package.json
@@ -296,6 +301,10 @@ check "upgrade proposes the dev server start command" 0 "APP_api_START='npm run 
 check "upgrade lets the agent start the servers" 0 "SDLC_E2E_START='agent'" "$ec" "$out"
 check "upgrade takes the web START_URL from its e2e URLs" 0 "APP_web_START_URL='http://localhost:3000'" "$ec" "$out"
 check "upgrade points to /ai-sdlc:testdb for the database" 0 'ai-sdlc:testdb' "$ec" "$out"
+check "upgrade names G12's TEST_TIMED for a runner it cannot time" 0 "mob: G12 cannot time its tests \(TEST_PARSER=flutter\) — optional: APP_mob_TEST_TIMED=" "$ec" "$out"
+check "upgrade names E2E_ALL_RE for an e2e suite with no default" 0 "mob: optional — APP_mob_E2E_ALL_RE='\^mob/<folder of the e2e fixtures" "$ec" "$out"
+if printf '%s\n' "$out" | grep -qE '(api|web): G12 cannot time|web: optional — APP_web_E2E_ALL_RE'; then echo "FAIL  upgrade named G12/E2E_ALL_RE for jest or Playwright"; rc=1
+else echo "PASS  upgrade says nothing about G12 or E2E_ALL_RE where the defaults apply"; fi
 if [ "$(cat ai-sdlc/sdlc.config.sh)" = "$before" ]; then echo "PASS  upgrade without --apply writes nothing"; else echo "FAIL  upgrade wrote without --apply"; rc=1; fi
 out="$(bash "$CORE/bin/sdlc" upgrade --apply 2>&1)"; ec=$?
 check "upgrade --apply writes the lines" 0 "^APP_web_START='npm run dev'$" 0 "$(cat ai-sdlc/sdlc.config.sh)"
@@ -613,5 +622,188 @@ check "doctor: names the baseline keys still missing" 0 'baseline: missing BASEL
 bash "$CORE/bin/sdlc" baseline init >/dev/null 2>&1
 sdlc doctor
 check "doctor: a complete baseline" 0 'baseline: complete' "$ec" "$out"
+
+# ── G12 TEST SPEED: the changed unit-test files, one at a time, against APP_<id>_TEST_SLOW_MS (a fake npx writes the JSON duration report) ──
+S="$T/speed"; mkdir -p "$S/ai-sdlc" "$S/web/src" "$T/speedbin" && cd "$S" && git init -q -b main . && git config user.email t@t && git config user.name t
+printf 'ai-sdlc/\n' > .git/info/exclude
+cat > ai-sdlc/sdlc.config.sh <<'CFG'
+SDLC_APPS="web"
+SDLC_BASE_BRANCH=main
+SDLC_PROTECTED_BRANCHES="main"
+SDLC_E2E=off
+SDLC_SUITE_BUDGET=off
+APP_web_DIR=web
+APP_web_SRC_RE='\.ts$'
+APP_web_TEST='npx vitest run'
+APP_web_TEST_PARSER='vitest'
+APP_web_TEST_RE='\.(test|spec)\.ts$'
+APP_web_INT_RE='\.int\.test\.ts$'
+APP_web_E2E_RE='\.e2e\.spec\.ts$'
+CFG
+# The fake runner: a plain run prints a passing summary; with --outputFile it writes a vitest/jest-style JSON report whose
+# per-test durations come from web/durations.txt ("file|test|ms", app-relative).
+cat > "$T/speedbin/npx" <<'SH'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$NPX_LOG"
+tool="$1"; shift; out=""; files=""
+for a in "$@"; do case "$a" in --outputFile=*) out="${a#--outputFile=}" ;; -*|run) ;; *) files="$files $a" ;; esac; done
+if [ -z "$out" ]; then
+  if [ "$tool" = jest ]; then printf 'Test Suites: 1 passed, 1 total\nTests:       2 passed, 2 total\n'; else printf ' Test Files  1 passed (1)\n      Tests  2 passed (2)\n'; fi
+  exit 0
+fi
+python3 - "$out" "$PWD" $files <<'PY'
+import json, os, sys
+out, cwd, files = sys.argv[1], sys.argv[2], sys.argv[3:]
+rows = [l.rstrip("\n").split("|") for l in open(os.path.join(cwd, "durations.txt")) if l.count("|") == 2]
+res = [{"name": os.path.join(cwd, f), "assertionResults": [{"title": t, "fullName": "suite " + t, "status": "passed", "duration": float(ms)}
+        for (ff, t, ms) in rows if ff == f]} for f in files]
+json.dump({"testResults": res}, open(out, "w"))
+PY
+SH
+chmod +x "$T/speedbin/npx"; export NPX_LOG="$T/npx.log"
+printf 'src/fast.test.ts|a|40\nsrc/fast.test.ts|b|60\nsrc/old.test.ts|a|100\n' > web/durations.txt
+for f in fast old; do echo "// @base" > "web/src/$f.test.ts"; done
+git add -A && git commit -qm base && git checkout -qb feat/speed
+sgate() { : > "$NPX_LOG"; out="$(PATH="$T/speedbin:$PATH" bash "$CORE/gate/sdlc-gate.sh" "$@" 2>&1)"; ec=$?; }
+echo "// @speed" > web/src/fast.test.ts; echo "// @speed" > web/src/flow.e2e.spec.ts; echo "// @speed" > web/src/api.int.test.ts
+sgate --full --no-cache
+check "G12 a changed test file within the budget is OK" 0 'G12 \(web\): 1 changed test file\(s\) within 300 ms/test \(local serial measurement' "$ec" "$out"
+check "G12 runs vitest one file at a time with a JSON report" 0 '^vitest run --no-file-parallelism --reporter=json --outputFile=/[^ ]+ src/fast\.test\.ts$' 0 "$(cat "$NPX_LOG")"
+not_measured="$(grep -E 'flow\.e2e|api\.int' "$NPX_LOG" | grep -c 'outputFile' || true)"
+check "G12 leaves e2e and integration specs out" 0 '^0$' 0 "$not_measured"
+echo "// @speed" > web/src/old.test.ts
+printf 'src/fast.test.ts|a|40\nsrc/old.test.ts|renders the list|400\nsrc/old.test.ts|filters by name|500\nsrc/old.test.ts|opens the dialog|300\nsrc/old.test.ts|empty state|100\n' > web/durations.txt
+sgate --full --no-cache --quiet
+check "G12 a changed file over the budget WARNs with its numbers" 0 'WARN \] G12 \(web\): web/src/old\.test\.ts averages 325 ms/test over 4 test\(s\) > budget 300 ms' "$ec" "$out"
+check "G12 names the 3 slowest tests" 0 'slowest: "suite filters by name" 500 ms · "suite renders the list" 400 ms · "suite opens the dialog" 300 ms' "$ec" "$out"
+check "G12 says it is a local serial measurement" 0 'local serial measurement; CI is usually several times slower' "$ec" "$out"
+check "G12 points at the expensive parts" 0 '↳ find the expensive part before EDGE' "$ec" "$out"
+sgate --full --quiet; sgate --full --quiet
+check "G12 identical code: the remembered result, its WARN included" 0 'G12 \(web\): web/src/old\.test\.ts averages 325 .* — cached: measured at [0-9:]+ on this exact code' "$ec" "$out"
+check "G12 a cached result runs nothing" 0 '^$' 0 "$(cat "$NPX_LOG")"
+echo "// @speed" > web/src/new.test.ts
+printf 'src/new.test.ts|loads|700\nsrc/new.test.ts|saves|900\n' >> web/durations.txt
+sgate --full --no-cache --quiet
+check "G12 a new file over twice the budget FAILs" 1 'FAIL \] G12 \(web\): web/src/new\.test\.ts is new and averages 800 ms/test over 2 test\(s\) > 2× budget 300 ms' "$ec" "$out"
+sgate --full --quiet
+check "G12 a FAIL is never remembered" 1 'G12 \(web\): web/src/new\.test\.ts is new' "$ec" "$out"
+check "G12 measures a failed result again" 1 'outputFile' 1 "$(cat "$NPX_LOG")"
+printf 'src/old.test.ts|a|100\nsrc/new.test.ts|loads|400\nsrc/new.test.ts|saves|500\n' > web/durations.txt
+sgate --full --no-cache --quiet
+check "G12 a new file over the budget but under twice it WARNs" 0 'WARN \] G12 \(web\): web/src/new\.test\.ts averages 450 ms/test .* \(new file: FAIL above 600\)' "$ec" "$out"
+echo "APP_web_TEST_SLOW_MS=500" >> ai-sdlc/sdlc.config.sh
+sgate --full --no-cache --quiet
+check "G12 APP_<id>_TEST_SLOW_MS sets the budget" 0 'GATE GREEN \(0 warning' "$ec" "$out"
+echo "APP_web_TEST_SLOW_MS=off" >> ai-sdlc/sdlc.config.sh
+sgate --full --no-cache
+check "G12 APP_<id>_TEST_SLOW_MS=off measures nothing" 0 'SKIP \] G12 \(web\): off' "$ec" "$out"
+if grep -q outputFile "$NPX_LOG"; then echo "FAIL  G12 off ran a timed run"; rc=1; else echo "PASS  G12 off runs no timed run"; fi
+grep -v 'TEST_SLOW_MS' ai-sdlc/sdlc.config.sh > ai-sdlc/c.tmp && mv ai-sdlc/c.tmp ai-sdlc/sdlc.config.sh
+sgate --fast
+check "G12 does not run in --fast" 0 'SKIP \] G12: runs in --full only' "$ec" "$out"
+printf "APP_web_TEST_PARSER='flutter'\n" >> ai-sdlc/sdlc.config.sh
+sgate --full --no-cache
+check "G12 a runner without a duration report is skipped and says so" 0 'G12 \(web\): no duration report for flutter — APP_web_TEST_TIMED' "$ec" "$out"
+printf "APP_web_TEST_TIMED='npx vitest run --custom --outputFile={out} {files}'\n" >> ai-sdlc/sdlc.config.sh
+sgate --full --no-cache
+check "G12 APP_<id>_TEST_TIMED serves any runner ({files}, {out})" 0 '^vitest run --custom --outputFile=/[^ ]+ src/' 0 "$(grep custom "$NPX_LOG")"
+grep -v -e 'TEST_PARSER=' -e 'TEST_TIMED=' -e "TEST='" ai-sdlc/sdlc.config.sh > ai-sdlc/c.tmp && mv ai-sdlc/c.tmp ai-sdlc/sdlc.config.sh
+printf "APP_web_TEST='npx jest'\nAPP_web_TEST_PARSER='jest'\n" >> ai-sdlc/sdlc.config.sh
+sgate --full --no-cache
+check "G12 jest runs in band with a JSON report" 0 '^jest --runInBand --json --outputFile=/[^ ]+ src/' 0 "$(grep outputFile "$NPX_LOG")"
+check "G12 jest: the same judgement" 0 'G12 \(web\): web/src/new\.test\.ts averages 450 ms/test' "$ec" "$out"
+printf "APP_web_TEST='false'\n" >> ai-sdlc/sdlc.config.sh
+sgate --full --no-cache
+check "G12 measures nothing while G5 is red for the app" 1 'G12 \(web\): not measured — G5 is red for web' "$ec" "$out"
+
+# ── G10: unit-test-only changes need no e2e; shared e2e setup runs the whole suite; failing specs run once more alone (a fake Playwright) ──
+E="$T/e2e"; mkdir -p "$E/ai-sdlc" "$E/web/src/a" "$E/web/src/b" "$E/web/e2e" && cd "$E" && git init -q -b main . && git config user.email t@t && git config user.name t
+printf 'ai-sdlc/\n' > .git/info/exclude
+cat > ai-sdlc/sdlc.config.sh <<'CFG'
+SDLC_APPS="web"
+SDLC_BASE_BRANCH=main
+SDLC_PROTECTED_BRANCHES="main"
+SDLC_E2E=auto
+SDLC_SUITE_BUDGET=off
+APP_web_DIR=web
+APP_web_SRC_RE='\.ts$'
+APP_web_TEST='true'
+APP_web_TEST_RE='\.(test|spec)\.ts$'
+APP_web_E2E='bash fakeplaywright.sh {files}'
+APP_web_E2E_RE='\.e2e\.spec\.ts$'
+CFG
+# Prints what Playwright's list reporter prints (paths relative to its testDir, src/). A spec in fail-always.txt fails every run; one in
+# fail-in-full.txt fails only when the whole suite runs (no file given) — it shares data with the others; one in fail-once.txt fails its first run only.
+cat > web/fakeplaywright.sh <<'SH'
+printf '%s\n' "$*" >> "$E2E_LOG"
+specs="$*"; [ -n "$specs" ] || specs="$(find src -name '*.e2e.spec.ts' | sort | tr '\n' ' ')"
+n=0; nf=0; failed=""
+for s in $specs; do
+  n=$((n + 1)); r="${s#src/}"
+  bad=0; grep -qxF "$s" fail-always.txt 2>/dev/null && bad=1; [ -z "$*" ] && grep -qxF "$s" fail-in-full.txt 2>/dev/null && bad=1
+  grep -qxF "$s" fail-once.txt 2>/dev/null && [ ! -f "$E2E_LOG.once" ] && { : > "$E2E_LOG.once"; bad=1; }
+  if [ "$bad" = 1 ]; then
+    printf '  ✘  %s [chromium] › %s:3:5 › %s works (1.2s)\n' "$n" "$r" "$r"; nf=$((nf + 1)); failed="$failed    [chromium] › $r:3:5 › $r works"$'\n'
+  else printf '  ✓  %s [chromium] › %s:3:5 › %s works (1.0s)\n' "$n" "$r" "$r"; fi
+done
+[ "$nf" = 0 ] && { printf '\n  %s passed (2.0s)\n' "$n"; exit 0; }
+printf '\n  %s failed\n%s  %s passed (2.0s)\n' "$nf" "$failed" "$((n - nf))"; exit 1
+SH
+printf "export default { testDir: './src', globalSetup: './e2e/global-setup.ts' }\n" > web/playwright.config.ts
+echo "export default async () => {}" > web/e2e/global-setup.ts; echo "export const fixture = 1" > web/e2e/fixture.ts
+for m in a b; do echo "export const $m = 1" > "web/src/$m/$m.ts"; echo "// @base" > "web/src/$m/$m.test.ts"; echo "// @base" > "web/src/$m/$m.e2e.spec.ts"; done
+git add -A && git commit -qm base && git checkout -qb feat/e2e
+export E2E_LOG="$T/e2e.log"
+egate() { : > "$E2E_LOG"; rm -f ai-sdlc/.state/last-e2e; out="$(bash "$CORE/bin/sdlc" gate "$@" 2>&1)"; ec=$?; }
+echo "// @e2e" > web/src/a/a.test.ts
+out="$(bash "$CORE/bin/sdlc" e2e status --machine 2>&1)"; ec=$?
+check "G10 a change of unit-test files only needs no e2e" 0 '^web\|NA\|only unit-test files changed for web — the app under test is the same as on main' "$ec" "$out"
+egate --full --e2e --no-cache
+check "G10 unit-test-only: says why e2e did not run" 0 'SKIP \] G10 \(web\): only unit-test files changed' "$ec" "$out"
+check "G10 unit-test-only: nothing ran" 0 '^$' 0 "$(cat "$E2E_LOG")"
+git checkout -q -- web/src/a/a.test.ts
+echo "export const fixture = 2" > web/e2e/fixture.ts
+out="$(bash "$CORE/bin/sdlc" e2e plan 2>&1)"; ec=$?
+check "e2e plan: shared e2e setup runs the whole suite (default from the Playwright config)" 0 'runs the whole suite: web/e2e/fixture\.ts changed — shared e2e setup \(default from the Playwright config: \^web/\(playwright' "$ec" "$out"
+egate --full --e2e --no-cache
+check "G10 shared setup: the whole suite ran (no spec files given)" 0 '^$' 0 "$(cat "$E2E_LOG")"
+check "G10 shared setup: PASS names why the whole suite ran" 0 'OK \]   G10 \(web\): e2e passed on the current code — whole suite \(web/e2e/fixture\.ts changed' "$ec" "$out"
+echo "src/b/b.e2e.spec.ts" > web/fail-in-full.txt
+egate --full --e2e --no-cache --quiet
+check "G10 a spec that fails in the full run and passes alone WARNs (never a plain PASS)" 0 'WARN \] G10 \(web\): src/b/b\.e2e\.spec\.ts failed in the full run, passed alone — specs likely share data or depend on order; fix its isolation \(checklist e2e-specs\)' "$ec" "$out"
+check "G10 only the failing spec file ran again" 0 '^src/b/b\.e2e\.spec\.ts$' 0 "$(sed -n 2p "$E2E_LOG")"
+out="$(bash "$CORE/bin/sdlc" e2e status --machine 2>&1)"; ec=$?
+check "e2e status: FLAKY, not PASS" 0 '^web\|FLAKY\|src/b/b\.e2e\.spec\.ts failed in the full run' "$ec" "$out"
+echo "src/b/b.e2e.spec.ts" > web/fail-always.txt
+egate --full --e2e --no-cache --quiet
+check "G10 a spec that fails again alone FAILs" 1 'FAIL \] G10 \(web\): e2e failed — failed again alone: src/b/b\.e2e\.spec\.ts' "$ec" "$out"
+if printf '%s\n' "$out" | grep -q 'passed alone'; then echo "FAIL  G10 a spec failing alone was called isolated"; rc=1; else echo "PASS  G10 a spec failing alone gets no isolation WARN"; fi
+echo "src/a/a.e2e.spec.ts" > web/fail-always.txt
+egate --full --e2e --no-cache --quiet
+check "G10 mixed: the spec failing alone FAILs" 1 'FAIL \] G10 \(web\): e2e failed — failed again alone: src/a/a\.e2e\.spec\.ts — ' "$ec" "$out"
+check "G10 mixed: the spec passing alone WARNs" 1 'WARN \] G10 \(web\): src/b/b\.e2e\.spec\.ts failed in the full run, passed alone' "$ec" "$out"
+printf "APP_web_E2E_PARSER=none\nAPP_web_E2E_ALL_RE='^web/e2e/'\n" >> ai-sdlc/sdlc.config.sh   # no parser: no Playwright default either
+egate --full --e2e --no-cache --quiet
+check "G10 a runner whose output names no spec: FAIL as before, no second run" 1 'FAIL \] G10 \(web\): e2e failed — /tmp/sdlc-e2e-web\.log' "$ec" "$out"
+check "G10 no second run without a parser" 0 '^1$' 0 "$(wc -l < "$E2E_LOG" | tr -d ' ')"
+rm -f web/fail-always.txt web/fail-in-full.txt; grep -v -e E2E_PARSER -e E2E_ALL_RE ai-sdlc/sdlc.config.sh > ai-sdlc/c.tmp && mv ai-sdlc/c.tmp ai-sdlc/sdlc.config.sh
+git checkout -q -- web/e2e/fixture.ts; echo "export const b = 2" > web/src/b/b.ts; echo "src/b/b.e2e.spec.ts" > web/fail-once.txt; rm -f "$E2E_LOG.once"
+egate --full --e2e --no-cache --quiet
+check "G10 the only spec of a run fails, then passes alone: a flake WARN, not an order one" 0 'WARN \] G10 \(web\): src/b/b\.e2e\.spec\.ts failed, then passed alone on a second run — flaky \(timing, or data an earlier run left behind\)' "$ec" "$out"
+git checkout -q -- web/src/b/b.ts; rm -f web/fail-once.txt
+git checkout -q -- web/e2e/fixture.ts
+echo "export const seeded = 1 // @e2e" > web/e2e/login.setup.spec.ts; rm -f ai-sdlc/.state/last-e2e
+out="$(bash "$CORE/bin/sdlc" e2e status --machine 2>&1)"; ec=$?
+check "G10 a setup file in the e2e folder is no unit test, even when TEST_RE matches it" 0 '^web\|MISSING\|' "$ec" "$out"
+rm -f web/e2e/login.setup.spec.ts
+printf "APP_web_E2E_ALL_RE='^web/support/'\n" >> ai-sdlc/sdlc.config.sh
+mkdir -p web/support && echo "export const s = 1" > web/support/server.ts
+out="$(bash "$CORE/bin/sdlc" e2e plan 2>&1)"; ec=$?
+check "APP_<id>_E2E_ALL_RE: a matching file runs the whole suite" 0 'runs the whole suite: web/support/server\.ts changed — shared e2e setup \(APP_web_E2E_ALL_RE: \^web/support/\)' "$ec" "$out"
+out="$(bash "$CORE/bin/sdlc" checklists-for-diff 2>&1)"; ec=$?
+check "checklists-for-diff adds e2e-specs for a shared e2e setup file" 0 'e2e-specs' "$ec" "$out"
+rm -r web/support; echo "export const fixture = 3" > web/e2e/fixture.ts
+out="$(bash "$CORE/bin/sdlc" e2e plan 2>&1)"; ec=$?
+check "APP_<id>_E2E_ALL_RE replaces the Playwright default" 0 'specs: none cover these files' "$ec" "$out"
 
 exit $rc

@@ -21,7 +21,8 @@ every step below run inside it (`cd <repo> && …`) — each gets its own `ai-sd
      one `APP_<id>_*` block per detected app with commands taken from the project's real scripts. **Never** put an
      auto-fixing lint script in `LINT` — call the linter directly on `{files}`. Give every app with a jest, vitest or flutter suite a
      `TEST_SCOPED` (the tests related to the change; examples in the template) and a `TEST_ALL_RE` for its dependency and test-config files;
-     `TEST` stays the whole suite. When `TEST` is an npm script, set `TEST_FILES='npm test -- {tests}'`. Fill `SDLC_CHECKLIST_MAP` from the stack
+     `TEST` stays the whole suite. When `TEST` is an npm script, set `TEST_FILES='npm test -- {tests}'`. G12 times changed test files by itself
+     for vitest and jest (`TEST_SLOW_MS`, default 300 ms per test); another runner only with a `TEST_TIMED` that writes a jest-style JSON report. Fill `SDLC_CHECKLIST_MAP` from the stack
      (e.g. `^backend/|backend-nestjs security silent-failure`, `prisma/|db-prisma`, `^frontend/.*\.tsx$|web-react-next i18n a11y`,
      `\.dart$|mobile-flutter`, `\.kt$|mobile-android`, `\.swift$|mobile-ios`, AI feature paths `|ai-features`).
    - `ai-sdlc/project.md` (fill Context + Conventions from evidence; leave Decisions with SD-1 only; never invent guardrails —

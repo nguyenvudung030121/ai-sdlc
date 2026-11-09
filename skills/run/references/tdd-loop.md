@@ -1,4 +1,4 @@
-# Step 3 — BUILD: RED → GREEN → EDGE
+# Step 3 — BUILD: RED → GREEN → FAST → EDGE
 
 **RED.** One or more tests per AC, each file carrying the trace tag (see levels.md) in a comment or test name, in the layer INTAKE picked
 (`references/test-layers.md`): a boundary change starts with its **integration** spec — run it with `bash ai-sdlc/bin/sdlc testdb run <app> --int -- <APP_<id>_INT with your file>`.
@@ -11,6 +11,11 @@ Run **only the test file(s) you wrote or changed** while building (e.g. `node --
 **GREEN.** Smallest change that turns the tests green, in the right layer, shaped like the golden file for that kind of code (`sdlc rules`). Change code, not tests; if a test must
 change, intake was wrong — go back, note why. After schema/codegen changes, regenerate before typechecking
 (stale generated code produces fake type errors).
+
+**FAST.** Read the time the runner printed for the test file you just wrote. Above the project's budget per test (`APP_<id>_TEST_SLOW_MS`, default 300 ms;
+G12 measures it at VERIFY) find the expensive part and fix it now, before EDGE copies it into more tests: queries that scan the whole rendered tree,
+real-time waits (sleeps, debounce, fixed delays) instead of controlled time, more rendered data than the AC needs. The project's rules
+(`ai-sdlc/project.md`, the app's `testing.md`) say how for its stack. Logic that needs many cases belongs in a cheaper layer (`references/test-layers.md`).
 
 **EDGE.** Test the branches that carry business meaning: the boundaries the request is about (`>` vs `>=`, 0 / 1 / many, rounding), empty or missing input,
 no permission, upstream failure (network, AI provider, storage), special characters where text is parsed or stored. A purely technical branch (a null guard

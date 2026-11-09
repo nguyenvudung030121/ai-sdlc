@@ -12,6 +12,11 @@ BLOCK if:
 - Behavior contradicts a **`confirmed`** spec in `ai-sdlc/specs/` (and the user did not ask for the change).
 - Code departs from a **`confirmed`** rule in `ai-sdlc/rules/` (wrong layer/location, second library for an existing job, ignores the golden file's structure). `draft` rules never BLOCK.
 
+Should-fix (in tests this diff wrote or changed):
+- A test that waits on real time (sleep, debounce, fixed delays) instead of controlling it (fake timers, a clock the test owns, waiting for a condition).
+- A test that polls an expensive query in a loop or wait (a search over the whole rendered tree retried until it matches) where one cheap lookup would do.
+- A test file over the project's time budget per test: G12 WARN/FAIL (`APP_<id>_TEST_SLOW_MS`) — name the expensive part.
+
 Flag:
 - Out-of-scope issues noticed but not recorded as follow-ups.
 - Debug leftovers (`console.log`, `print`, `debugPrint`, commented-out code).

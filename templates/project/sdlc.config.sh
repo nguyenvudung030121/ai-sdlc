@@ -30,6 +30,11 @@ SDLC_APPS="app"                           # space-separated app ids; each needs 
 #              (set it when TEST is an npm script: 'npm test -- {tests}')
 # TEST_RE      regex of test files (repo-relative) — they must carry the trace tag (G1)
 # TEST_NOTE    optional reminder printed after G5 (e.g. "e2e not in gate — run manually")
+# TEST_SLOW_MS optional: G12's budget, average ms per test in a changed test file (default 300; off disables) — above it WARN, a file new on the branch
+#              above twice it FAIL. Measured locally, one file at a time (CI is usually several times slower)
+# TEST_TIMED   optional: how G12 times {files} one file at a time and writes a jest-style JSON report to {out}. Default: vitest
+#              'npx vitest run --no-file-parallelism --reporter=json --outputFile={out} {files}' · jest 'npx jest --runInBand --json --outputFile={out} {files}';
+#              other runners are not timed unless it is set
 # INT          optional integration suite (G11): an entry point called for real against a DB, in-process; run inside DIR; {tests} = given specs, empty = all
 # INT_RE       regex of integration spec files — G1 tags them, G5 leaves them out (the unit runner's own pattern must not match them either)
 # INT_REQUIRED_RE  boundary files whose change usually needs an integration spec (routes, guards, DTOs, schema …) — G11 WARNs, the reviewer decides
@@ -71,6 +76,10 @@ SDLC_E2E_MAP='
 '                                # cross-app mapping, lines: changed-file-regex|spec-path-prefix  (e.g. ^backend/src/modules/orders/|web/e2e/orders)
 # per app:  APP_<id>_E2E='npx playwright test {files}'   APP_<id>_E2E_RE='\.e2e\.spec\.ts$'   APP_<id>_E2E_URLS='http://localhost:3000 http://localhost:3001/api'
 #           APP_<id>_START='npm run start:dev' (its dev server, run in DIR)   APP_<id>_START_URL='http://localhost:3001/api' (answers once it is up)
+#           APP_<id>_E2E_ALL_RE='^web/(e2e/|playwright\.config\.)' — repo paths of shared e2e setup (fixtures, helpers, global setup, runner config): a change
+#           there runs the whole suite (spec files themselves run on their own). Default for Playwright: playwright.config.* and its globalSetup folder; others none
+#           APP_<id>_E2E_PARSER=playwright|none (default playwright when E2E calls it): names the failing spec files, which run once more alone — passing then
+#           ⇒ G10 WARN (FLAKY: they share data or depend on order), failing again ⇒ FAIL
 #           Android: './gradlew connectedDebugAndroidTest -q' (RE 'androidTest/', PACKS android) · Flutter: 'flutter test integration_test' (RE 'integration_test/')
 #           iOS: 'xcodebuild test -scheme <S>UITests -destination "platform=iOS Simulator,name=<device>" -quiet' (RE 'UITests/')
 #           _E2E_CHECK='<command that exits 0 when ready>' for anything else (Maestro, Detox, …)

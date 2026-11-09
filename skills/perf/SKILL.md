@@ -15,8 +15,10 @@ Scope: `$ARGUMENTS`. No gate, no hook, nothing blocks: results stay in `ai-sdlc/
    no target ⇒ report numbers, never invent a pass mark. Then `bash ai-sdlc/bin/sdlc perf new <module> <http|browser> <scenario>` and fill the
    scenario file and `ai-sdlc/perf/<module>.md` (Scenarios, Environment). Mobile on-device scenarios use the platform tools instead (mobile reference).
 2. **READY** — `bash ai-sdlc/bin/sdlc perf check <path>`. NOT READY ⇒ stop with NEEDS_HUMAN naming exactly what to install or start. Never install
-   tools, start or rebuild servers, or point load at a host outside `SDLC_PERF_HOSTS` — perf never targets production. Load that writes data runs
-   only against a test database or cleans up after itself; ask when unsure which database the app uses.
+   tools, start or rebuild servers, or point load at a host outside `SDLC_PERF_HOSTS` — perf never targets production. Ask when unsure which
+   database the app uses. **Seeded data never stays where e2e or other tests read it** — a shared test DB counts (e2e reads it): seed into a
+   container of its own (own project / sprint / account), or write a cleanup script next to the seed script and run it when the perf work ends;
+   report which one in the module file and the final message. Load that writes data follows the same rule.
 3. **BASELINE** — `bash ai-sdlc/bin/sdlc perf run <module> <scenario> --label baseline` (3 repeats, medians, warm-up excluded; recorded in the
    module file). Every later run keeps the machine, build, data and load identical, or it is not comparable.
 4. **FIND** — explain the numbers with the reference's tools (CPU profile, query count / EXPLAIN, bundle and render profile, frame timeline) and the

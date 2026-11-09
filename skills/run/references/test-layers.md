@@ -11,6 +11,11 @@ Ask in this order, for each AC:
 2. Does the change cross a **boundary** (I1–I7 below)? ⇒ an **integration** spec. Faked collaborators cannot fail when the wiring breaks.
 3. Otherwise ⇒ **unit**. Logic with many branches keeps its unit tests even when an integration spec exists — the layers do not replace each other.
 
+**Pick the cheapest layer that proves the AC.** Rough cost per test: a pure function or hook — milliseconds; a component rendered in a DOM emulation —
+about 100–500 ms; e2e — seconds. Logic (rules, formatting, filtering, state transitions) goes into pure tests; a rendered test proves only the wiring
+(the right data reaches the screen, an action calls the right handler). Moving coverage to another layer (a slow rendered test replaced by an e2e spec)
+is safe only when that layer is reliable — green on every run (G10 PASS, never FLAKY) — otherwise the gap is simply lost.
+
 ## Boundary changes that need an integration spec
 
 | # | The change | Minimum integration spec |

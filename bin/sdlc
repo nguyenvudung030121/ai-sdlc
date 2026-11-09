@@ -21,7 +21,7 @@
 #   install-git-hooks         pre-commit (gate --fast) + pre-push (ready --push)
 #   doctor                    sanity-check config, commands, hooks and versions (core vs installed plugin)
 #   status                    where this branch stands: task, last gate, review, e2e, rules/specs (read-only)
-#   testdb plan|create <app>|run <app> -- <cmd>|migrate <app>|check   test database for e2e; --int: the integration-test DB (Prisma apps; refresh: the user approves it in a prompt)
+#   testdb plan|create <app>|run <app> -- <cmd>|migrate <app>|check|rows <app>   test database for e2e (rows: has it grown since create/refresh?); --int: the integration-test DB (Prisma apps; refresh: the user approves it in a prompt)
 #   upgrade [--apply]         settings newer versions added that this project's config lacks (written only with --apply)
 #   log [--all] | log <user|agent> "<what>" ["<why>"]   decisions on this branch: what the user approved, what the agent decided alone
 #   perf detect|check|new|run|summary   on-demand performance measurement with k6 (/ai-sdlc:perf; never part of the gate)
@@ -273,9 +273,11 @@ case "$cmd" in
       [ -z "$re" ] && continue; case "$re" in \#*) continue ;; esac
       printf '%s\n' "$files" | grep -qE "$re" && out="$out $names"
     done <<< "${SDLC_CHECKLIST_MAP:-}"
-    # e2e spec files in the diff (an app's E2E_RE) add the e2e-specs checklist
+    # e2e spec files in the diff (an app's E2E_RE), or its shared e2e setup (E2E_ALL_RE when set), add the e2e-specs checklist
     for app in ${SDLC_APPS:-}; do
-      eval "ere=\${APP_${app}_E2E_RE:-}"; [ -n "$ere" ] && printf '%s\n' "$files" | grep -qE "$ere" && out="$out e2e-specs"
+      eval "ere=\${APP_${app}_E2E_RE:-}; are=\${APP_${app}_E2E_ALL_RE:-}"
+      { [ -n "$ere" ] && printf '%s\n' "$files" | grep -qE "$ere"; } || { [ -n "$are" ] && printf '%s\n' "$files" | grep -qE "$are"; } || continue
+      case " $out " in *" e2e-specs "*) ;; *) out="$out e2e-specs" ;; esac
     done
     # integration specs, or the boundary files that usually need one (an app's INT_RE / INT_REQUIRED_RE), add the integration-specs checklist
     for app in ${SDLC_APPS:-}; do
@@ -460,6 +462,7 @@ EOF
       echo "specs:   $(find "$ROOT/ai-sdlc/specs" -name '*.md' ! -name index.md | while IFS= read -r f; do rule_status "$f"; done | sort | uniq -c | awk '{printf "%s %s · ", $1, $2}')(sdlc specs status)"
     else echo "specs:   none (sdlc specs scaffold)"; fi
     echo "tests:   SDLC_SUITE_BUDGET=${SDLC_SUITE_BUDGET:-300} (seconds: a suite within it runs whole at every gate --full by itself — not a limit, --all-tests runs any suite whole) · review rounds: ${MAX_ROUNDS}"
+    echo "speed:   G12 ms per test (APP_<id>_TEST_SLOW_MS):$(for a in ${SDLC_APPS:-}; do eval "[ -n \"\${APP_${a}_TEST:-}\" ]" || continue; eval "printf ' %s=%s' \"\$a\" \"\${APP_${a}_TEST_SLOW_MS:-300}\""; done)"
     bl="$ROOT/${SDLC_BASELINE_FILE:-ai-sdlc/baseline.env}"; miss=""
     for a in ${SDLC_APPS:-}; do   # the keys G4/G5 ratchet against: TYPECHECK when the app has one; FAILED/PASSED when its parser counts tests
       eval "tc=\${APP_${a}_TYPECHECK:-}; ts=\${APP_${a}_TEST:-}; tp=\${APP_${a}_TEST_PARSER:-exit}"

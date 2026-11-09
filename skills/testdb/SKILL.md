@@ -23,8 +23,11 @@ never write SQL or run prisma against a database by hand.
 5. **TELL** the user how it runs from now on (`create` wrote `APP_<app>_START` and `SDLC_E2E_START=agent` unless they were set):
    - at VERIFY the gate starts `<app>` on the test DB by itself (`sdlc e2e up`, same port as dev) — only a dev server already holding that port must be stopped first
    - back to development: `sdlc e2e down`, then start the server as usual
-   - test data piled up: `sdlc testdb refresh <app>` wipes, migrates and seeds the test DB again — you run it when they ask; they approve it in a prompt
+   - test data piled up: `sdlc testdb refresh <app>` wipes, migrates and seeds the test DB again — you run it when they ask; they approve it in a prompt.
+     `create`/`refresh` record the DB's row count; `sdlc testdb rows <app>`, `testdb check` and the end of every e2e run WARN when it grew past
+     max(3×, +5000) — a spec or a perf seed leaves data behind: find it before refreshing
 6. **CHECK** — `bash ai-sdlc/bin/sdlc e2e up` then `bash ai-sdlc/bin/sdlc e2e check`; a port held by the dev server ⇒ ask the user to stop it and try again.
+   "refused: … points at another database" (the dev URL changed since `create`) ⇒ `bash ai-sdlc/bin/sdlc testdb create <app>` rewrites the env file and keeps the data.
 
 ## By hand (no Prisma, or the URL is not a plain value in an env file)
 Show the commands and run them once the user says yes in chat:

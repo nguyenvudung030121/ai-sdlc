@@ -1,5 +1,53 @@
 # Changelog
 
+## 0.19.0 — 2026-11-09
+- **G12 TEST SPEED: slow test files are measured, not discovered on CI.** In a project, rendered-component tests took ~2 s per test on CI; a profile put
+  33–74 % of each file in accessible-name queries over the whole rendered tree and up to 34 % in real 250/300 ms debounce waits. Nothing in the workflow
+  looked at test runtime (SDLC_SUITE_BUDGET only picks whole vs related suites). Now, at `--full` and after G5 is green for the app, the unit-test files the
+  branch adds or changes (its `TEST_RE`, without `INT_RE` / `E2E_RE` files) run once more, one file at a time, with a JSON duration report — vitest
+  `--no-file-parallelism --reporter=json`, jest `--runInBand --json`, or `APP_<id>_TEST_TIMED` (`{files}`, `{out}`: a jest-style report) for any runner;
+  others are skipped and say so. A file whose average per test is above `APP_<id>_TEST_SLOW_MS` (default 300 ms; `off` disables) WARNs; a file new on the
+  branch above twice that fails. Each line names the file, its average, the test count and the three slowest tests, and says it is a local serial
+  measurement (CI is usually several times slower). Identical code, config and file set ⇒ the remembered result, WARN lines included (a FAIL is never
+  remembered; `--no-cache` measures again); `--fast`/`--prepush` skip it. `sdlc doctor` shows the budget per app.
+- **The build loop gets a FAST step** (`tdd-loop.md`: after GREEN, read the file's runtime; above the budget, fix the expensive part before EDGE copies it);
+  `test-layers.md` says to pick the cheapest layer that proves the AC (pure ms · rendered ~100–500 ms · e2e seconds) and to move coverage only to a layer
+  that is reliable; the `core` checklist has should-fix items for real-time waits, expensive queries polled in waits, and files over the G12 budget; the
+  gatekeeper knows how to weigh G12 WARN/FAIL.
+- **G10: a branch that changes only unit-test files needs no e2e.** A tests-only branch (8 vitest files) had its e2e fail and was waived. Unit-test files
+  (an app's `TEST_RE`, not `E2E_RE` / `E2E_ALL_RE`) change no app under test: e2e is NA — "only unit-test files changed … the app under test is the same as
+  on <base>" — in `status`, `plan`, `run` and the G10 line.
+- **G10: shared e2e setup runs the whole suite — `APP_<id>_E2E_ALL_RE`.** A change to an e2e fixture or global setup matched no spec ("specs: none
+  cover these files"), so G10 ran nothing although every spec depends on it. A changed file matching the regex (spec files excluded) runs the app's whole
+  suite, and `e2e plan` says why. Default for Playwright: its `playwright.config.*` and the folder of its `globalSetup`/`globalTeardown` (read from the
+  config); other runners have none — `sdlc upgrade` names them. `checklists-for-diff` adds `e2e-specs` for such files.
+- **G10: a failing spec runs once more alone — a diagnosis, never a silent retry.** The tests-only branch above failed e2e because a perf run had left
+  2 000 rows in the project's active sprint of the shared test DB. When a run fails and the runner names the failing spec files (Playwright's summary or
+  `✘` lines; `APP_<id>_E2E_PARSER=playwright|none`, default from the command), those files run once more with the same command. One that passes then is
+  recorded `FLAKY` and G10 WARNs "failed in the full run, passed alone — specs likely share data or depend on order; fix its isolation (checklist
+  e2e-specs)" — never a plain PASS (a run that held only those files reports a flake instead); one that fails again fails G10 as before. Runners
+  whose output names no spec keep today's behavior.
+- **Test DB leaks are reported: `sdlc testdb rows <app>`.** `create`/`refresh` record the test DB's row count (postgres, through the app's own
+  `@prisma/client` with the test env file loaded as `testdb run` does, refused for any other DB); `testdb rows`, `testdb check` and the end of every
+  `e2e run` WARN when it holds more than max(3×, +5 000) of that: "the test DB has grown from X to Y rows — specs or perf seeds leave data behind; find
+  them, then `sdlc testdb refresh <app>`". G10 repeats it when the gate ran e2e. A DB it cannot count ⇒ nothing is said, nothing blocks; e2e's readiness
+  probe (`testdb check --ready`) never counts.
+- **A stale test env file says how to fix it.** `migrate`/`refresh` refused with "points at another database" only, and `e2e up` showed only that last
+  line. The refusal now adds that the file was written for another URL than `<VAR>` in `<env file>` gives now ⇒ `sdlc testdb create <app>[ --int]`
+  rewrites it (keeps the data; then `testdb refresh` for a clean DB); `e2e up` and G11 show the whole refusal. A seed that fails on an existing DB no
+  longer claims the DB is empty.
+- **Checklists and perf:** `e2e-specs` BLOCKs specs whose created data is not removed by a teardown that runs on failure and checks its responses,
+  specs that change shared fixture data other specs read (the active sprint, the fixture user), and bulk data in a shared container; a FLAKY spec the
+  diff wrote ⇒ BLOCK. `/ai-sdlc:perf`: seeded data never stays where e2e or other tests read it (a shared test DB counts) — its own container, or a
+  cleanup script next to the seed script run when the perf work ends, reported in the module file.
+- Config template, init (`SKILL.md`, `e2e-setup.md`), testdb skill, `verify.md`, README and `sdlc upgrade` document `APP_<id>_TEST_SLOW_MS`,
+  `_TEST_TIMED`, `_E2E_ALL_RE`, `_E2E_PARSER` and `testdb rows`.
+- Checks: `test-gate` +45 (G12 OK / WARN with its numbers / cached WARN / new-file FAIL never cached / new file under 2× WARN / budget / off / `--fast` /
+  runner without a report / `TEST_TIMED` / jest / G5 red; G10 unit-test-only NA, shared setup ⇒ whole suite (Playwright default and the key), FLAKY
+  WARN, failing again ⇒ FAIL, mixed, a lone spec's flake, no parser ⇒ no second run, setup files are no unit tests; upgrade notes) — 37 fail on 0.18.0,
+  the other 8 guard behavior that held; `test-testdb` +15 (refusal hint, `e2e up` shows it, row count recorded on the test DB only, WARN past the limit
+  in `check`/`rows`/`e2e run`/the gate's G10, silent when it cannot count or the env file points elsewhere, readiness probe does not count) — 9 fail on 0.18.0.
+
 ## 0.18.0 — 2026-11-06
 - **Integration tests are a layer of their own: G11.** The workflow knew unit tests (G5, collaborators faked) and UI e2e (G10) only. A server app's
   boundary — which routes carry a guard, where the guard reads the tenant/project id, validation pipes, multi-table writes — was covered by unit tests

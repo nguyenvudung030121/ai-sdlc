@@ -4,9 +4,12 @@
 #   testdb.sh create <app> [name]        create + migrate (+ seed) the test DB, write <dir>/.env.e2e, point e2e at it (sdlc.config.sh)
 #   testdb.sh run <app> [--dir <d>] [--] <cmd...>   run a command in the app dir (or <d>) with the test DB (e.g. the dev server for e2e) — the user starts servers
 #   testdb.sh migrate <app>              apply the migrations the test DB lacks (none pending ⇒ nothing is applied); never wipes
-#   testdb.sh check [app...]             exit 0 when each app's server was started with `testdb run` and is still running
+#   testdb.sh check [--ready] [app...]   exit 0 when each app's server was started with `testdb run` and is still running; also WARNs when the
+#                                        test DB has grown far past its size after create/refresh (see rows) — --ready: only the server check
+#   testdb.sh rows <app>                 rows in the test DB now and right after the last create/refresh (postgres; recorded in ai-sdlc/.state/);
+#                                        WARN above max(3×, +5000) of that — specs or perf seeds leave data behind. Cannot count ⇒ says so, never fails
 #   testdb.sh refresh <app>              the user's call (the Bash hook asks them): wipe the test DB, migrate and seed again — logged
-#   --int (create/run/migrate/refresh)   the app's integration-test DB instead: <dev db>_int in <dir>/.env.int — apart from e2e, so the two never share rows
+#   --int (create/run/migrate/refresh/rows)  the app's integration-test DB instead: <dev db>_int in <dir>/.env.int — apart from e2e, so the two never share rows
 # Config: SDLC_TESTDB_APPS (apps whose server must run on the test DB for e2e) · SDLC_TESTDB_HOSTS (extra hosts allowed besides localhost) ·
 #   APP_<id>_DB_ENV_FILE (env file holding the dev URL, default <dir>/.env) · APP_<id>_TESTDB_NAME (default <dev db>_e2e) ·
 #   APP_<id>_INT_TESTDB_NAME (default <dev db>_int) · PRISMA_SCHEMA.
@@ -132,16 +135,58 @@ migrate_seed() { # <app> → migrate (creates the DB when missing) and seed
   printf '%s\n' "$out" | mask_out | grep -E 'applied|in sync|created|No pending' | tail -2 | sed 's/^/  /'
   if [ -f "$d/package.json" ] && node -e 'const p=require(process.argv[1]); process.exit(p.prisma && p.prisma.seed ? 0 : 1)' "$ROOT/$d/package.json" 2>/dev/null; then
     if out="$(prisma_in "$app" "$TEST_URL" db seed 2>&1)"; then echo "  seeded (prisma db seed)"
-    else echo "  WARN seed failed — the DB is migrated but empty:"; printf '%s\n' "$out" | mask_out | tail -8 | sed 's/^/    /'; fi
+    else echo "  WARN seed failed — the DB is migrated, its seed data may be missing:"; printf '%s\n' "$out" | mask_out | tail -8 | sed 's/^/    /'; fi
   else echo "  no seed script (package.json \"prisma\": { \"seed\": … }) — e2e setup must create the data it needs"; fi
 }
 
-env_points_here() { # → 0 when $TEST_ENV holds exactly this test DB's URL(s); else prints the refusal
-  local rec; rec="$(read_var "$TEST_ENV" "$VAR")"
-  [ "$rec" = "$TEST_URL" ] || { echo "refused: $TEST_ENV points at another database than $(U="$TEST_URL" url mask)"; return 1; }
+env_points_here() { # <app> → 0 when $TEST_ENV holds exactly this test DB's URL(s); else prints the refusal and how to fix it
+  local rec fix
+  fix="  $TEST_ENV was written for another URL than the one $VAR in $ENVF gives now ⇒ bash ai-sdlc/bin/sdlc testdb create $1$FLAG rewrites it (keeps the data; then testdb refresh $1$FLAG if a clean DB is wanted)"
+  rec="$(read_var "$TEST_ENV" "$VAR")"
+  [ "$rec" = "$TEST_URL" ] || { echo "refused: $TEST_ENV points at another database than $(U="$TEST_URL" url mask)"; echo "$fix"; return 1; }
   [ -n "$DVAR" ] || return 0
   rec="$(read_var "$TEST_ENV" "$DVAR")"
-  [ "$rec" = "$TEST_DIRECT" ] || { echo "refused: $TEST_ENV points at another database than $(U="$TEST_DIRECT" url mask) through $DVAR"; return 1; }
+  [ "$rec" = "$TEST_DIRECT" ] || { echo "refused: $TEST_ENV points at another database than $(U="$TEST_DIRECT" url mask) through $DVAR"; echo "$fix"; return 1; }
+}
+
+# ── leak detection: rows right after create/refresh vs now (postgres). Specs and perf seeds that leave data behind slow every later run. ──
+rows_file() { printf '%s/testdb-rows.%s%s' "$STATE" "$1" "$([ "$PURPOSE" = int ] && printf '.int')"; }
+count_rows() { # <app> (after resolve) → live rows in the test DB; 1 = cannot count (not postgres, env file elsewhere, no Prisma client, no answer)
+  local app="$1" n
+  case "$PROVIDER" in postgresql|postgres) ;; *) return 1 ;; esac
+  [ -f "$TEST_ENV" ] || return 1
+  env_points_here "$app" >/dev/null 2>&1 && safe_target >/dev/null 2>&1 || return 1
+  # Through the test env file as `testdb run` loads it, then checked again: the URL must be exactly this test DB's.
+  n="$( set -a; . "./$TEST_ENV"; set +a   # shellcheck source=/dev/null
+        [ "$(eval "printf '%s' \"\${$VAR:-}\"")" = "$TEST_URL" ] || exit 1
+        cd "$(adir "$app")" && node -e '
+const t = setTimeout(() => process.exit(3), 20000); t.unref();
+let C; try { C = require("@prisma/client").PrismaClient } catch (e) { process.exit(2) }
+const p = new C();
+p.$queryRawUnsafe("select coalesce(sum(n_live_tup), 0)::bigint as n from pg_stat_user_tables")
+  .then((r) => { process.stdout.write(String(Object.values(r[0])[0])); return p.$disconnect() })
+  .then(() => process.exit(0), () => process.exit(1));' 2>/dev/null )" || return 1
+  case "$n" in ''|*[!0-9]*) return 1 ;; esac
+  printf '%s' "$n"
+}
+record_rows() { # <app> → remembers the row count right after create/refresh (silent when it cannot count)
+  local n; n="$(count_rows "$1")" || return 0
+  mkdir -p "$STATE" && printf '%s %s\n' "$n" "$(date +%s)" > "$(rows_file "$1")"
+  echo "  $n rows now — sdlc testdb rows $1$FLAG compares later counts with it"
+}
+leak_line() { # <app> (after resolve) → "<now> <then> <limit>"; 1 = nothing to compare
+  local f b now lim; f="$(rows_file "$1")"; [ -f "$f" ] || return 1
+  b="$(awk '{print $1; exit}' "$f")"; case "$b" in ''|*[!0-9]*) return 1 ;; esac
+  now="$(count_rows "$1")" || return 1
+  lim=$((b * 3)); [ $((b + 5000)) -gt "$lim" ] && lim=$((b + 5000))
+  printf '%s %s %s' "$now" "$b" "$lim"
+}
+leak_warn() { # <app> → the WARN line when the test DB grew past max(3×, +5000) of its size after create/refresh; nothing otherwise
+  local now b lim
+  resolve "$1" >/dev/null 2>&1 || return 0
+  read -r now b lim <<< "$(leak_line "$1")" || return 0
+  [ -n "$now" ] && [ "$now" -gt "$lim" ] && echo "$1: WARN the $LABEL has grown from $b to $now rows — specs or perf seeds leave data behind; find them, then bash ai-sdlc/bin/sdlc testdb refresh $1$FLAG"
+  return 0
 }
 
 sub="${1:-plan}"; shift || true
@@ -194,6 +239,7 @@ case "$sub" in
       [ -z "$DVAR" ] || printf "%s='%s'\n" "$DVAR" "$(printf '%s' "$TEST_DIRECT" | sed "s/'/'\\\\''/g")"; } > "$TEST_ENV"
     chmod 600 "$TEST_ENV"
     git check-ignore -q "$TEST_ENV" 2>/dev/null || { printf '%s\n' "/$TEST_ENV" >> "$(git rev-parse --git-path info/exclude)"; echo "  $TEST_ENV added to .git/info/exclude"; }
+    record_rows "$app"
     if [ "$PURPOSE" = int ]; then   # integration tests run in-process (G11): no server, no e2e settings
       [ -n "$(ev "$app" INT_DB)" ] || { set_config "APP_${app}_INT_DB" testdb; echo "  sdlc.config.sh: APP_${app}_INT_DB=\"testdb\""; }
       echo "  wrote $TEST_ENV"
@@ -233,7 +279,7 @@ case "$sub" in
     app="${1:?usage: testdb migrate <app> [--int]}"
     resolve "$app" || exit 3
     [ -f "$TEST_ENV" ] || { echo "$app: no $LABEL yet ($TEST_ENV) ⇒ bash ai-sdlc/bin/sdlc testdb create $app$FLAG"; exit 3; }
-    env_points_here || exit 1
+    env_points_here "$app" || exit 1
     safe_target || exit 1
     mig="${PRISMA_MIGRATIONS:-$(dirname "$SCHEMA")/migrations}"
     [ -d "$mig" ] && ls "$mig" | grep -q . || { echo "$app: no migrations folder — nothing to apply (a schema without migrations: testdb refresh$FLAG)"; exit 0; }
@@ -246,27 +292,43 @@ case "$sub" in
     exit 0 ;;
 
   check)
-    rc=0; apps="$*"; [ -z "$apps" ] && apps="${SDLC_TESTDB_APPS:-}"
+    rc=0; READY_ONLY=0; [ "${1:-}" = --ready ] && { READY_ONLY=1; shift; }   # --ready: e2e's readiness probe, called often — no row count
+    apps="$*"; [ -z "$apps" ] && apps="${SDLC_TESTDB_APPS:-}"
     for app in $apps; do
       f="$(adir "$app")/$ENV_NAME"; f="${f#./}"
       if [ ! -f "$f" ]; then echo "$app: no test DB yet — /ai-sdlc:testdb"; rc=3; continue; fi
       pid="$(cut -d'|' -f1 "$STATE/testdb-run.$app" 2>/dev/null)"
       if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null && ! ps -o stat= -p "$pid" 2>/dev/null | grep -q '^Z'; then echo "$app: running on the test DB (pid $pid)"
       else echo "$app: not running on the test DB — stop the dev $app server, then: bash ai-sdlc/bin/sdlc testdb run $app -- $(start_cmd "$app")"; rc=3; fi
+      [ "$READY_ONLY" = 1 ] || leak_warn "$app"
     done
     exit $rc ;;
+
+  rows)
+    app="${1:?usage: testdb rows <app> [--int]}"
+    resolve "$app" || exit 3
+    [ -f "$TEST_ENV" ] || { echo "$app: no $LABEL yet ($TEST_ENV) ⇒ bash ai-sdlc/bin/sdlc testdb create $app$FLAG"; exit 3; }
+    if ! now="$(count_rows "$app")"; then
+      echo "$app: cannot count the rows of the $LABEL (postgres only, through the app's @prisma/client; the env file must point at it)"; exit 3
+    fi
+    f="$(rows_file "$app")"
+    if [ -f "$f" ]; then read -r b w < "$f"; echo "$app: $LABEL holds $now rows · $b right after the last create/refresh ($(date -r "$w" '+%Y-%m-%d %H:%M' 2>/dev/null || date -d "@$w" '+%Y-%m-%d %H:%M' 2>/dev/null))"
+    else echo "$app: $LABEL holds $now rows · no count from its create/refresh to compare with (recorded from 0.19 on: testdb refresh$FLAG records one)"; fi
+    leak_warn "$app"
+    exit 0 ;;
 
   refresh)
     app="${1:?usage: testdb refresh <app> [--int]}"
     resolve "$app" || exit 3
     [ -f "$TEST_ENV" ] || { echo "no $LABEL for $app yet — create it first"; exit 3; }
-    env_points_here || exit 1
+    env_points_here "$app" || exit 1
     safe_target || exit 1
     echo "$app: wiping the $LABEL $(U="$TEST_URL" url mask), then migrate + seed"
     out="$(prisma_in "$app" "$TEST_URL" migrate reset --force --skip-generate --skip-seed 2>&1)" || { printf '%s\n' "$out" | mask_out | tail -10; exit 1; }
     migrate_seed "$app" || exit 1
+    record_rows "$app"
     decision_log user "$LABEL wiped and re-seeded for $app"
     exit 0 ;;
 
-  *) sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+  *) awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$0"; exit 2 ;;
 esac

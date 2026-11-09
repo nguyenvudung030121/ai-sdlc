@@ -31,10 +31,19 @@ SDLC_APPS="app"                           # space-separated app ids; each needs 
 # TEST_RE      regex of test files (repo-relative) — they must carry the trace tag (G1)
 # TEST_NOTE    optional reminder printed after G5 (e.g. "e2e not in gate — run manually")
 # TEST_SLOW_MS optional: G12's budget, average ms per test in a changed test file (default 300; off disables) — above it WARN, a file new on the branch
-#              above twice it FAIL. Measured locally, one file at a time (CI is usually several times slower)
-# TEST_TIMED   optional: how G12 times {files} one file at a time and writes a jest-style JSON report to {out}. Default: vitest
-#              'npx vitest run --no-file-parallelism --reporter=json --outputFile={out} {files}' · jest 'npx jest --runInBand --json --outputFile={out} {files}';
-#              other runners are not timed unless it is set
+#              above twice it FAIL. Measured locally, one file at a time (CI is usually several times slower). Flutter: the first testWidgets of a file
+#              also pays the test binding's warm-up (~0.2–0.4 s locally), so a file with one or two widget tests averages higher than its later tests
+# TEST_TIMED   optional: how G12 times {files} (app-relative test files) one file at a time and writes its duration report to {out}. Defaults:
+#              vitest 'npx vitest run --no-file-parallelism --reporter=json --outputFile={out} {files}' · jest 'npx jest --runInBand --json --outputFile={out} {files}'
+#              flutter (TEST_PARSER flutter or a TEST running flutter test, same launcher: fvm …) 'flutter test --concurrency=1 --file-reporter json:{out} {files}'
+#              Gradle (a TEST running gradlew with a test task): that task once, its outputs cleaned first, with {gradle-tests} = one --tests <class> per
+#              changed file under src/test/java|kotlin (Kotlin: the classes the file declares) — G12 collects <module>/build/test-results/<task>/TEST-*.xml.
+#              Classes run one after another in one test JVM unless the build sets maxParallelForks (the G12 line says which). src/androidTest is never timed.
+#              iOS / anything else: not timed unless it is set (e.g. a script running the classes of {files} through xcodebuild | xcbeautify --report junit
+#              --report-path {out}, with TEST_TIMED_FORMAT=junit-xml)
+# TEST_TIMED_FORMAT  optional: the report TEST_TIMED writes — jest-json (testResults/assertionResults with durations) · flutter-json (the flutter/dart test
+#              JSON event stream) · junit-xml ({out} is a directory the command fills with JUnit XML files; <testcase classname name time> in seconds).
+#              Default from the command: flutter/dart test ⇒ flutter-json, gradlew ⇒ junit-xml, else jest-json
 # INT          optional integration suite (G11): an entry point called for real against a DB, in-process; run inside DIR; {tests} = given specs, empty = all
 # INT_RE       regex of integration spec files — G1 tags them, G5 leaves them out (the unit runner's own pattern must not match them either)
 # INT_REQUIRED_RE  boundary files whose change usually needs an integration spec (routes, guards, DTOs, schema …) — G11 WARNs, the reviewer decides

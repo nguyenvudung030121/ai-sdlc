@@ -148,10 +148,13 @@ a suite never timed runs whole once, to be timed. A slower suite runs the **test
 `/ai-sdlc:learn` adds paths there after a regression slipped through), when a source file is deleted, or when a confirmed spec covers the change. The G5 line says which and why.
 The budget is not a limit: it only decides what the gate picks by itself, and the agent runs any suite whole with `--all-tests` when the change needs it (logged).
 `SDLC_SUITE_BUDGET=off` keeps related tests unless one of those signals.
-G12 watches test speed: at `--full`, after G5 is green, the unit-test files the branch adds or changes run once more, one file at a time, with a JSON duration report
-(vitest/jest by default; `APP_<id>_TEST_TIMED` with `{files}` and `{out}` for other runners). A file averaging more than `APP_<id>_TEST_SLOW_MS` per test (default 300 ms)
-WARNs, a file new on the branch above twice that fails; each line names the file, its average, test count and three slowest tests. Local serial numbers —
-CI is usually several times slower. The build loop has a FAST step for it (`skills/run/references/tdd-loop.md`).
+G12 watches test speed: at `--full`, after G5 is green, the unit-test files the branch adds or changes run once more, one file at a time, with a duration report.
+Defaults: vitest/jest (jest-style JSON), Flutter (`flutter test --concurrency=1 --file-reporter json:…`, the JSON event stream) and Gradle (the `TEST` task once
+with one `--tests <class>` per changed file, its JUnit XML results; instrumented `src/androidTest` tests are never timed). Any other runner: `APP_<id>_TEST_TIMED`
+with `{files}` and `{out}`, and `APP_<id>_TEST_TIMED_FORMAT` = `jest-json` | `flutter-json` | `junit-xml` — any tool that writes JUnit XML works (iOS: `xcbeautify
+--report junit`). A file averaging more than `APP_<id>_TEST_SLOW_MS` per test (default 300 ms) WARNs, a file new on the branch above twice that fails; each line
+names the file, its average, test count and three slowest tests. Local serial numbers — CI is usually several times slower. `sdlc doctor` shows each app's
+budget and report format. The build loop has a FAST step for it (`skills/run/references/tdd-loop.md`).
 While building: only the test files you wrote; a hook lints each edited file; typecheck and suites run once, in the gate. `--fast` is the cheap optional check (staged files in pre-commit, else the branch diff).
 Touching any source file means one review (the Stop hook enforces it). `sdlc review tier` decides who, by a mechanical rule: a small, low-risk diff (≤ `SDLC_SELF_REVIEW_MAX_LINES`
 = 40 changed source lines in ≤ `SDLC_SELF_REVIEW_MAX_FILES` = 2 files, tests excluded; no path matching `SDLC_REVIEW_RISK_RE` — auth, roles, secrets, payments, migrations,

@@ -1,5 +1,37 @@
 # Changelog
 
+## 0.20.0 — 2026-11-09
+- **G12 TEST SPEED times Flutter and Gradle (Android/JVM) tests, and any runner that writes JUnit XML.** On 0.19 a mobile app got
+  `SKIP G12 (<app>): no duration report for flutter|exit`: only vitest/jest had a default and `APP_<id>_TEST_TIMED` had to write jest-style JSON.
+  G12 now reads three report formats, named by the new `APP_<id>_TEST_TIMED_FORMAT`: `jest-json` (as before), `flutter-json` (the `flutter test` /
+  `dart test` JSON event stream: ms per test = `testDone.time − testStart.time`; hidden tests — `loading <file>`, setUpAll/tearDownAll — and skipped
+  tests do not count; `suite.path` absolute or relative maps to the repo file) and `junit-xml` (`{out}` is a directory the command fills with JUnit
+  XML files, one or many; `<testcase time>` in seconds; skipped tests do not count; a testcase maps to its file by `file`, else by `classname` with
+  `$Inner` stripped, else to the changed file that declares `class <Simple>` — a Kotlin file named apart from its class). Without the key the format
+  follows the command: flutter/dart test ⇒ flutter-json, gradlew ⇒ junit-xml, anything else ⇒ jest-json (0.19 configs read as before); a value G12
+  cannot read WARNs and measures nothing.
+- **New defaults.** Flutter (`TEST_PARSER=flutter`, or a `TEST` running `flutter test`, same launcher — `fvm flutter test` stays `fvm`):
+  `flutter test --concurrency=1 --file-reporter json:{out} {files}`. Gradle (a `TEST` running gradlew with a test task, e.g.
+  `./gradlew :app:testStagingDebugUnitTest -q --console=plain`, `TEST_PARSER` usually `exit`): that task once, `clean<Task>` first so it really runs,
+  with `{gradle-tests}` = one `--tests <class>` per changed file — the class from the path after `src/test/java|kotlin/` (Kotlin: the classes the file
+  declares) — then G12 collects the `TEST-*.xml` this run wrote under `<module>/build/test-results/<task>/`. A file in a module a project-qualified task
+  does not run is named "not timed"; a filter Gradle finds no test for says so. The line says how Gradle ran the classes: one after another in one test
+  JVM, or "the build sets maxParallelForks: classes may run in parallel". Instrumented tests (`src/androidTest`) are never timed, whatever `E2E_RE` says.
+  iOS/XCTest has no default: `APP_<id>_TEST_TIMED` + `TEST_TIMED_FORMAT=junit-xml` works with any tool writing JUnit XML (e.g. `xcbeautify --report
+  junit --report-path {out}`); the skip line names that route.
+- The WARN/FAIL hint names where each stack loses time (Flutter: `pumpAndSettle` over long animations, real-time waits, and the first `testWidgets`
+  of a file carrying the binding warm-up, ~0.2–0.4 s locally; JUnit: `Thread.sleep`/polling, heavy fixtures). Measured on two projects before release:
+  a Flutter app's 16 test files average 3–218 ms/test (the slowest files are widget files with 2–3 tests whose first test pays the warm-up); an
+  Android app's 6 JUnit files average 0–2 ms/test.
+- `gate/speed.sh` holds what G12 times and how it reads the report, shared by the gate, `sdlc doctor` (its `speed:` line names each app's budget and
+  format, or "not timed") and `sdlc upgrade` (0.20 note: a flutter or Gradle app is now timed by itself — nothing to add; an app it still cannot time
+  gets `TEST_TIMED` + `TEST_TIMED_FORMAT`). Config template, init, `verify.md` and README describe the formats and defaults.
+- Checks: `test-gate` +29 (flutter-json: hidden loading/setUpAll and skipped tests ignored, a test named "loading …" counted, absolute and relative
+  suite paths, WARN / new-file FAIL / OK, the `fvm` launcher; Gradle default: the task cleaned and one `--tests` per file, seconds → ms, inner class,
+  Kotlin file named apart from its class, another module not timed, `src/androidTest` excluded, no test found, maxParallelForks; junit-xml through
+  `TEST_TIMED`: several XML files in a directory, inner class, declaration fallback; TEST_TIMED without a format, unknown format WARN; doctor's format
+  per app; upgrade's 0.20 notes).
+
 ## 0.19.1 — 2026-11-09
 - **A one-off `testdb run` no longer hides the server running on the test DB.** In a project on 0.19.0, `sdlc testdb run backend -- node script.js`
   (a script inspecting the test DB) wrote its own pid to `testdb-run.<app>` before it ran, as every e2e `testdb run` did. Once the script ended that

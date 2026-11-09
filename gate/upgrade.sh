@@ -5,9 +5,10 @@
 # Covers: G5 related tests (TEST_SCOPED, TEST_ALL_RE, TEST_FILES — 0.10), e2e servers started by the agent (START, SDLC_E2E_START — 0.12),
 # an outdated pre-push hook (0.14). SDLC_SUITE_BUDGET (0.14) needs no line: its default (300 s) applies.
 # The test database (0.11) needs a yes and a database: /ai-sdlc:testdb.
-# G12 test speed (0.19) needs no line: APP_<id>_TEST_SLOW_MS defaults to 300 ms and vitest/jest are timed by default — a note names apps it cannot
-# time (APP_<id>_TEST_TIMED). Shared e2e setup (0.19) runs the whole e2e suite through APP_<id>_E2E_ALL_RE; Playwright gets a default from its
-# config — a note names other e2e suites without it.
+# G12 test speed (0.19) needs no line: APP_<id>_TEST_SLOW_MS defaults to 300 ms and vitest/jest are timed by default; 0.20 times flutter and Gradle
+# apps by default too (flutter-json, junit-xml) — a note names each app that 0.20 starts timing, and the apps it still cannot time
+# (APP_<id>_TEST_TIMED + APP_<id>_TEST_TIMED_FORMAT). Shared e2e setup (0.19) runs the whole e2e suite through APP_<id>_E2E_ALL_RE; Playwright gets
+# a default from its config — a note names other e2e suites without it.
 set -uo pipefail
 ROOT="$(git rev-parse --show-toplevel 2>/dev/null)" || { echo "not inside a git repo"; exit 2; }
 cd "$ROOT" || exit 2
@@ -15,6 +16,8 @@ CONFIG="${SDLC_CONFIG:-ai-sdlc/sdlc.config.sh}"
 [ -f "$CONFIG" ] || { echo "missing $CONFIG — run /ai-sdlc:init first"; exit 2; }
 # shellcheck source=/dev/null
 . "$CONFIG"
+# shellcheck source=/dev/null
+. "$(cd "$(dirname "$0")" && pwd)/speed.sh"   # g12_timed_cmd, g12_format: what G12 times, as the gate decides it
 APPLY=0; [ "${1:-}" = "--apply" ] && APPLY=1
 
 ev() { eval "printf '%s' \"\${APP_$1_$2:-}\""; }
@@ -55,9 +58,14 @@ for app in ${SDLC_APPS:-}; do
       else add "APP_${app}_TEST_ALL_RE" "${pre}(package(-lock)?\\.json|pnpm-lock\\.yaml|yarn\\.lock|(jest|vite|vitest)\\.config\\.[cm]?[jt]s|tsconfig[^/]*\\.json${extra})\$"; fi
     fi
   fi
-  # ── 0.19: G12 times the changed test files; a change to shared e2e setup runs the whole e2e suite ──
+  # ── 0.19/0.20: G12 times the changed test files (0.20: flutter and Gradle too); a change to shared e2e setup runs the whole e2e suite ──
   if [ -n "$t" ] && [ -z "$(ev "$app" TEST_TIMED)" ]; then case "$p" in jest|vitest) ;; *)
-    note "$app: G12 cannot time its tests (TEST_PARSER=${p:-exit}) — optional: APP_${app}_TEST_TIMED='<runs {files} one file at a time and writes a jest-style JSON report to {out}>'" ;; esac
+    tc="$(g12_timed_cmd "$app")"
+    if [ -n "$tc" ]; then
+      note "$app: G12 now times its changed test files by itself (0.20, $(g12_format "$app" "$tc")): $tc — nothing to add; APP_${app}_TEST_SLOW_MS sets the budget (default 300 ms per test)"
+    else
+      note "$app: G12 cannot time its tests (TEST_PARSER=${p:-exit}) — optional: APP_${app}_TEST_TIMED='<runs {files} one file at a time, report to {out}>' with APP_${app}_TEST_TIMED_FORMAT=jest-json|flutter-json|junit-xml (junit-xml: {out} is a directory of JUnit XML files — any tool that writes them, e.g. … | xcbeautify --report junit --report-path {out})"
+    fi ;; esac
   fi
   e="$(ev "$app" E2E)"
   if [ -n "$e" ] && [ "${SDLC_E2E:-auto}" != off ] && [ -z "$(ev "$app" E2E_ALL_RE)" ]; then

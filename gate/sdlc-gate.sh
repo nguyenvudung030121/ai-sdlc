@@ -552,35 +552,13 @@ fi
 fi   # end of the cached block (G3/G4/G5)
 
 # ── G12 TEST SPEED ─────────────────────────────────────────────────────────────
-# The unit-test files the branch adds or changes (TEST_RE without INT_RE and E2E_RE files) run once more, one file at a time, with a JSON duration
-# report. A file whose average per test is above APP_<id>_TEST_SLOW_MS (ms, default 300; off disables) WARNs; a file new on the branch above twice
-# that fails. vitest and jest have a default command; APP_<id>_TEST_TIMED ({files}, {out}: a jest-style JSON report) serves any runner.
+# The unit-test files the branch adds or changes (TEST_RE without INT_RE, E2E_RE and src/androidTest files) run once more, one file at a time, with
+# a duration report. A file whose average per test is above APP_<id>_TEST_SLOW_MS (ms, default 300; off disables) WARNs; a file new on the branch
+# above twice that fails. Commands and report formats (jest-json, flutter-json, junit-xml): gate/speed.sh — vitest, jest, flutter and Gradle have a
+# default; APP_<id>_TEST_TIMED ({files}, {out}) + APP_<id>_TEST_TIMED_FORMAT serve any runner.
 # Identical code, config and file set ⇒ the remembered result (its WARN lines included); a FAIL is never remembered; --no-cache measures again.
-timed_cmd() { # <app> → the command that runs {files} one file at a time and writes a jest-style JSON report to {out}; empty = none known
-  local c; c="$(appvar "$1" TEST_TIMED)"; [ -n "$c" ] && { printf '%s' "$c"; return; }
-  case "$(appvar "$1" TEST_PARSER)" in
-    vitest) printf '%s' 'npx vitest run --no-file-parallelism --reporter=json --outputFile={out} {files}' ;;
-    jest) printf '%s' 'npx jest --runInBand --json --outputFile={out} {files}' ;;
-  esac
-}
-speed_rows() { # <json report> <app dir> <repo-relative test files...> → "file|avg ms per test|tests|3 slowest" per file the report measured
-  python3 - "$ROOT" "$@" <<'PY' 2>/dev/null
-import json, os, sys
-root, rep, adir = os.path.realpath(sys.argv[1]), sys.argv[2], sys.argv[3]
-want = set(sys.argv[4:])
-for r in json.load(open(rep)).get("testResults", []):
-    name = r.get("name") or r.get("testFilePath") or ""
-    rel = os.path.relpath(os.path.realpath(name if os.path.isabs(name) else os.path.join(root, adir, name)), root)
-    if rel not in want:
-        continue
-    ts = [a for a in r.get("assertionResults", []) if a.get("status") in ("passed", "failed")]
-    if not ts:
-        continue
-    d = sorted(((float(a.get("duration") or 0), (a.get("fullName") or a.get("title") or "?").replace("|", "/")) for a in ts), key=lambda t: -t[0])
-    slow = " · ".join('"%s" %d ms' % (n if len(n) <= 70 else n[:67] + "...", round(ms)) for ms, n in d[:3])
-    print("%s|%d|%d|%s" % (rel, round(sum(ms for ms, _ in d) / len(d)), len(d), slow))
-PY
-}
+# shellcheck source=/dev/null
+. "$CORE/gate/speed.sh"
 g12_emit() { # <result lines "kind<TAB>text"> [suffix] → prints them through ok/warn/bad (kind note = an indented hint)
   local k t
   while IFS="$(printf '\t')" read -r k t; do
@@ -591,11 +569,12 @@ G12_TREE=""
 if [ "$MODE" != "--full" ]; then skip "G12: runs in --full only"
 else
   hdr "G12 TEST SPEED — changed test files stay within the project's time per test (measured locally, one file at a time)"
-  G12_ANY=0; TAB="$(printf '\t')"; G12_HOW="local serial measurement; CI is usually several times slower"
+  G12_ANY=0; TAB="$(printf '\t')"
   for app in ${SDLC_APPS:-}; do
     tre="$(appvar "$app" TEST_RE)"; [ -n "$tre" ] || continue
     [ -n "$(appvar "$app" TEST)$(appvar "$app" TEST_TIMED)" ] || continue
-    TF="$(files_in "$app" "$tre" | RE="$(appvar "$app" INT_RE)" awk 'ENVIRON["RE"] == "" || $0 !~ ENVIRON["RE"]' \
+    # instrumented tests (src/androidTest) need a device: never timed, whatever the app's E2E_RE says
+    TF="$(files_in "$app" "$tre" | grep -vE '(^|/)src/androidTest/' | RE="$(appvar "$app" INT_RE)" awk 'ENVIRON["RE"] == "" || $0 !~ ENVIRON["RE"]' \
           | RE="$(appvar "$app" E2E_RE)" awk 'ENVIRON["RE"] == "" || $0 !~ ENVIRON["RE"]' | while IFS= read -r f; do [ -f "$f" ] && printf '%s\n' "$f"; done)"
     [ -n "$TF" ] || continue
     G12_ANY=1
@@ -603,21 +582,56 @@ else
     [ "$thr" = off ] && { skip "G12 ($app): off (APP_${app}_TEST_SLOW_MS=off)"; continue; }
     case "$thr" in *[!0-9]*|0) warn "G12 ($app): APP_${app}_TEST_SLOW_MS='$thr' is neither a number of ms nor off — nothing measured"; continue ;; esac
     case " $G5_RED " in *" $app "*) skip "G12 ($app): not measured — G5 is red for $app"; continue ;; esac
-    cmd="$(timed_cmd "$app")"
-    [ -n "$cmd" ] || { skip "G12 ($app): no duration report for $(appvar "$app" TEST_PARSER | sed 's/^$/exit/') — APP_${app}_TEST_TIMED can name a command that writes one"; continue; }
+    cmd="$(g12_timed_cmd "$app")"
+    [ -n "$cmd" ] || { skip "G12 ($app): no duration report for $(appvar "$app" TEST_PARSER | sed 's/^$/exit/') — APP_${app}_TEST_TIMED can name a command that writes one ({files}, {out}; APP_${app}_TEST_TIMED_FORMAT=junit-xml for any tool writing JUnit XML, e.g. xcbeautify --report junit)"; continue; }
+    fmt="$(g12_format "$app" "$cmd")"
+    case "$fmt" in jest-json|flutter-json|junit-xml) ;; *)
+      warn "G12 ($app): APP_${app}_TEST_TIMED_FORMAT='$fmt' is not a report format G12 reads (jest-json, flutter-json, junit-xml) — nothing measured"; continue ;; esac
+    ADIR="$(app_dir "$app")"; G12_HOW="local serial measurement; CI is usually several times slower"; G12_NOTES=""
+    REL="$(printf '%s\n' "$TF" | rel_to_app "$app" | tr '\n' ' ')"
+    case "$cmd" in *"{gradle-tests}"*)
+      # Gradle: one --tests <class> per file of a module the task runs (Kotlin: the classes the file declares)
+      gtask="$(g12_gradle_task "$cmd")"; GT=""; GMODS=""; TF_RUN=""
+      while IFS= read -r f; do
+        [ -z "$f" ] && continue
+        r="$(printf '%s\n' "$f" | rel_to_app "$app")"; mod="$(g12_gradle_module "$r")"
+        cls="$(cd "$ADIR" && g12_jvm_classes "$r")"
+        if [ -z "$cls" ]; then G12_NOTES="${G12_NOTES}note${TAB}not timed: $f — not under src/test/java or src/test/kotlin"$'\n'; continue; fi
+        if ! g12_gradle_runs_module "$gtask" "$mod"; then G12_NOTES="${G12_NOTES}note${TAB}not timed: $f — $gtask does not run module ${mod:-<root>}"$'\n'; continue; fi
+        for c in $cls; do GT="$GT --tests $c"; done
+        TF_RUN="$TF_RUN$f"$'\n'; case " $GMODS " in *" ${mod:-.} "*) ;; *) GMODS="$GMODS ${mod:-.}" ;; esac
+      done <<< "$TF"
+      if [ -z "$GT" ]; then
+        skip "G12 ($app): no test class to time in the changed test files"; g12_emit "${G12_NOTES%$'\n'}"; continue
+      fi
+      G12_HOW="local measurement, $(g12_forks_note "$ADIR"); CI is usually several times slower" ;;
+    esac
     [ -n "$G12_TREE" ] || G12_TREE="$(tree_hash .)"
-    key="$(printf 'g12v1|%s|%s|%s|%s|%s|%s' "$G12_TREE" "$MERGE_BASE" "$app" "$cmd" "$thr" "$TF" | shasum | cut -c1-16)"
+    key="$(printf 'g12v2|%s|%s|%s|%s|%s|%s|%s' "$G12_TREE" "$MERGE_BASE" "$app" "$cmd" "$fmt" "$thr" "$TF" | shasum | cut -c1-16)"
     cf="$STATE_DIR/g12-$app-$key"
     if [ "$NO_CACHE" = 0 ] && [ -f "$cf" ]; then
       g12_emit "$(tail -n +2 "$cf")" " — cached: measured at $(hhmm "$(head -1 "$cf")") on this exact code"; continue
     fi
-    REL="$(printf '%s\n' "$TF" | rel_to_app "$app" | tr '\n' ' ')"; OUT="/tmp/sdlc-g12-$app.json"; LOG="/tmp/sdlc-g12-$app.log"; rm -f "$OUT"
+    LOG="/tmp/sdlc-g12-$app.log"
+    if [ "$fmt" = junit-xml ]; then OUT="/tmp/sdlc-g12-$app.d"; rm -rf "$OUT"; mkdir -p "$OUT"; else OUT="/tmp/sdlc-g12-$app.json"; rm -f "$OUT"; fi
     run="${cmd//\{files\}/$REL}"; run="${run//\{out\}/$OUT}"
-    (cd "$(app_dir "$app")" && eval "$run" >"$LOG" 2>&1)
-    if [ ! -s "$OUT" ]; then warn "G12 ($app): the timed run wrote no duration report — $LOG ($run)"; continue; fi
+    case "$run" in *"{gradle-tests}"*) run="${run//\{gradle-tests\}/${GT# }}"; [ "$fmt" = junit-xml ] && : > "$OUT/.started" ;; esac
+    (cd "$ADIR" && eval "$run" >"$LOG" 2>&1)
+    if [ -f "$OUT/.started" ]; then   # {gradle-tests}: the XML reports this run wrote, from each module's build/test-results/<task>/
+      for m in $GMODS; do
+        if [ "$m" = . ]; then rd="$ADIR/build/test-results/${gtask##*:}"; else rd="$ADIR/$m/build/test-results/${gtask##*:}"; fi
+        find "$rd" -maxdepth 1 -name 'TEST-*.xml' -newer "$OUT/.started" 2>/dev/null | while IFS= read -r x; do cp "$x" "$OUT/$(printf '%s' "$m" | tr '/' '_')-${x##*/}"; done
+      done
+      rm -f "$OUT/.started"; TF="$TF_RUN"
+    fi
+    if [ "$fmt" = junit-xml ]; then has_rep="$(find "$OUT" -name '*.xml' 2>/dev/null | head -1)"; else has_rep="$([ -s "$OUT" ] && echo y)"; fi
+    if [ -z "$has_rep" ]; then
+      why=""; grep -qs 'No tests found for given includes' "$LOG" && why=" — Gradle found no test in the given classes"
+      warn "G12 ($app): the timed run wrote no duration report$why — $LOG ($run)"; g12_emit "${G12_NOTES%$'\n'}"; continue
+    fi
     # shellcheck disable=SC2086
-    ROWS="$(speed_rows "$OUT" "$(app_dir "$app")" $TF)"
-    if [ -z "$ROWS" ]; then warn "G12 ($app): the duration report measured none of the changed test files ($(printf '%s\n' "$TF" | tr '\n' ' ')) — $LOG"; continue; fi
+    ROWS="$(speed_rows "$fmt" "$OUT" "$ROOT" "$ADIR" $TF)"
+    if [ -z "$ROWS" ]; then warn "G12 ($app): the $fmt report measured none of the changed test files ($(printf '%s\n' "$TF" | tr '\n' ' ')) — $LOG"; g12_emit "${G12_NOTES%$'\n'}"; continue; fi
     RES=""; NWB=0; NOK=0; HASBAD=0
     while IFS='|' read -r f avg n slow; do
       [ -z "$f" ] && continue
@@ -628,8 +642,9 @@ else
         RES="${RES}warn${TAB}G12 ($app): $f averages $avg ms/test over $n test(s) > budget $thr ms$([ "$new" = 1 ] && printf ' (new file: FAIL above %s)' $((thr * 2))) — slowest: $slow ($G12_HOW)"$'\n'; NWB=$((NWB+1))
       else NOK=$((NOK+1)); fi
     done <<< "$ROWS"
-    if [ "$NWB" = 0 ]; then RES="ok${TAB}G12 ($app): $NOK changed test file(s) within $thr ms/test ($G12_HOW)"
-    else RES="${RES}note${TAB}find the expensive part before EDGE: queries that scan the whole rendered tree, real-time waits (sleep, debounce, fixed delays), more data than the AC needs — budget: APP_${app}_TEST_SLOW_MS · $LOG"; fi
+    if [ "$NWB" = 0 ]; then RES="ok${TAB}G12 ($app): $NOK changed test file(s) within $thr ms/test ($G12_HOW)"$'\n'
+    else RES="${RES}note${TAB}find the expensive part before EDGE: $(g12_hint "$fmt") — budget: APP_${app}_TEST_SLOW_MS · $LOG"$'\n'; fi
+    RES="${RES}${G12_NOTES}"; RES="${RES%$'\n'}"
     g12_emit "$RES"
     [ "$HASBAD" = 0 ] && mkdir -p "$STATE_DIR" && { date +%s; printf '%s\n' "$RES"; } > "$cf"
   done

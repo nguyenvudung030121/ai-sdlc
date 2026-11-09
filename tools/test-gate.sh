@@ -272,7 +272,7 @@ done
 # sdlc upgrade: an older config gets the newer settings proposed, and written only with --apply.
 U="$T/up"; mkdir -p "$U/api/prisma" "$U/web/src" "$U/ai-sdlc" && cd "$U" && git init -q -b main . && git config user.email t@t && git config user.name t
 cat > ai-sdlc/sdlc.config.sh <<'CFG'
-SDLC_APPS="api web mob"
+SDLC_APPS="api web mob and ios"
 SDLC_BASE_BRANCH=main
 APP_api_DIR=api
 APP_api_PACKS="node prisma"
@@ -288,6 +288,14 @@ APP_mob_PACKS=flutter
 APP_mob_TEST='flutter test'
 APP_mob_TEST_PARSER='flutter'
 APP_mob_E2E='flutter test integration_test'
+APP_and_DIR=and
+APP_and_PACKS=android
+APP_and_TEST='./gradlew :app:testDebugUnitTest -q'
+APP_and_TEST_PARSER='exit'
+APP_ios_DIR=ios
+APP_ios_PACKS=ios
+APP_ios_TEST='xcodebuild test -scheme S -quiet'
+APP_ios_TEST_PARSER='exit'
 CFG
 printf '{ "scripts": { "start:dev": "nest start --watch" } }\n' > api/package.json
 printf '{ "scripts": { "dev": "vite", "test": "jest" } }\n' > web/package.json
@@ -301,9 +309,11 @@ check "upgrade proposes the dev server start command" 0 "APP_api_START='npm run 
 check "upgrade lets the agent start the servers" 0 "SDLC_E2E_START='agent'" "$ec" "$out"
 check "upgrade takes the web START_URL from its e2e URLs" 0 "APP_web_START_URL='http://localhost:3000'" "$ec" "$out"
 check "upgrade points to /ai-sdlc:testdb for the database" 0 'ai-sdlc:testdb' "$ec" "$out"
-check "upgrade names G12's TEST_TIMED for a runner it cannot time" 0 "mob: G12 cannot time its tests \(TEST_PARSER=flutter\) — optional: APP_mob_TEST_TIMED=" "$ec" "$out"
+check "upgrade: G12 now times a flutter app by itself (0.20)" 0 "mob: G12 now times its changed test files by itself \(0.20, flutter-json\): flutter test --concurrency=1 --file-reporter json:\{out\} \{files\} — nothing to add" "$ec" "$out"
+check "upgrade: G12 now times a Gradle app by itself (0.20)" 0 "and: G12 now times its changed test files by itself \(0.20, junit-xml\): \./gradlew :app:cleanTestDebugUnitTest :app:testDebugUnitTest \{gradle-tests\} -q — nothing to add" "$ec" "$out"
+check "upgrade names TEST_TIMED and its format for a runner G12 cannot time" 0 "ios: G12 cannot time its tests \(TEST_PARSER=exit\) — optional: APP_ios_TEST_TIMED=.* APP_ios_TEST_TIMED_FORMAT=jest-json\|flutter-json\|junit-xml .*xcbeautify --report junit" "$ec" "$out"
 check "upgrade names E2E_ALL_RE for an e2e suite with no default" 0 "mob: optional — APP_mob_E2E_ALL_RE='\^mob/<folder of the e2e fixtures" "$ec" "$out"
-if printf '%s\n' "$out" | grep -qE '(api|web): G12 cannot time|web: optional — APP_web_E2E_ALL_RE'; then echo "FAIL  upgrade named G12/E2E_ALL_RE for jest or Playwright"; rc=1
+if printf '%s\n' "$out" | grep -qE '(api|web|mob|and): G12 cannot time|(api|web): G12 now times|web: optional — APP_web_E2E_ALL_RE'; then echo "FAIL  upgrade named G12/E2E_ALL_RE for jest or Playwright"; rc=1
 else echo "PASS  upgrade says nothing about G12 or E2E_ALL_RE where the defaults apply"; fi
 if [ "$(cat ai-sdlc/sdlc.config.sh)" = "$before" ]; then echo "PASS  upgrade without --apply writes nothing"; else echo "FAIL  upgrade wrote without --apply"; rc=1; fi
 out="$(bash "$CORE/bin/sdlc" upgrade --apply 2>&1)"; ec=$?
@@ -701,13 +711,19 @@ if grep -q outputFile "$NPX_LOG"; then echo "FAIL  G12 off ran a timed run"; rc=
 grep -v 'TEST_SLOW_MS' ai-sdlc/sdlc.config.sh > ai-sdlc/c.tmp && mv ai-sdlc/c.tmp ai-sdlc/sdlc.config.sh
 sgate --fast
 check "G12 does not run in --fast" 0 'SKIP \] G12: runs in --full only' "$ec" "$out"
-printf "APP_web_TEST_PARSER='flutter'\n" >> ai-sdlc/sdlc.config.sh
+printf "APP_web_TEST_PARSER='exit'\n" >> ai-sdlc/sdlc.config.sh
 sgate --full --no-cache
-check "G12 a runner without a duration report is skipped and says so" 0 'G12 \(web\): no duration report for flutter — APP_web_TEST_TIMED' "$ec" "$out"
+check "G12 a runner without a duration report is skipped and says so" 0 'G12 \(web\): no duration report for exit — APP_web_TEST_TIMED can name a command' "$ec" "$out"
+check "G12 the skip names the JUnit XML route (xcbeautify)" 0 'APP_web_TEST_TIMED_FORMAT=junit-xml for any tool writing JUnit XML, e\.g\. xcbeautify --report junit' "$ec" "$out"
 printf "APP_web_TEST_TIMED='npx vitest run --custom --outputFile={out} {files}'\n" >> ai-sdlc/sdlc.config.sh
 sgate --full --no-cache
 check "G12 APP_<id>_TEST_TIMED serves any runner ({files}, {out})" 0 '^vitest run --custom --outputFile=/[^ ]+ src/' 0 "$(grep custom "$NPX_LOG")"
-grep -v -e 'TEST_PARSER=' -e 'TEST_TIMED=' -e "TEST='" ai-sdlc/sdlc.config.sh > ai-sdlc/c.tmp && mv ai-sdlc/c.tmp ai-sdlc/sdlc.config.sh
+check "G12 a TEST_TIMED with no format is read as jest-json" 0 'G12 \(web\): web/src/new\.test\.ts averages 450 ms/test' "$ec" "$out"
+printf "APP_web_TEST_TIMED_FORMAT='tap'\n" >> ai-sdlc/sdlc.config.sh
+sgate --full --no-cache --quiet
+check "G12 an unknown report format WARNs and says which it reads" 0 "WARN \] G12 \(web\): APP_web_TEST_TIMED_FORMAT='tap' is not a report format G12 reads \(jest-json, flutter-json, junit-xml\) — nothing measured" "$ec" "$out"
+if grep -q custom "$NPX_LOG"; then echo "FAIL  G12 ran a command whose report it cannot read"; rc=1; else echo "PASS  G12 runs nothing for an unknown format"; fi
+grep -v -e 'TEST_PARSER=' -e 'TEST_TIMED=' -e 'TEST_TIMED_FORMAT=' -e "TEST='" ai-sdlc/sdlc.config.sh > ai-sdlc/c.tmp && mv ai-sdlc/c.tmp ai-sdlc/sdlc.config.sh
 printf "APP_web_TEST='npx jest'\nAPP_web_TEST_PARSER='jest'\n" >> ai-sdlc/sdlc.config.sh
 sgate --full --no-cache
 check "G12 jest runs in band with a JSON report" 0 '^jest --runInBand --json --outputFile=/[^ ]+ src/' 0 "$(grep outputFile "$NPX_LOG")"
@@ -715,6 +731,182 @@ check "G12 jest: the same judgement" 0 'G12 \(web\): web/src/new\.test\.ts avera
 printf "APP_web_TEST='false'\n" >> ai-sdlc/sdlc.config.sh
 sgate --full --no-cache
 check "G12 measures nothing while G5 is red for the app" 1 'G12 \(web\): not measured — G5 is red for web' "$ec" "$out"
+
+# ── G12 for Flutter: the flutter test JSON event stream (a fake flutter writes it; hidden and skipped tests must not count) ──
+F="$T/fspeed"; mkdir -p "$F/ai-sdlc" "$F/test/a" "$F/lib" "$T/flutterbin" && cd "$F" && git init -q -b main . && git config user.email t@t && git config user.name t
+printf 'ai-sdlc/\n' > .git/info/exclude
+cat > ai-sdlc/sdlc.config.sh <<'CFG'
+SDLC_APPS="app"
+SDLC_BASE_BRANCH=main
+SDLC_PROTECTED_BRANCHES="main"
+SDLC_E2E=off
+SDLC_SUITE_BUDGET=off
+APP_app_DIR="."
+APP_app_SRC_RE='^(lib|test)/.*\.dart$'
+APP_app_TEST='flutter test'
+APP_app_TEST_PARSER='flutter'
+APP_app_TEST_RE='^test/.*_test\.dart$'
+CFG
+# A plain run prints a passing summary. With --file-reporter json:<file> it writes the event stream for the given files: per suite a hidden
+# "loading <file>" test (5 s) and a hidden (setUpAll) (2 s), then the tests of test/durations.txt ("file|name|ms[|skip]"; a skipped one takes 9 s).
+# Suite paths are absolute, or relative with FAKE_FLUTTER_PATHS=rel.
+cat > "$T/flutterbin/flutter" <<'SH'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$FLUTTER_LOG"
+out=""; files=""
+for a in "$@"; do case "$a" in json:*) out="${a#json:}" ;; -*|test) ;; *) files="$files $a" ;; esac; done
+[ -n "$out" ] || { printf '00:01 +2: All tests passed!\n'; exit 0; }
+python3 - "$out" "$PWD" "${FAKE_FLUTTER_PATHS:-abs}" $files <<'PY'
+import json, os, sys
+out, cwd, style, files = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4:]
+rows = [l.rstrip("\n").split("|") for l in open(os.path.join(cwd, "test", "durations.txt")) if l.count("|") >= 2]
+ev, now, nid = [{"type": "start", "time": 0}], 0, 0
+def test(sid, name, ms, hidden=False, skip=False):
+    global now, nid
+    nid += 1; tid = nid
+    ev.append({"type": "testStart", "time": now, "test": {"id": tid, "name": name, "suiteID": sid, "metadata": {"skip": skip, "skipReason": None}}})
+    now += ms
+    ev.append({"type": "testDone", "time": now, "testID": tid, "result": "success", "hidden": hidden, "skipped": skip})
+for f in files:
+    nid += 1; sid = nid; path = os.path.join(cwd, f) if style == "abs" else f
+    ev.append({"type": "suite", "time": now, "suite": {"id": sid, "platform": "vm", "path": path}})
+    test(sid, "loading " + os.path.join(cwd, f), 5000, hidden=True)
+    test(sid, "(setUpAll)", 2000, hidden=True)
+    for r in rows:
+        if r[0] == f:
+            test(sid, r[1], int(r[2]), skip=len(r) > 3 and r[3] == "skip")
+ev.append({"type": "done", "time": now, "success": True})
+open(out, "w").write("".join(json.dumps(e) + "\n" for e in ev))
+PY
+SH
+printf '#!/usr/bin/env bash\nprintf "fvm %%s\\n" "$*" >> "$FLUTTER_LOG"\n[ "$1" = flutter ] && shift\nexec flutter "$@"\n' > "$T/flutterbin/fvm"
+chmod +x "$T/flutterbin/flutter" "$T/flutterbin/fvm"; export FLUTTER_LOG="$T/flutter.log"
+for f in fast old; do echo "// @base" > "test/a/${f}_test.dart"; done
+printf 'test/a/fast_test.dart|fast one|40\ntest/a/fast_test.dart|fast two|60\ntest/a/fast_test.dart|skipped one|9000|skip\n' > test/durations.txt
+git add -A && git commit -qm base && git checkout -qb feat/fspeed
+fgate() { : > "$FLUTTER_LOG"; out="$(PATH="$T/flutterbin:$PATH" bash "$CORE/gate/sdlc-gate.sh" "$@" 2>&1)"; ec=$?; }
+echo "// @fspeed" > test/a/fast_test.dart
+fgate --full --no-cache
+check "G12 flutter: hidden loading/setUpAll and skipped tests do not count" 0 'G12 \(app\): 1 changed test file\(s\) within 300 ms/test' "$ec" "$out"
+check "G12 flutter: one file at a time with the JSON file reporter" 0 '^test --concurrency=1 --file-reporter json:/[^ ]+ test/a/fast_test\.dart$' 0 "$(grep file-reporter "$FLUTTER_LOG")"
+echo "// @fspeed" > test/a/old_test.dart
+printf 'test/a/old_test.dart|renders the list|400\ntest/a/old_test.dart|filters by name|500\ntest/a/old_test.dart|opens the dialog|300\ntest/a/old_test.dart|loading state shows a spinner|100\ntest/a/old_test.dart|not yet|9000|skip\n' >> test/durations.txt
+fgate --full --no-cache --quiet
+check "G12 flutter: a changed file over the budget WARNs (ms = testDone − testStart; a test named \"loading …\" counts)" 0 'WARN \] G12 \(app\): test/a/old_test\.dart averages 325 ms/test over 4 test\(s\) > budget 300 ms — slowest: "filters by name" 500 ms · "renders the list" 400 ms · "opens the dialog" 300 ms' "$ec" "$out"
+check "G12 flutter: the hint names where Flutter tests lose time" 0 '↳ find the expensive part before EDGE: pumpAndSettle' "$ec" "$out"
+if printf '%s\n' "$out" | grep -qE 'loading |setUpAll|not yet'; then echo "FAIL  G12 flutter counted a hidden or skipped test"; rc=1; else echo "PASS  G12 flutter: no hidden or skipped test in the line"; fi
+FAKE_FLUTTER_PATHS=rel fgate --full --no-cache --quiet
+check "G12 flutter: a relative suite path maps to the same file" 0 'WARN \] G12 \(app\): test/a/old_test\.dart averages 325 ms/test over 4 test\(s\)' "$ec" "$out"
+echo "// @fspeed" > test/a/new_test.dart
+printf 'test/a/new_test.dart|loads|700\ntest/a/new_test.dart|saves|900\n' >> test/durations.txt
+fgate --full --no-cache --quiet
+check "G12 flutter: a new file over twice the budget FAILs" 1 'FAIL \] G12 \(app\): test/a/new_test\.dart is new and averages 800 ms/test over 2 test\(s\) > 2× budget 300 ms' "$ec" "$out"
+sed -e "s/^APP_app_TEST='flutter test'/APP_app_TEST='fvm flutter test'/" -e "s/^APP_app_TEST_PARSER=.*/APP_app_TEST_PARSER='exit'/" ai-sdlc/sdlc.config.sh > ai-sdlc/c.tmp && mv ai-sdlc/c.tmp ai-sdlc/sdlc.config.sh
+fgate --full --no-cache --quiet
+check "G12 flutter: a TEST running flutter test is timed with its launcher (fvm), whatever its parser" 1 'G12 \(app\): test/a/new_test\.dart is new and averages 800' "$ec" "$out"
+check "G12 flutter: the fvm command" 0 '^fvm flutter test --concurrency=1 --file-reporter json:/[^ ]+ test/a/fast_test\.dart test/a/new_test\.dart test/a/old_test\.dart$' 0 "$(grep '^fvm.*file-reporter' "$FLUTTER_LOG")"
+
+# ── G12 for Gradle (JUnit XML): the TEST task once, one --tests <class> per changed file; a fake gradlew writes Gradle's test-results ──
+G="$T/gspeed"; J="mobile/app/src/test/java/com/x"; mkdir -p "$G/ai-sdlc" "$G/$J" "$G/mobile/app/src/androidTest/java/com/x" "$G/mobile/PieChart/src/test/java/com/x/chart" && cd "$G" \
+  && git init -q -b main . && git config user.email t@t && git config user.name t
+printf 'ai-sdlc/\n' > .git/info/exclude; printf 'build/\n' > .gitignore
+cat > ai-sdlc/sdlc.config.sh <<'CFG'
+SDLC_APPS="android"
+SDLC_BASE_BRANCH=main
+SDLC_PROTECTED_BRANCHES="main"
+SDLC_E2E=off
+SDLC_SUITE_BUDGET=off
+APP_android_DIR=mobile
+APP_android_SRC_RE='\.(kt|java)$'
+APP_android_TEST='./gradlew :app:testStagingDebugUnitTest -q --console=plain'
+APP_android_TEST_PARSER='exit'
+APP_android_TEST_RE='(^|/)src/(test|androidTest)/.+\.(kt|java)$'
+CFG
+# The fake Gradle: clean<Task> removes app/build/test-results/<task>; each --tests <class> writes TEST-<class>.xml (and TEST-<class>$Inner.xml) from
+# durations.txt ("class|test|ms[|skip]", times written in seconds like Gradle); a filter that matches nothing fails like Gradle.
+cat > mobile/gradlew <<'SH'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$GRADLE_LOG"
+rd=app/build/test-results/testStagingDebugUnitTest; cls=""; prev=""
+for a in "$@"; do
+  case "$a" in :app:cleanTestStagingDebugUnitTest) rm -rf "$rd" ;; esac
+  [ "$prev" = --tests ] && cls="$cls $a"; prev="$a"
+done
+[ -n "$cls" ] || exit 0
+mkdir -p "$rd"
+python3 - "$rd" $cls <<'PY'
+import os, sys
+rd, cls = sys.argv[1], sys.argv[2:]
+rows = [l.rstrip("\n").split("|") for l in open("durations.txt") if l.count("|") >= 2]
+by = {}
+for r in rows:
+    if r[0].split("$")[0] in cls:
+        by.setdefault(r[0], []).append(r)
+for c, rs in by.items():
+    cases = "".join('  <testcase name="%s" classname="%s" time="%.3f">%s</testcase>\n' % (r[1], c, int(r[2]) / 1000.0, "<skipped/>" if len(r) > 3 else "") for r in rs)
+    open(os.path.join(rd, "TEST-%s.xml" % c), "w").write('<?xml version="1.0" encoding="UTF-8"?>\n<testsuite name="%s" tests="%d">\n%s</testsuite>\n' % (c, len(rs), cases))
+if not by:
+    print("No tests found for given includes: %s" % cls); sys.exit(1)
+PY
+SH
+chmod +x mobile/gradlew; export GRADLE_LOG="$T/gradle.log"
+printf 'package com.x;\npublic class SlowTest {} // @base\n' > "$J/SlowTest.java"
+printf 'package com.x\n\nclass FooTest { // @base\n}\n' > "$J/FooTests.kt"
+printf 'package com.x.chart;\npublic class ChartTest {} // @base\n' > mobile/PieChart/src/test/java/com/x/chart/ChartTest.java
+printf 'package com.x\nclass DbTest // @base\n' > mobile/app/src/androidTest/java/com/x/DbTest.kt
+cat > mobile/durations.txt <<'D'
+com.x.SlowTest|loads the page|450
+com.x.SlowTest|saves|250
+com.x.SlowTest$Nested|retries after a timeout|700
+com.x.SlowTest|ignored one|9000|skip
+com.x.FooTest|maps a row|20
+com.x.FooTest|maps an empty row|40
+com.x.chart.ChartTest|draws|10
+D
+git add -A && git commit -qm base && git checkout -qb feat/gspeed
+ggate() { : > "$GRADLE_LOG"; out="$(bash "$CORE/gate/sdlc-gate.sh" "$@" 2>&1)"; ec=$?; }
+echo "// @gspeed" >> "$J/SlowTest.java"; echo "// @gspeed" >> "$J/FooTests.kt"
+echo "// @gspeed" >> mobile/app/src/androidTest/java/com/x/DbTest.kt; echo "// @gspeed" >> mobile/PieChart/src/test/java/com/x/chart/ChartTest.java
+ggate --full --no-cache --quiet
+check "G12 gradle: the TEST task, cleaned first, with one --tests per changed file" 0 '^:app:cleanTestStagingDebugUnitTest :app:testStagingDebugUnitTest --tests com\.x\.FooTest --tests com\.x\.SlowTest -q --console=plain$' 0 "$(grep -- --tests "$GRADLE_LOG")"
+check "G12 gradle: seconds → ms, inner class counted for its file, skipped not counted" 0 'WARN \] G12 \(android\): mobile/app/src/test/java/com/x/SlowTest\.java averages 467 ms/test over 3 test\(s\) > budget 300 ms — slowest: "Nested > retries after a timeout" 700 ms · "loads the page" 450 ms · "saves" 250 ms' "$ec" "$out"
+check "G12 gradle: says how Gradle runs the classes" 0 'classes run one after another in one Gradle test JVM; CI is usually several times slower' "$ec" "$out"
+check "G12 gradle: a module the task does not run is named, not timed" 0 '↳ not timed: mobile/PieChart/src/test/java/com/x/chart/ChartTest\.java — :app:testStagingDebugUnitTest does not run module PieChart' "$ec" "$out"
+if grep -qE 'DbTest|ChartTest' "$GRADLE_LOG"; then echo "FAIL  G12 gradle timed an instrumented test or another module's test"; rc=1; else echo "PASS  G12 gradle: src/androidTest and other modules are not run"; fi
+printf 'com.x.SlowTest|loads the page|50\n' > mobile/durations.txt; printf 'com.x.FooTest|maps a row|20\n' >> mobile/durations.txt
+ggate --full --no-cache
+check "G12 gradle: a Kotlin file named apart from its class is matched through its class" 0 'G12 \(android\): 2 changed test file\(s\) within 300 ms/test' "$ec" "$out"
+git checkout -q -- "$J" mobile/PieChart
+ggate --full --no-cache
+check "G12 gradle: an instrumented test alone is no unit-test change" 0 'SKIP \] G12: no unit-test file added or changed' "$ec" "$out"
+git checkout -q -- mobile/app/src/androidTest
+printf 'package com.x\nobject Fixtures // @gspeed\n' > "$J/Fixtures.kt"
+ggate --full --no-cache --quiet
+check "G12 gradle: a filter Gradle finds no test for says so" 0 'WARN \] G12 \(android\): the timed run wrote no duration report — Gradle found no test in the given classes' "$ec" "$out"
+rm "$J/Fixtures.kt"; echo "// @gspeed" >> "$J/SlowTest.java"
+printf 'android { testOptions { unitTests.all { maxParallelForks = 4 } } }\n' > mobile/app/build.gradle
+ggate --full --no-cache
+check "G12 gradle: a build that sets maxParallelForks is named in the line" 0 'G12 \(android\): 1 changed test file\(s\) within 300 ms/test \(local measurement, the build sets maxParallelForks: classes may run in parallel' "$ec" "$out"
+rm mobile/app/build.gradle
+
+# ── G12 junit-xml through APP_<id>_TEST_TIMED: any tool that writes JUnit XML files into {out} (several files, a Kotlin file named apart from its class) ──
+cat > mobile/fakejunit.sh <<'SH'
+out="$1"; shift; printf '%s\n' "$*" >> "$GRADLE_LOG"
+printf '<testsuites><testsuite name="a"><testcase classname="com.x.SlowTest" name="first" time="0.900"/><testcase classname="com.x.SlowTest$Inner" name="second" time="1.100"/></testsuite></testsuites>\n' > "$out/one.xml"
+mkdir -p "$out/more"; printf '<testsuite name="b"><testcase classname="com.x.FooTest" name="foo" time="0.5"/><testcase classname="com.x.FooTest" name="off" time="3"><skipped/></testcase></testsuite>\n' > "$out/more/two.xml"
+SH
+printf "APP_android_TEST_TIMED='bash fakejunit.sh {out} {files}'\nAPP_android_TEST_TIMED_FORMAT=junit-xml\n" >> ai-sdlc/sdlc.config.sh
+echo "// @gspeed" >> "$J/FooTests.kt"
+ggate --full --no-cache --quiet
+check "G12 junit-xml: TEST_TIMED gets {out} as a directory and app-relative {files}" 0 '^app/src/test/java/com/x/FooTests\.kt app/src/test/java/com/x/SlowTest\.java$' 0 "$(cat "$GRADLE_LOG" | tail -1)"
+check "G12 junit-xml: several XML files, inner class, seconds → ms" 0 'WARN \] G12 \(android\): mobile/app/src/test/java/com/x/SlowTest\.java averages 1000 ms/test over 2 test\(s\)' "$ec" "$out"
+check "G12 junit-xml: a Kotlin file named apart from its class falls back to the file that declares it" 0 'WARN \] G12 \(android\): mobile/app/src/test/java/com/x/FooTests\.kt averages 500 ms/test over 1 test\(s\)' "$ec" "$out"
+out="$(bash "$CORE/bin/sdlc" doctor 2>&1)"; ec=$?
+check "doctor: the speed line names each app's report format" 0 '^speed: .* android=300 \(junit-xml\)' "$ec" "$out"
+grep -v 'TEST_TIMED' ai-sdlc/sdlc.config.sh > ai-sdlc/c.tmp && mv ai-sdlc/c.tmp ai-sdlc/sdlc.config.sh
+printf "APP_android_TEST='xcodebuild test -quiet'\n" >> ai-sdlc/sdlc.config.sh
+out="$(bash "$CORE/bin/sdlc" doctor 2>&1)"; ec=$?
+check "doctor: an app G12 cannot time says so" 0 '^speed: .* android=300 \(not timed — APP_android_TEST_TIMED\)' "$ec" "$out"
 
 # ── G10: unit-test-only changes need no e2e; shared e2e setup runs the whole suite; failing specs run once more alone (a fake Playwright) ──
 E="$T/e2e"; mkdir -p "$E/ai-sdlc" "$E/web/src/a" "$E/web/src/b" "$E/web/e2e" && cd "$E" && git init -q -b main . && git config user.email t@t && git config user.name t

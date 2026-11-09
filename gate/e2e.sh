@@ -2,17 +2,22 @@
 # End-to-end tests as an automatic step: decide what applies, check the environment, run, remember the result.
 #   e2e.sh plan   [--machine] [path ...]   which apps' e2e apply to the changed files (or given paths) and which specs cover them
 #   e2e.sh check  [--machine]              is the environment ready (servers answering, device/simulator present)
-#   e2e.sh run                             check, then run the applicable e2e (writes ai-sdlc/.state/last-e2e)
-#   e2e.sh status [--machine]              PASS | FAIL | STALE | MISSING | NOTREADY | NOSPEC | WAIVED | NA  per app
+#   e2e.sh run                             check, then run the applicable e2e (writes ai-sdlc/.state/last-e2e); failing spec files run once more alone
+#   e2e.sh status [--machine]              PASS | FLAKY | FAIL | STALE | MISSING | NOTREADY | NOSPEC | WAIVED | NA  per app
 #   e2e.sh up                              start the apps' dev servers for e2e (APP_<id>_START, in the background; test-DB apps through `testdb run`)
 #   e2e.sh down                            stop what `up` started
 #   e2e.sh waive "<reason>"                the user's call (the Bash hook asks them): excuse this branch from e2e — logged in ai-sdlc/decisions.log
 # Config (ai-sdlc/sdlc.config.sh):  SDLC_E2E=auto|off · SDLC_E2E_MAP="changed-file-regex|spec-path-prefix" lines ·
 #   APP_<id>_E2E (command; "{files}" = specs relative to the app dir) · _E2E_RE (spec file regex) · _E2E_AFFECTS (source regex, default SRC_RE) ·
+#   _E2E_ALL_RE (repo paths whose change runs the whole suite: shared fixtures, global setup, runner config; spec files excluded — default for
+#   Playwright: playwright.config.* and the folder of its globalSetup/globalTeardown, other runners none) ·
+#   _E2E_PARSER (playwright | none; default playwright when E2E calls it — names the failing spec files, which then run once more alone) ·
 #   _E2E_URLS (must answer HTTP) · _E2E_CHECK (command, exit 0 = ready) · packs may add pack_<name>_e2e_check.
 #   SDLC_E2E_START=agent|user (agent: `run` starts what is down with `up` first) · APP_<id>_START (command, run in the app dir) · _START_URL (answers once up) ·
 #   SDLC_E2E_START_TIMEOUT (seconds, default 120).
-# Exit: 0 ok · 1 e2e failed · 3 environment not ready · 4 no spec covers the change
+# Not applicable: a change that, for an app, touches only unit-test files (its TEST_RE, not E2E_RE / E2E_ALL_RE) — the app under test is the base's.
+# FLAKY: a spec failed in the full run and passed alone (specs share data or depend on order) — G10 WARNs, never a plain PASS.
+# Exit: 0 ok (FLAKY included, with a WARN line) · 1 e2e failed · 3 environment not ready · 4 no spec covers the change
 set -uo pipefail
 ROOT="$(git rev-parse --show-toplevel 2>/dev/null)" || { echo "not inside a git repo"; exit 2; }
 cd "$ROOT" || exit 2
@@ -21,6 +26,7 @@ STATE="ai-sdlc/.state"; mkdir -p "$STATE"; LAST="$STATE/last-e2e"; WAIVER="$STAT
 BASE="${SDLC_BASE_BRANCH:-main}"
 for p in "$CORE"/gate/packs/*.sh; do . "$p"; done   # shellcheck source=/dev/null
 . "$CORE/gate/decisions.sh"   # shellcheck source=/dev/null
+. "$CORE/gate/measure.sh"     # strip_ansi  # shellcheck source=/dev/null
 
 sub="${1:-status}"; shift || true
 MACHINE=0; PATHS=""
@@ -54,18 +60,71 @@ map_targets() { # <file> → spec path prefixes mapped to a changed file
 all_specs() { local re d; re="$(ev "$1" E2E_RE)"; d="$(adir "$1")"; [ -z "$re" ] && return 0
   if [ "$d" = "." ]; then git ls-files; else git ls-files "$d"; fi | grep -E "$re" || true; }
 
-applicable() { # app → 0 when e2e should run for the current change
-  local app="$1" cmd aff src re f t
+e2e_parser() { # <app> → playwright | none: how the runner's output names failing spec files
+  local p; p="$(ev "$1" E2E_PARSER)"; [ -n "$p" ] && { printf '%s' "$p"; return; }
+  case "$(ev "$1" E2E)" in *playwright*) printf playwright ;; *) printf none ;; esac
+}
+re_quote() { printf '%s' "$1" | sed 's/[]\\.*^$()+?{}|[]/\\&/g'; }   # ERE-quote a path ("[." would open a collating symbol: '.' is not first)
+all_re_default() { # <app> → Playwright: its config file and the folder of its globalSetup/globalTeardown (the file itself when it sits in the app dir)
+  local d pre cf p dir alt
+  [ "$(e2e_parser "$1")" = playwright ] || return 0
+  d="$(adir "$1")"; pre=""; [ "$d" = . ] || pre="$(re_quote "$d")/"
+  alt='playwright\.config\.[cm]?[jt]s$'
+  for cf in "$d"/playwright.config.*; do
+    [ -f "$cf" ] || continue
+    for p in $(grep -oE "global(Setup|Teardown)[[:space:]]*:[[:space:]]*\\[?[[:space:]]*(require\\.resolve\\()?['\"][^'\"]+['\"]" "$cf" | sed -E "s/.*['\"]([^'\"]+)['\"]$/\\1/"); do
+      p="${p#./}"; case "$p" in /*|*..*) continue ;; esac
+      dir="$(dirname "$p")"
+      if [ "$dir" = . ]; then alt="$alt|$(re_quote "$p")\$"; else alt="$alt|$(re_quote "$dir")/"; fi
+    done
+  done
+  printf '^%s(%s)' "$pre" "$alt"
+}
+for a in ${SDLC_APPS:-}; do   # APP_<id>_E2E_ALL_RE, else the default — computed once (it reads the runner config)
+  v="$(ev "$a" E2E_ALL_RE)"; [ -n "$v" ] || [ -z "$(ev "$a" E2E)" ] || v="$(all_re_default "$a")"
+  printf -v "E2E_ALLRE_$a" '%s' "$v"
+done
+all_re() { eval "printf '%s' \"\${E2E_ALLRE_$1:-}\""; }
+
+is_unit_test() { # <repo path> → 0 when an app holding it calls it a test (TEST_RE) and none calls it e2e material (E2E_RE, E2E_ALL_RE)
+  local f="$1" a re hit=1
+  for a in ${SDLC_APPS:-}; do
+    in_app "$a" "$f" || continue
+    re="$(ev "$a" E2E_RE)"; [ -n "$re" ] && printf '%s\n' "$f" | grep -qE "$re" && return 1
+    re="$(all_re "$a")"; [ -n "$re" ] && printf '%s\n' "$f" | grep -qE "$re" && return 1
+    re="$(ev "$a" TEST_RE)"; [ -n "$re" ] && printf '%s\n' "$f" | grep -qE "$re" && hit=0
+  done
+  return $hit
+}
+CHANGED_NU="$(printf '%s\n' "$CHANGED" | while IFS= read -r f; do [ -n "$f" ] && ! is_unit_test "$f" && printf '%s\n' "$f"; done)"   # without unit-test files
+
+applicable() { # app [raw] → 0 when e2e should run for the current change. Unit-test files change no app under test and are left out — raw counts them
+  local app="$1" cmd aff src re are f t
   cmd="$(ev "$app" E2E)"; [ -z "$cmd" ] && return 1
   [ "${SDLC_E2E:-auto}" = off ] && return 1
-  src="$(ev "$app" SRC_RE)"; aff="$(ev "$app" E2E_AFFECTS)"; aff="${aff:-$src}"; re="$(ev "$app" E2E_RE)"
+  src="$(ev "$app" SRC_RE)"; aff="$(ev "$app" E2E_AFFECTS)"; aff="${aff:-$src}"; re="$(ev "$app" E2E_RE)"; are="$(all_re "$app")"
   while IFS= read -r f; do
     [ -z "$f" ] && continue
     if in_app "$app" "$f"; then
       { [ -n "$aff" ] && printf '%s\n' "$f" | grep -qE "$aff"; } && return 0
       { [ -n "$re" ] && printf '%s\n' "$f" | grep -qE "$re"; } && return 0
     fi
+    { [ -n "$are" ] && printf '%s\n' "$f" | grep -qE "$are"; } && return 0
     for t in $(map_targets "$f"); do in_app "$app" "$t" && return 0; done
+  done <<< "$(if [ "${2:-}" = raw ]; then printf '%s' "$CHANGED"; else printf '%s' "$CHANGED_NU"; fi)"
+  return 1
+}
+na_reason() { # app → why e2e does not apply
+  if applicable "$1" raw; then printf 'only unit-test files changed for %s — the app under test is the same as on %s, e2e not needed' "$1" "$BASE"
+  else printf 'e2e not applicable to this change'; fi
+}
+all_hit() { # app → the first changed file (not a spec itself) matching its E2E_ALL_RE: the whole suite applies
+  local are re f; are="$(all_re "$1")"; [ -n "$are" ] || return 1; re="$(ev "$1" E2E_RE)"
+  while IFS= read -r f; do
+    [ -z "$f" ] && continue
+    printf '%s\n' "$f" | grep -qE "$are" || continue
+    [ -n "$re" ] && printf '%s\n' "$f" | grep -qE "$re" && continue
+    printf '%s' "$f"; return 0
   done <<< "$CHANGED"
   return 1
 }
@@ -90,6 +149,31 @@ $s" ;; esac; done <<< "$specs"
 }
 
 uses_files() { case "$(ev "$1" E2E)" in *"{files}"*) return 0 ;; esac; return 1; }
+app_rel() { # <app> <repo-relative paths> → the same paths relative to the app dir, space-separated
+  local d s out=""; d="$(adir "$1")"
+  for s in $2; do if [ "$d" = "." ]; then out="$out $s"; else out="$out ${s#"$d"/}"; fi; done
+  printf '%s' "${out# }"
+}
+failed_specs() { # <app> <log> → the spec files (app-relative, space-separated) the runner reports as failed; empty = it cannot tell
+  # Playwright: the "N failed" summary block, else the ✘ lines of the list reporter — "[project] › <path>:<line>:<col> › <title>".
+  # It prints paths relative to its test dir: each is matched to the app's spec file that ends with it. Other runners: nothing (no re-run).
+  local app="$1" d specs p m
+  [ "$(e2e_parser "$app")" = playwright ] || return 0
+  d="$(adir "$app")"; specs="$(all_specs "$app")"
+  strip_ansi < "$2" | tr '\r' '\n' | awk '
+    function spec(line,   n, i, f) { n = split(line, f, /[ \t]+/)
+      for (i = 1; i < n; i++) if (f[i + 1] == "›" && f[i] ~ /:[0-9]+:[0-9]+$/) { sub(/:[0-9]+:[0-9]+$/, "", f[i]); return f[i] }
+      return "" }
+    /^ +[0-9]+ failed$/ { blk = 1; next }
+    blk { s = spec($0); if (s != "") { sum[s] = 1; ns++; next }; blk = 0 }
+    index($0, "✘") > 0 { s = spec($0); if (s != "") x[s] = 1 }
+    END { if (ns) { for (s in sum) print s } else for (s in x) print s }' \
+  | while IFS= read -r p; do
+      [ -z "$p" ] && continue
+      m="$(printf '%s\n' "$specs" | awk -v p="$p" -v d="$d" '$0 == p || $0 == d "/" p || substr($0, length($0) - length(p)) == "/" p { print; exit }')"
+      if [ -n "$m" ]; then app_rel "$app" "$m"; else printf '%s' "$p"; fi; echo
+    done | sort -u | tr '\n' ' ' | sed 's/ *$//'
+}
 
 problems() { # app → lines describing what is not ready
   local app="$1" u code pack fn out chk d; d="$(adir "$app")"
@@ -102,7 +186,7 @@ problems() { # app → lines describing what is not ready
   done
   # dedicated test DB: the servers in SDLC_TESTDB_APPS must have been started with `sdlc testdb run` (same ports as dev, test DB)
   if [ "${SDLC_E2E_DB:-}" = dedicated ] && [ -n "${SDLC_TESTDB_APPS:-}" ]; then
-    out="$(bash "$CORE/gate/testdb.sh" check 2>&1)" || printf '%s\n' "$out" | grep -v 'running on the test DB (pid'
+    out="$(bash "$CORE/gate/testdb.sh" check --ready 2>&1)" || printf '%s\n' "$out" | grep -v 'running on the test DB (pid'
   fi
   chk="$(ev "$app" E2E_CHECK)"
   [ -n "$chk" ] && { out="$(cd "$d" && eval "$chk" 2>&1)" || printf 'check failed (%s)%s\n' "$chk" "${out:+: $out}"; }
@@ -115,16 +199,16 @@ waived() { [ -f "$WAIVER" ] || return 1; local b r; b="$(cut -d'|' -f1 "$WAIVER"
 
 status_of() { # app → "STATE|detail"
   local app="$1" specs rec ep st last="" f t newest=0 m r
-  applicable "$app" || { echo "NA|e2e not applicable to this change"; return; }
+  applicable "$app" || { echo "NA|$(na_reason "$app")"; return; }
   r="$(waived)" && { echo "WAIVED|$r"; return; }
-  if uses_files "$app"; then specs="$(specs_for "$app")"; [ -z "$specs" ] && { echo "NOSPEC|no e2e spec covers the changed files"; return; }; fi
+  if uses_files "$app" && ! all_hit "$app" >/dev/null; then specs="$(specs_for "$app")"; [ -z "$specs" ] && { echo "NOSPEC|no e2e spec covers the changed files"; return; }; fi
   rec="$(awk -F'|' -v a="$app" '$2==a{l=$0} END{print l}' "$LAST" 2>/dev/null)"
   [ -z "$rec" ] && { echo "MISSING|e2e not run yet"; return; }
   ep="$(printf '%s' "$rec" | cut -d'|' -f1)"; st="$(printf '%s' "$rec" | cut -d'|' -f3)"
   case "$st" in
-    PASS)
+    PASS|FLAKY)
       while IFS= read -r f; do [ -z "$f" ] && continue; [ -f "$f" ] || continue; m="$(mtime "$f")"; [ "$m" -gt "$newest" ] && newest="$m"; done <<< "$CHANGED"
-      if [ "$newest" -gt "$ep" ]; then echo "STALE|files changed after the last passing e2e run"; else echo "PASS|$(printf '%s' "$rec" | cut -d'|' -f4)"; fi ;;
+      if [ "$newest" -gt "$ep" ]; then echo "STALE|files changed after the last e2e run"; else echo "$st|$(printf '%s' "$rec" | cut -d'|' -f4)"; fi ;;
     FAIL) echo "FAIL|$(printf '%s' "$rec" | cut -d'|' -f4)" ;;
     NOTREADY) echo "NOTREADY|$(printf '%s' "$rec" | cut -d'|' -f4)" ;;
     *) echo "MISSING|e2e not run yet" ;;
@@ -141,12 +225,13 @@ up_app() { # <app> → 0 already running · 10 started now · 3 cannot (prints w
   pid="$(cut -d'|' -f1 "$st" 2>/dev/null)"; alive "$pid" && { echo "$app: running (started by sdlc e2e up, pid $pid)"; return 0; }
   url="$(ev "$app" START_URL)"; cmd="$(ev "$app" START)"; dir="$ROOT/$(adir "$app")"
   if on_testdb "$app"; then
-    out="$(bash "$CORE/gate/testdb.sh" check "$app" 2>&1)" && { echo "$out"; return 0; }
+    out="$(bash "$CORE/gate/testdb.sh" check --ready "$app" 2>&1)" && { echo "$out"; return 0; }
     if [ -n "$url" ] && answers "$url"; then
       echo "$app: $url answers, but that server does not run on the test DB — the dev $app server holds the port; stop it, then run e2e again"; return 3
     fi
     # Migrations pulled since the test DB was made would leave it behind the code; apply only what is pending (never wipes).
-    out="$(bash "$CORE/gate/testdb.sh" migrate "$app" 2>&1)" || echo "$app: test DB migrations not applied — $(printf '%s\n' "$out" | tail -1)"
+    # All of a refusal is shown: its last line alone hid how to fix it (a stale test env file ⇒ `testdb create` rewrites it).
+    out="$(bash "$CORE/gate/testdb.sh" migrate "$app" 2>&1)" || { echo "$app: test DB migrations not applied:"; printf '%s\n' "$out" | sed '/^[[:space:]]*$/d; s/^/    /'; }
     case "$out" in *"pending migrations applied"*) echo "$out" ;; esac
     cmd="bash \"$CORE/gate/testdb.sh\" run $app -- $cmd"; dir="$ROOT"   # testdb run loads <dir>/.env.e2e and changes into the app dir itself
   elif [ -n "$url" ] && answers "$url"; then echo "$app: running ($url)"; return 0
@@ -163,11 +248,14 @@ case "$sub" in
     n=0
     for app in $(apps_with_e2e); do
       if applicable "$app"; then n=$((n+1))
-        if [ "$MACHINE" = 1 ]; then echo "$app|APPLIES|$(specs_for "$app" | tr '\n' ' ')"; else
+        hit="$(all_hit "$app")"
+        if [ "$MACHINE" = 1 ]; then if [ -n "$hit" ]; then echo "$app|APPLIES|whole suite: $hit changed"; else echo "$app|APPLIES|$(specs_for "$app" | tr '\n' ' ')"; fi; else
           echo "e2e applies: $app  ($(ev "$app" E2E))"
-          if uses_files "$app"; then s="$(specs_for "$app")"; if [ -n "$s" ]; then printf '  specs:\n'; printf '%s\n' "$s" | sed 's/^/    /'; else echo "  specs: none cover these files — if this changes a user flow, add one"; fi
+          if [ -n "$hit" ]; then echo "  runs the whole suite: $hit changed — shared e2e setup ($([ -n "$(ev "$app" E2E_ALL_RE)" ] && printf 'APP_%s_E2E_ALL_RE' "$app" || printf 'default from the Playwright config'): $(all_re "$app"))"
+          elif uses_files "$app"; then s="$(specs_for "$app")"; if [ -n "$s" ]; then printf '  specs:\n'; printf '%s\n' "$s" | sed 's/^/    /'; else echo "  specs: none cover these files — if this changes a user flow, add one"; fi
           else echo "  runs the whole suite"; fi
         fi
+      elif [ "$MACHINE" = 0 ] && applicable "$app" raw; then echo "e2e: $(na_reason "$app")"; n=$((n+1))
       fi
     done
     [ "$n" = 0 ] && echo "e2e: not applicable to this change (or SDLC_E2E=off / no app has APP_<id>_E2E)"; exit 0 ;;
@@ -229,14 +317,17 @@ case "$sub" in
       need=0; if ! waived >/dev/null; then for app in $(apps_with_e2e); do applicable "$app" && [ -n "$(problems "$app")" ] && need=1; done; fi
       [ "$need" = 1 ] && bash "$0" up
     fi
-    for app in $(apps_with_e2e); do applicable "$app" || continue
+    for app in $(apps_with_e2e); do
+      if ! applicable "$app"; then applicable "$app" raw && echo "$app: $(na_reason "$app")"; continue; fi
       if r="$(waived)"; then echo "$app: waived by the user ($r)"; continue; fi
-      d="$(adir "$app")"; cmd="$(ev "$app" E2E)"; specs=""
+      d="$(adir "$app")"; cmd="$(ev "$app" E2E)"; specs=""; whole=""
       if uses_files "$app"; then
-        specs="$(specs_for "$app")"
-        if [ -z "$specs" ]; then echo "$app: no e2e spec covers the changed files — add one if this changes a user flow"; [ "$worst" = 0 ] && worst=4; continue; fi
-        files=""; for s in $specs; do if [ "$d" = "." ]; then files="$files $s"; else files="$files ${s#"$d"/}"; fi; done
-        cmd="${cmd//\{files\}/${files# }}"
+        if hit="$(all_hit "$app")"; then whole="whole suite ($hit changed: shared e2e setup)"; cmd="${cmd//\{files\}/}"
+        else
+          specs="$(specs_for "$app")"
+          if [ -z "$specs" ]; then echo "$app: no e2e spec covers the changed files — add one if this changes a user flow"; [ "$worst" = 0 ] && worst=4; continue; fi
+          cmd="${cmd//\{files\}/$(app_rel "$app" "$specs")}"
+        fi
       fi
       p="$(problems "$app")"
       if [ -n "$p" ]; then
@@ -244,12 +335,36 @@ case "$sub" in
         record "$app" NOTREADY "$(printf '%s' "$p" | head -1)"; worst=3; continue
       fi
       ran=$((ran+1)); log="/tmp/sdlc-e2e-$app.log"
-      if [ -n "$specs" ]; then desc="$(printf '%s\n' "$specs" | wc -l | tr -d ' ') spec file(s)"; else desc="whole suite"; fi
+      if [ -n "$specs" ]; then desc="$(printf '%s\n' "$specs" | wc -l | tr -d ' ') spec file(s)"; else desc="${whole:-whole suite}"; fi
       echo "$app: running e2e ($desc, db: ${SDLC_E2E_DB:-unset}) …"
-      if (cd "$d" && eval "$cmd") >"$log" 2>&1; then echo "$app: e2e PASS"; record "$app" PASS "${specs:-whole suite}"
-      else echo "$app: e2e FAIL — log $log"; tail -25 "$log" | sed 's/^/    /'; record "$app" FAIL "${specs:-whole suite}"; worst=1; fi
+      if (cd "$d" && eval "$cmd") >"$log" 2>&1; then echo "$app: e2e PASS"; record "$app" PASS "${specs:-${whole:-whole suite}}"; continue; fi
+      echo "$app: e2e FAIL — log $log"; tail -25 "$log" | sed 's/^/    /'
+      # Diagnosis, never a silent retry: the failing spec files run once more on their own. One that passes alone shares data with the
+      # others or depends on their order — a WARN naming it, recorded as FLAKY (never PASS). One that fails again fails as before.
+      failed="$(failed_specs "$app" "$log")"
+      if [ -z "$failed" ]; then record "$app" FAIL "${specs:-${whole:-whole suite}}"; worst=1; continue; fi
+      rlog="/tmp/sdlc-e2e-$app.alone.log"; rcmd="$(ev "$app" E2E)"
+      case "$rcmd" in *"{files}"*) rcmd="${rcmd//\{files\}/$failed}" ;; *) rcmd="$rcmd $failed" ;; esac
+      echo "$app: running the failing spec file(s) once more alone, to tell a broken spec from one that depends on the others: $failed — log $rlog"
+      if (cd "$d" && eval "$rcmd") >"$rlog" 2>&1; then again=""
+      else again="$(failed_specs "$app" "$rlog")"; [ -n "$again" ] || again="$failed"; fi
+      alone=""; for s in $failed; do case " $again " in *" $s "*) ;; *) alone="$alone $s" ;; esac; done; alone="${alone# }"
+      iso="${alone} failed in the full run, passed alone — specs likely share data or depend on order; fix its isolation (checklist e2e-specs)"
+      # the first run held only these files, so the second one was the same run again: a flake (timing, data an earlier run left), not order
+      # shellcheck disable=SC2086
+      [ -n "$specs" ] && [ "$(printf '%s\n' $failed | sort)" = "$(printf '%s\n' $(app_rel "$app" "$specs") | sort)" ] \
+        && iso="${alone} failed, then passed alone on a second run — flaky (timing, or data an earlier run left behind); fix it (checklist e2e-specs)"
+      [ -n "$alone" ] && echo "$app: WARN $iso"
+      if [ -n "$again" ]; then
+        echo "$app: e2e FAIL — failed again alone: $again"
+        record "$app" FAIL "failed again alone: $again$([ -n "$alone" ] && printf ' · ISOLATION: %s' "$iso")"; worst=1
+      else record "$app" FLAKY "$iso"; fi
     done
     [ "$ran" = 0 ] && [ "$worst" = 0 ] && echo "e2e: nothing to run for this change"
+    # Data e2e or perf seeds leave behind slows every later run: compare the test DB with its size right after create/refresh (says nothing when it cannot count).
+    if [ "$ran" -gt 0 ] && [ "${SDLC_E2E_DB:-}" = dedicated ]; then
+      for app in ${SDLC_TESTDB_APPS:-}; do bash "$CORE/gate/testdb.sh" rows "$app" 2>/dev/null | grep -F ': WARN '; done
+    fi
     exit $worst ;;
   status)
     for app in $(apps_with_e2e); do
@@ -260,5 +375,5 @@ case "$sub" in
     reason="$(printf '%s' "$PATHS" | sed 's/^ *//')"; [ -n "$reason" ] || { echo "usage: e2e waive \"<reason>\""; exit 1; }
     printf '%s|%s|%s\n' "$(branch)" "$reason" "$(date +%s)" > "$WAIVER"; echo "e2e waived for branch $(branch): $reason"
     decision_log user "e2e waived" "$reason" ;;
-  *) sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+  *) awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$0"; exit 1 ;;
 esac

@@ -5,6 +5,9 @@
 # Covers: G5 related tests (TEST_SCOPED, TEST_ALL_RE, TEST_FILES — 0.10), e2e servers started by the agent (START, SDLC_E2E_START — 0.12),
 # an outdated pre-push hook (0.14). SDLC_SUITE_BUDGET (0.14) needs no line: its default (300 s) applies.
 # The test database (0.11) needs a yes and a database: /ai-sdlc:testdb.
+# G12 test speed (0.19) needs no line: APP_<id>_TEST_SLOW_MS defaults to 300 ms and vitest/jest are timed by default — a note names apps it cannot
+# time (APP_<id>_TEST_TIMED). Shared e2e setup (0.19) runs the whole e2e suite through APP_<id>_E2E_ALL_RE; Playwright gets a default from its
+# config — a note names other e2e suites without it.
 set -uo pipefail
 ROOT="$(git rev-parse --show-toplevel 2>/dev/null)" || { echo "not inside a git repo"; exit 2; }
 cd "$ROOT" || exit 2
@@ -51,6 +54,16 @@ for app in ${SDLC_APPS:-}; do
       if [ "$p" = flutter ]; then add "APP_${app}_TEST_ALL_RE" "${pre}pubspec\\.(yaml|lock)\$"
       else add "APP_${app}_TEST_ALL_RE" "${pre}(package(-lock)?\\.json|pnpm-lock\\.yaml|yarn\\.lock|(jest|vite|vitest)\\.config\\.[cm]?[jt]s|tsconfig[^/]*\\.json${extra})\$"; fi
     fi
+  fi
+  # ── 0.19: G12 times the changed test files; a change to shared e2e setup runs the whole e2e suite ──
+  if [ -n "$t" ] && [ -z "$(ev "$app" TEST_TIMED)" ]; then case "$p" in jest|vitest) ;; *)
+    note "$app: G12 cannot time its tests (TEST_PARSER=${p:-exit}) — optional: APP_${app}_TEST_TIMED='<runs {files} one file at a time and writes a jest-style JSON report to {out}>'" ;; esac
+  fi
+  e="$(ev "$app" E2E)"
+  if [ -n "$e" ] && [ "${SDLC_E2E:-auto}" != off ] && [ -z "$(ev "$app" E2E_ALL_RE)" ]; then
+    case "$(ev "$app" E2E_PARSER)|$e" in "playwright|"*|"|"*playwright*) ;; *)
+      if [ "$d" = . ]; then pre='^'; else pre="^$d/"; fi
+      note "$app: optional — APP_${app}_E2E_ALL_RE='${pre}<folder of the e2e fixtures, helpers and global setup>/' runs the whole e2e suite when shared setup changes" ;; esac
   fi
   # ── 0.12: the agent starts the dev servers for e2e ──
   if [ "${SDLC_E2E:-auto}" != off ] && [ -z "$(ev "$app" START)" ] && ! is_mobile "$app"; then

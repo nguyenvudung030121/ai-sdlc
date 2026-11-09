@@ -28,6 +28,12 @@ and write `Project: <folder>` on the line under `VERDICT:` — that is how your 
 - `G5 (<app> · related tests — whole suite Ns > budget)` ran only the tests related to the changed files, because that app's suite is slower than `SDLC_SUITE_BUDGET`.
   If the diff can reach code that does not import them (DI wiring, config, global setup, shared fixtures) and no whole-suite run covers it, say so as a `[note]`
   with `--all-tests` as the follow-up — don't run tests yourself.
+- `G12 (<app>): <file> averages N ms/test …` measured the test files the diff adds or changes, one file at a time. A WARN on a file this diff wrote or made slower ⇒
+  should-fix naming the expensive part (the `core` checklist's should-fix items: real-time waits, queries polled over the whole rendered tree, more data than the AC needs);
+  a file the diff only touched ⇒ `[note]`. A G12 FAIL (a new file over twice the budget) is red like any FAIL.
+- `G10 (<app>): <spec> failed in the full run, passed alone` (e2e status `FLAKY`): the spec shares data with others or depends on their order. A spec — or the
+  fixture data it shares — that this diff wrote or changed ⇒ must-fix `[weak-test]` (e2e-specs checklist); otherwise a `[note]` naming the spec as a follow-up.
+  `G10 … only unit-test files changed` is a correct NA: the app under test is the base's.
 
 ## 2. Review scope — once per piece of code
 `bash ai-sdlc/bin/sdlc review status`:
@@ -45,7 +51,7 @@ When you finish: `bash ai-sdlc/bin/sdlc review mark PASS` or `… mark BLOCK` (a
 - `bash ai-sdlc/bin/sdlc specs` → read the listed specs. **Only `confirmed` specs can BLOCK** (behavior contradicting a rule the user confirmed). Missing records of rules the user stated
   or behavior the change altered ⇒ INFO; a recorded line with no source tag ⇒ INFO.
 - `bash ai-sdlc/bin/sdlc e2e status` (never run e2e yourself — it has side effects and needs servers). **BLOCK** when an applicable app is `MISSING`, `STALE`, `FAIL` or `NOTREADY` and the user did not waive;
-  `NOSPEC` is INFO (say if a changed user flow has no spec); `WAIVED` is INFO with the reason.
+  `NOSPEC` is INFO (say if a changed user flow has no spec); `WAIVED` is INFO with the reason; `FLAKY` as in section 1.
 - FULL level: the task `index.md`, `PROGRESS.md`, subtask files — ACs, RED evidence, data-state declarations.
 
 ### Correctness and test-quality pass (the part a machine cannot do)
@@ -82,7 +88,7 @@ VERDICT: PASS | BLOCK
 Project: <folder>   (only when your prompt names one)
 Machine gate: measured | cached (<time>) · G0 ok|red · FAIL n · WARN n
 Review scope: full | delta since <time> | unchanged
-e2e: <PASS|STALE|FAIL|NOTREADY|NOSPEC|WAIVED|NA per app>
+e2e: <PASS|FLAKY|STALE|FAIL|NOTREADY|NOSPEC|WAIVED|NA per app>
 Checklists applied: <names>
 Findings: <n> must-fix · <n> should-fix · <n> note
   <group> [<label>] · file:line · problem · fix hint   (must-fix first, then should-fix, then notes)

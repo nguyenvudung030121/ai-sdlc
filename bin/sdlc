@@ -21,7 +21,7 @@
 #   install-git-hooks         pre-commit (gate --fast) + pre-push (ready --push)
 #   doctor                    sanity-check config, commands, hooks and versions (core vs installed plugin)
 #   status                    where this branch stands: task, last gate, review, e2e, rules/specs (read-only)
-#   testdb plan|create <app>|run <app> -- <cmd>|migrate <app>|check|rows <app>   test database for e2e (rows: has it grown since create/refresh?); --int: the integration-test DB (Prisma apps; refresh: the user approves it in a prompt)
+#   testdb plan|create <app>|run <app> [--server] -- <cmd>|migrate <app>|check|rows <app>   test database for e2e (rows: has it grown since create/refresh?); --int: the integration-test DB (Prisma apps; refresh: the user approves it in a prompt)
 #   upgrade [--apply]         settings newer versions added that this project's config lacks (written only with --apply)
 #   log [--all] | log <user|agent> "<what>" ["<why>"]   decisions on this branch: what the user approved, what the agent decided alone
 #   perf detect|check|new|run|summary   on-demand performance measurement with k6 (/ai-sdlc:perf; never part of the gate)

@@ -2,10 +2,14 @@
 # Test databases for e2e and integration tests (Prisma apps). The only code that reads the app's env file: it prints URLs masked, never a password.
 #   testdb.sh plan                       per Prisma app: provider, where the URL comes from, dev DB (masked), the test DB(s) it would create
 #   testdb.sh create <app> [name]        create + migrate (+ seed) the test DB, write <dir>/.env.e2e, point e2e at it (sdlc.config.sh)
-#   testdb.sh run <app> [--dir <d>] [--] <cmd...>   run a command in the app dir (or <d>) with the test DB (e.g. the dev server for e2e) — the user starts servers
+#   testdb.sh run <app> [--dir <d>] [--server] [--] <cmd...>   run a command in the app dir (or <d>) with the test DB (e.g. the dev server for e2e).
+#                                        Only a server is recorded for `check`: the app's start command (APP_<id>_START, or the npm script `create`
+#                                        names; arguments after it allowed) or any command with --server (`e2e up` passes it). Any other command is
+#                                        a one-off (a script, a query) and leaves the server's record alone
 #   testdb.sh migrate <app>              apply the migrations the test DB lacks (none pending ⇒ nothing is applied); never wipes
-#   testdb.sh check [--ready] [app...]   exit 0 when each app's server was started with `testdb run` and is still running; also WARNs when the
-#                                        test DB has grown far past its size after create/refresh (see rows) — --ready: only the server check
+#   testdb.sh check [--ready] [app...]   exit 0 when each app's server was started with `testdb run` (by hand or by `sdlc e2e up`) and is still
+#                                        running; also WARNs when the test DB has grown far past its size after create/refresh (see rows) —
+#                                        --ready: only the server check
 #   testdb.sh rows <app>                 rows in the test DB now and right after the last create/refresh (postgres; recorded in ai-sdlc/.state/);
 #                                        WARN above max(3×, +5000) of that — specs or perf seeds leave data behind. Cannot count ⇒ says so, never fails
 #   testdb.sh refresh <app>              the user's call (the Bash hook asks them): wipe the test DB, migrate and seed again — logged
@@ -87,6 +91,20 @@ start_cmd() { # <app> → the npm script that starts its dev server
       && { printf 'npm run %s' "$s"; return; }
   done
   printf '<the command that starts %s>' "$1"
+}
+is_start_cmd() { # <app> <command line> → 0 when it is the app's start command (APP_<id>_START or start_cmd), arguments after it allowed
+  local s
+  for s in "$(ev "$1" START)" "$(start_cmd "$1")"; do
+    s="$(printf '%s' "$s" | tr -s ' ' | sed 's/^ //; s/ $//')"
+    case "$s" in ''|"<"*) continue ;; esac
+    case "$2" in "$s"|"$s "*) return 0 ;; esac
+  done
+  return 1
+}
+alive() { [ -n "$1" ] && kill -0 "$1" 2>/dev/null && ! ps -o stat= -p "$1" 2>/dev/null | grep -q '^Z'; }   # a killed, not yet reaped process is not alive
+up_server() { # <app> → the pid `sdlc e2e up` started on the test DB (record e2e-up.<app>, its log opens with run's line below), when alive
+  local pid; pid="$(cut -d'|' -f1 "$STATE/e2e-up.$1" 2>/dev/null)"
+  alive "$pid" && grep -qF "[sdlc testdb] $1 runs on the test DB (" "$STATE/e2e-up-$1.log" 2>/dev/null && printf '%s' "$pid"
 }
 resolve() { # <app> → sets SCHEMA PROVIDER VAR ENVF DEV_URL TEST_NAME TEST_URL TEST_ENV DVAR DEV_DIRECT TEST_DIRECT, or prints why not and returns 3
   local app="$1"
@@ -261,16 +279,19 @@ case "$sub" in
     exit 0 ;;
 
   run)
-    app="${1:?usage: testdb run <app> [--int] [--dir <d>] [--] <command...>}"; shift; RUN_DIR=""
+    app="${1:?usage: testdb run <app> [--int] [--dir <d>] [--server] [--] <command...>}"; shift; RUN_DIR=""; SERVER=0
     while [ $# -gt 0 ]; do
-      case "$1" in --dir) RUN_DIR="${2:?usage: testdb run $app --dir <d> -- <command...>}"; shift 2 ;; --) shift; break ;; *) break ;; esac
+      case "$1" in --dir) RUN_DIR="${2:?usage: testdb run $app --dir <d> -- <command...>}"; shift 2 ;; --server) SERVER=1; shift ;; --) shift; break ;; *) break ;; esac
     done
     [ $# -gt 0 ] || { echo "usage: testdb run $app -- <command...>"; exit 2; }
     f="$(adir "$app")/$ENV_NAME"; f="${f#./}"
     [ -f "$f" ] || { echo "no $LABEL for $app yet ($f) — /ai-sdlc:testdb, or: bash ai-sdlc/bin/sdlc testdb create $app$FLAG"; exit 3; }
+    # Only an e2e server is tracked (`check`, `e2e up`). A one-off command (a script, a query; integration tests) ends: recording it left
+    # `check` on a dead pid while the server still ran — G10 NOTREADY until `e2e down && e2e up`.
+    if [ "$PURPOSE" = e2e ] && { [ "$SERVER" = 1 ] || is_start_cmd "$app" "$*"; }; then
+      mkdir -p "$STATE" && printf '%s|%s\n' "$$" "$(date +%s)" > "$STATE/testdb-run.$app"
+    fi
     set -a; . "./$f"; set +a   # shellcheck source=/dev/null
-    # only an e2e server is tracked (`check`, `e2e up`); integration tests are a command that ends
-    [ "$PURPOSE" = int ] || { mkdir -p "$STATE" && printf '%s|%s\n' "$$" "$(date +%s)" > "$STATE/testdb-run.$app"; }
     echo "[sdlc testdb] $app runs on the $LABEL ($f): $*"
     cd "${RUN_DIR:-$(adir "$app")}" || exit 2
     exec "$@" ;;
@@ -298,8 +319,11 @@ case "$sub" in
       f="$(adir "$app")/$ENV_NAME"; f="${f#./}"
       if [ ! -f "$f" ]; then echo "$app: no test DB yet — /ai-sdlc:testdb"; rc=3; continue; fi
       pid="$(cut -d'|' -f1 "$STATE/testdb-run.$app" 2>/dev/null)"
-      if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null && ! ps -o stat= -p "$pid" 2>/dev/null | grep -q '^Z'; then echo "$app: running on the test DB (pid $pid)"
-      else echo "$app: not running on the test DB — stop the dev $app server, then: bash ai-sdlc/bin/sdlc testdb run $app -- $(start_cmd "$app")"; rc=3; fi
+      if alive "$pid"; then echo "$app: running on the test DB (pid $pid)"
+      # no live record (a one-off `testdb run` before 0.19.1 overwrote it, or a second start lost the port), yet the server `e2e up` started
+      # through `testdb run` still runs
+      elif pid="$(up_server "$app")"; then echo "$app: running on the test DB (pid $pid, started by sdlc e2e up)"
+      else echo "$app: not running on the test DB — stop the dev $app server, then: bash ai-sdlc/bin/sdlc testdb run $app -- $(start_cmd "$app") (another start command: run $app --server -- <it>)"; rc=3; fi
       [ "$READY_ONLY" = 1 ] || leak_warn "$app"
     done
     exit $rc ;;

@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.19.1 — 2026-11-09
+- **A one-off `testdb run` no longer hides the server running on the test DB.** In a project on 0.19.0, `sdlc testdb run backend -- node script.js`
+  (a script inspecting the test DB) wrote its own pid to `testdb-run.<app>` before it ran, as every e2e `testdb run` did. Once the script ended that
+  record pointed at a dead pid, and `testdb check --ready` (so `e2e check`, `e2e run` and G10) said NOTREADY "backend: not running on the test DB" while
+  `e2e up` said the backend it had started was running; only `e2e down && e2e up` cleared it. Now `run` records only a server: the app's start command
+  (`APP_<app>_START`, or the npm script `create` names — the documented `testdb run <app> -- npm run start:dev`, arguments after it allowed) or any
+  command given the new `--server` flag, which `e2e up` passes. Any other command is a one-off and leaves the record alone. Chosen over "never replace a
+  live record": that one would still record a one-off started when no server runs (`check` then calls a script a server while it lasts) and would skip
+  a server started while a long one-off still ran. A server started by hand with another command needs `--server`; `check`'s NOTREADY line says so.
+- **`testdb check` trusts `e2e up`'s own record.** When the `testdb-run` record is missing or dead but the pid in `e2e-up.<app>` is alive and its log
+  (`e2e-up-<app>.log`) opens with `testdb run`'s line for that app, the app is "running on the test DB (pid N, started by sdlc e2e up)". A record left
+  dead by 0.19.0 no longer needs `e2e down && e2e up`; a process in that record that was not started through `testdb run` does not count.
+- README › Test database, `docs/test-db.vi.md` and the `sdlc` / `testdb.sh` usage say which `testdb run` counts as the server and how to run a one-off
+  command.
+- Checks: `test-testdb` +13 (a one-off is never recorded, alone or next to a server started with the start command or by `e2e up`; `check --ready` and
+  `e2e check` stay ready after it; the start command and `--server` are recorded; a dead record next to `e2e up`'s test-DB server is running; a dead
+  record with no server, or `e2e up`'s process not on the test DB, is not) — 9 fail on 0.19.0, the other 4 guard behavior that held.
+
 ## 0.19.0 — 2026-11-09
 - **G12 TEST SPEED: slow test files are measured, not discovered on CI.** In a project, rendered-component tests took ~2 s per test on CI; a profile put
   33–74 % of each file in accessible-name queries over the whole rendered tree and up to 34 % in real 250/300 ms debounce waits. Nothing in the workflow

@@ -59,6 +59,7 @@ bash ai-sdlc/bin/sdlc testdb create backend            # hoặc: create backend 
 | Bật tay (khi muốn tự test) | `bash ai-sdlc/bin/sdlc e2e up` |
 | Quay lại phát triển trên DB dev | `bash ai-sdlc/bin/sdlc e2e down`, rồi bật backend như bình thường |
 | Kiểm tra backend có đang ở DB test không | `bash ai-sdlc/bin/sdlc testdb check` |
+| Chạy một lệnh một lần trên DB test (script, truy vấn) | `bash ai-sdlc/bin/sdlc testdb run backend -- node script.js`. Lệnh này không được tính là server: `testdb check` vẫn thấy server đang chạy. Bật server bằng lệnh khác lệnh start của app: thêm `--server` (`testdb run backend --server -- <lệnh>`) |
 | Dữ liệu test bị rác, muốn làm sạch | nhắn agent "làm sạch DB test": agent chạy `sdlc testdb refresh backend`, bạn bấm **Yes** ở hộp xác nhận (xoá, migrate và seed lại DB test; có ghi log) |
 | Sau khi pull migration mới | không cần làm gì: `sdlc e2e up` tự áp các migration còn thiếu trước khi bật server (không xoá dữ liệu). Làm tay: `bash ai-sdlc/bin/sdlc testdb migrate backend` |
 

@@ -233,7 +233,7 @@ up_app() { # <app> → 0 already running · 10 started now · 3 cannot (prints w
     # All of a refusal is shown: its last line alone hid how to fix it (a stale test env file ⇒ `testdb create` rewrites it).
     out="$(bash "$CORE/gate/testdb.sh" migrate "$app" 2>&1)" || { echo "$app: test DB migrations not applied:"; printf '%s\n' "$out" | sed '/^[[:space:]]*$/d; s/^/    /'; }
     case "$out" in *"pending migrations applied"*) echo "$out" ;; esac
-    cmd="bash \"$CORE/gate/testdb.sh\" run $app -- $cmd"; dir="$ROOT"   # testdb run loads <dir>/.env.e2e and changes into the app dir itself
+    cmd="bash \"$CORE/gate/testdb.sh\" run $app --server -- $cmd"; dir="$ROOT"   # testdb run loads <dir>/.env.e2e, records the server, changes into the app dir
   elif [ -n "$url" ] && answers "$url"; then echo "$app: running ($url)"; return 0
   fi
   # Its own process group, deaf to SIGHUP (like nohup): it outlives this command, and `down` stops the whole group.

@@ -133,14 +133,39 @@ cd "$R"
 git checkout -qb feat/x && echo "y" >> web/a.ts
 out="$(bash "$CORE/bin/sdlc" e2e check 2>&1)"; ec=$?
 check "e2e is not ready until the backend runs on the test DB" 3 'backend: not running on the test DB' "$ec" "$out"
-bash "$CORE/gate/testdb.sh" run backend -- bash -c 'printf "%s" "$DATABASE_URL" > "'"$T"'/seen"; sleep 30' >/dev/null 2>&1 &
-sleep 1
-check "run gives the command the test DB" 0 'localhost:5432/shop_e2e' 0 "$(cat "$T/seen" 2>/dev/null)"
+# A one-off command on the test DB (a script, a query) is no server: it is never recorded as one.
+out="$(bash "$CORE/gate/testdb.sh" run backend -- bash -c 'printf "%s" "$DATABASE_URL"' 2>&1)"; ec=$?
+check "run gives the command the test DB" 0 'localhost:5432/shop_e2e' "$ec" "$out"
+[ -f ai-sdlc/.state/testdb-run.backend ] && { echo "FAIL  a one-off run was recorded as the e2e server"; rc=1; } || echo "PASS  a one-off run is not recorded as the e2e server"
+out="$(bash "$CORE/gate/testdb.sh" check --ready backend 2>&1)"; ec=$?
+check "check: a one-off run that ended is no server on the test DB" 3 'backend: not running on the test DB .*\(another start command: run backend --server -- <it>\)' "$ec" "$out"
+# The documented manual flow: the app's start command (here a stand-in npm) is recorded as the server.
+mkdir -p "$T/npmbin" && cat > "$T/npmbin/npm" <<'EOF2'
+#!/usr/bin/env bash
+printf '%s|%s' "$*" "$DATABASE_URL" > "$SEEN"; exec sleep 30
+EOF2
+chmod +x "$T/npmbin/npm"
+SEEN="$T/seen" PATH="$T/npmbin:$PATH" bash "$CORE/gate/testdb.sh" run backend -- npm run start:dev >/dev/null 2>&1 & npid=$!
+for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do [ -s "$T/seen" ] && break; sleep 0.5; done
+check "run gives the start command the test DB" 0 '^run start:dev\|.*localhost:5432/shop_e2e' 0 "$(cat "$T/seen" 2>/dev/null)"
+out="$(bash "$CORE/gate/testdb.sh" check backend 2>&1)"; ec=$?
+check "run records the app's start command as the server on the test DB" 0 '^backend: running on the test DB \(pid [0-9]+\)$' "$ec" "$out"
+spid="$(cut -d'|' -f1 ai-sdlc/.state/testdb-run.backend)"
+out="$(bash "$CORE/gate/testdb.sh" run backend -- node -e 'process.exit(0)' 2>&1)"; ec=$?
+check "a one-off run while the server runs leaves its record alone" 0 "^$spid\\|" 0 "$(cat ai-sdlc/.state/testdb-run.backend)"
+out="$(bash "$CORE/gate/testdb.sh" check --ready backend 2>&1)"; ec=$?
+check "check --ready: the server still runs after a one-off run ended" 0 "^backend: running on the test DB \\(pid $spid\\)\$" "$ec" "$out"
 out="$(bash "$CORE/bin/sdlc" e2e check 2>&1)"; ec=$?
 check "e2e is ready while the backend runs on the test DB" 0 'ready \(web\)' "$ec" "$out"
-kill "$(cut -d'|' -f1 ai-sdlc/.state/testdb-run.backend)" 2>/dev/null; sleep 1
+kill "$spid" 2>/dev/null; wait "$npid" 2>/dev/null
 out="$(bash "$CORE/gate/testdb.sh" check 2>&1)"; ec=$?
 check "check fails once that server stopped" 3 'not running on the test DB' "$ec" "$out"
+# Another start command: --server records it.
+bash "$CORE/gate/testdb.sh" run backend --server -- bash -c 'exec sleep 30' >/dev/null 2>&1 & npid=$!
+for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do bash "$CORE/gate/testdb.sh" check --ready backend >/dev/null 2>&1 && break; sleep 0.5; done
+out="$(bash "$CORE/gate/testdb.sh" check --ready backend 2>&1)"; ec=$?
+check "run --server records any command as the server" 0 '^backend: running on the test DB \(pid [0-9]+\)$' "$ec" "$out"
+kill "$(cut -d'|' -f1 ai-sdlc/.state/testdb-run.backend)" 2>/dev/null; wait "$npid" 2>/dev/null
 
 # e2e up/down: the agent starts the dev servers itself (SDLC_E2E_START=agent); a test-DB app goes through `testdb run`.
 check "create records the start command" 0 '^APP_backend_START="npm run start:dev"$' 0 "$(cat ai-sdlc/sdlc.config.sh)"
@@ -175,13 +200,33 @@ if [ "$ec" != 0 ]; then   # diagnostics for CI: what runs, and what a plain prob
 fi
 check "e2e up waits until the servers answer" 0 'web: up \(http://127.0.0.1:18731\)' "$ec" "$out"
 out="$(bash "$CORE/gate/testdb.sh" check backend 2>&1)"; ec=$?
-check "the backend started by e2e up runs on the test DB" 0 'backend: running on the test DB' "$ec" "$out"
+check "the backend started by e2e up runs on the test DB" 0 '^backend: running on the test DB \(pid [0-9]+\)$' "$ec" "$out"
+# A one-off command (seen in a project: a node script inspecting the test DB) while e2e up's server runs: G10 must still see that server.
+bash "$CORE/gate/testdb.sh" run backend -- node -e 'process.exit(0)' >/dev/null 2>&1
+out="$(bash "$CORE/bin/sdlc" e2e check 2>&1)"; ec=$?
+check "e2e is still ready after a one-off run next to e2e up's server" 0 'ready \(web\)' "$ec" "$out"
+not_in "e2e check names no backend problem after that one-off run" 'backend: not running' "$out"
+# A record a one-off run left on a dead pid (core 0.19.0): e2e up's own record of its test-DB server still counts.
+bash -c 'exit 0' & dpid=$!; wait "$dpid"
+printf '%s|%s\n' "$dpid" "$(date +%s)" > ai-sdlc/.state/testdb-run.backend
+out="$(bash "$CORE/gate/testdb.sh" check --ready backend 2>&1)"; ec=$?
+check "check: a dead record, but e2e up's server runs on the test DB" 0 '^backend: running on the test DB \(pid [0-9]+, started by sdlc e2e up\)$' "$ec" "$out"
+out="$(bash "$CORE/bin/sdlc" e2e check 2>&1)"; ec=$?
+check "e2e is ready with a dead record next to e2e up's server" 0 'ready \(web\)' "$ec" "$out"
 out="$(bash "$CORE/bin/sdlc" e2e up 2>&1)"; ec=$?
 check "e2e up again starts nothing twice" 0 'web: running \(started by sdlc e2e up' "$ec" "$out"
 check "the agent's start is in the decision log" 0 'agent .*started the servers for e2e: backend web' 0 "$(bash "$CORE/bin/sdlc" log 2>&1)"
 out="$(bash "$CORE/bin/sdlc" e2e down 2>&1)"; ec=$?
 check "e2e down stops what up started" 0 'backend: stopped.*' "$ec" "$out"
 sleep 1; curl -s -m 2 "http://127.0.0.1:$PW" >/dev/null 2>&1 && { echo "FAIL  web still answers after e2e down"; rc=1; } || echo "PASS  nothing answers after e2e down"
+out="$(bash "$CORE/gate/testdb.sh" check --ready backend 2>&1)"; ec=$?
+check "check: a dead record and no server up is not running" 3 '^backend: not running on the test DB' "$ec" "$out"
+# A live process in e2e up's record that was not started through `testdb run` (no test DB) does not count.
+sleep 30 & lpid=$!
+printf '%s|%s\n' "$lpid" "$(date +%s)" > ai-sdlc/.state/e2e-up.backend; echo "listening on 18732" > ai-sdlc/.state/e2e-up-backend.log
+out="$(bash "$CORE/gate/testdb.sh" check --ready backend 2>&1)"; ec=$?
+check "check: e2e up's server that is not on the test DB does not count" 3 '^backend: not running on the test DB' "$ec" "$out"
+kill "$lpid" 2>/dev/null; wait "$lpid" 2>/dev/null; rm -f ai-sdlc/.state/e2e-up.backend ai-sdlc/.state/e2e-up-backend.log
 # A dev server (not on the test DB) holding the backend port: up says so instead of starting a second one.
 (cd backend && exec python3 "$T/srv.py" $PB >/dev/null 2>&1) & devpid=$!
 for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do curl -s -m 2 -o /dev/null "http://127.0.0.1:$PB" && break; sleep 0.5; done   # python starts slowly on macOS

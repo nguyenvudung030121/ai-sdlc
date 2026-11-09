@@ -100,6 +100,8 @@ postgresql, mysql, sqlite, sqlserver, cockroachdb). Init offers it; an existing 
   (`SDLC_TESTDB_HOSTS` adds test servers) and a name equal to the dev DB.
 - `sdlc testdb run <app> -- npm run start:dev` — runs a server on the test DB, on its usual port; `e2e check` (and so G10) is NOTREADY until a server
   started this way runs. `create` also writes `APP_<app>_START` and `SDLC_E2E_START=agent`, so the gate does this itself (`sdlc e2e up`). Back to development: `sdlc e2e down`.
+  Only the app's start command (`APP_<app>_START` or that npm script, arguments allowed) or a command given `--server` counts as the server; any other
+  command (`sdlc testdb run <app> -- node script.js`) is a one-off on the test DB and leaves the server's record alone.
 - `sdlc testdb refresh <app>` — wipe, migrate and seed the test DB again (the user approves it in a prompt; logged).
 - `sdlc testdb rows <app>` — postgres: the rows in the test DB now and right after the last `create`/`refresh` (recorded then). Above max(3×, +5000) it WARNs —
   specs or perf seeds leave data behind; `testdb check` and the end of every `e2e run` say the same. Cannot count ⇒ says nothing there.

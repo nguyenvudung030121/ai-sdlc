@@ -20,8 +20,17 @@ TYPE_RE = re.compile(r"\b(tsc|dart analyze|flutter analyze|compile\w*Kotlin|mypy
 LINT_RE = re.compile(r"\b(eslint|ktlint|detekt|swiftlint|ruff|flake8)\b")
 GATE_RE = re.compile(r"sdlc\s+gate|sdlc-gate\.sh")
 E2E_RE = re.compile(r"\b(playwright test|test:e2e|connected\w*AndroidTest|integration_test|maestro test|sdlc\s+e2e\s+run)\b")
-DIRTY_BASH = re.compile(r"<<\s*['\"]?\w+|(^|[^2&>0-9])>{1,2}\s*[^&\s]|\bsed -i|\btee\b|\bcp \b|\bmv \b|\brm \b|\bgit (checkout|switch|stash|reset|merge|rebase|apply|restore|pull|add|commit)\b|\bnpm (i|install|ci)\b|prisma (generate|migrate)")
+DIRTY_BASH = re.compile(r"<<\s*['\"]?\w+|(^|[^2&>0-9])>{1,2}\s*(?!/dev/null)[^&\s]|\bsed -i|\btee\b|\bcp \b|\bmv \b|\brm \b|\bgit (checkout|switch|stash|reset|merge|rebase|apply|restore|pull|add|commit)\b|\bnpm (i|install|ci)\b|prisma (generate|migrate)")
 EDIT_TOOLS = {"Edit", "Write", "MultiEdit", "NotebookEdit"}
+CHECKS = (("gate", GATE_RE), ("e2e", E2E_RE), ("test", TEST_RE), ("typecheck", TYPE_RE), ("lint", LINT_RE))   # one kind per command, first wins
+# A command counts as a check only where a runner starts one of its segments: `cat vitest.config.ts`, `grep -E "jest|vitest"` or a
+# heredoc that writes a .spec.ts file mention a runner but run nothing. Heredoc bodies are file content, never commands.
+HEREDOC = re.compile(r"<<-?[ \t]*(['\"]?)(\w+)\1([^\n]*)\n(?:.*?\n)?[ \t]*\2[ \t]*(?=\n|$)", re.S)
+QUOTED = re.compile(r"\"(?:[^\"\\]|\\.)*\"|'[^']*'")
+SEGMENT_SEP = re.compile(r"&&|\|\||[;|\n(){}]")
+ENV_ASSIGN = re.compile(r"^(\w+=\S*\s+)+")
+WRAPPER = re.compile(r"^(?:(?:npx|bunx|pnpm\s+(?:exec|dlx)|yarn\s+(?:exec|dlx)|time|env|exec|command|nohup|bash|sh|zsh|timeout\s+\S+|python3?\s+-m)\s+(?:-{1,2}[\w-]+(?:=\S+)?\s+)*)+")
+RUNNER_HEAD = re.compile(r"(jest|vitest|node|pytest|flutter|dart|xcodebuild|mvn|npm|pnpm|yarn|bun|gradlew|tsc|mypy|eslint|ktlint|detekt|swiftlint|ruff|flake8|playwright|maestro|sdlc|sdlc-gate\.sh)\b")
 
 
 def ts(s):
@@ -30,8 +39,31 @@ def ts(s):
 
 def norm_cmd(c):
     c = re.sub(r"\s*2>&1", "", c)
-    c = re.sub(r"\s*\|\s*(tail|head|grep|cut|wc|tee)\b[^|;&]*", "", c)
+    # a filter on the output (quoted arguments included) does not make it another run: `jest a | grep "✓|✕"` = `jest a | grep Expected`
+    c = re.sub(r"\s*\|\s*(tail|head|grep|cut|wc|tee|sed|awk|sort|uniq)\b(?:\"(?:[^\"\\]|\\.)*\"|'[^']*'|[^|;&'\"])*", "", c)
     return re.sub(r"\s+", " ", c).strip()
+
+
+def segment_head(seg):
+    s = WRAPPER.sub("", ENV_ASSIGN.sub("", seg.strip()))
+    tok = s.split(" ", 1)
+    return os.path.basename(tok[0]) + (" " + tok[1] if len(tok) > 1 else "")
+
+
+def classify(command):
+    """(check kind or None, wrote before the check, wrote after it, command without heredoc bodies) for one Bash command."""
+    cmd = HEREDOC.sub(r"<<\2\3", command)
+    order = [k for k, _ in CHECKS]
+    kind, before, after = None, False, False
+    for seg in SEGMENT_SEP.split(QUOTED.sub("''", cmd)):
+        found = next((k for k, rx in CHECKS if rx.search(seg)), None) if RUNNER_HEAD.match(segment_head(seg)) else None
+        if found:
+            if kind is None or order.index(found) < order.index(kind):
+                kind = found
+        elif DIRTY_BASH.search(seg):
+            after = after or bool(kind)
+            before = before or not kind
+    return kind, before, after, cmd
 
 
 def project_dir(path):
@@ -134,20 +166,11 @@ def analyze(session_file, since=None, until=None):
         elif n == "Bash" and (("doesn't want to proceed" in res) or ("tool use was rejected" in res) or ("hook error" in res and "[ai-sdlc]" in res)):
             kinds["not_run"] += 1      # rejected by the user or denied by a hook: it never executed
         elif n == "Bash":
-            c = e["input"].get("command", "")
+            cat, wrote_before, wrote_after, c = classify(e["input"].get("command", ""))
             if "git commit" in c:
                 kinds["commits"] += 1
-            cat = None
-            if GATE_RE.search(c):
-                cat = "gate"
-            elif E2E_RE.search(c):
-                cat = "e2e"
-            elif TEST_RE.search(c):
-                cat = "test"
-            elif TYPE_RE.search(c):
-                cat = "typecheck"
-            elif LINT_RE.search(c):
-                cat = "lint"
+            if wrote_before:           # `sed -i … && npx jest`: the run sees new code, it is not a repeat
+                seen_since_edit.clear(); cat_since_write.clear()
             if cat:
                 kinds[cat] += 1
                 if cat_since_write.get(cat) and cat != "e2e":
@@ -159,9 +182,9 @@ def analyze(session_file, since=None, until=None):
                 if key in seen_since_edit and "cached" not in res:
                     redundant += 1
                     if len(red_examples) < 4:
-                        red_examples.append(key[1][:70] + (" [subagent]" if e["sub"] else ""))
+                        red_examples.append(re.sub(r"^cd \S+ && ", "", key[1])[:70] + (" [subagent]" if e["sub"] else ""))
                 seen_since_edit[key] = True
-            if DIRTY_BASH.search(c) and not cat:
+            if wrote_after:
                 seen_since_edit.clear(); cat_since_write.clear()
 
     ctx_main = [v for v, s in first_ctx.values() if not s]

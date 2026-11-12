@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.20.1 — 2026-11-12
+- **`sdlc report` counts checks only where a runner actually runs.** On 0.20.0 any Bash command that mentioned a runner was a check: a heredoc
+  writing a `.spec.ts` file (`cat >> a.spec.ts <<'EOF' … jest …`), `python3 - <<'EOF'` edits of a test file, `cat vitest.config.ts`,
+  `grep -E "jest|vitest"`. Those counted as test runs and, being "checks", did not reset the since-last-write state, so on a real session
+  REPEATS read 36 where 13 were re-runs. Now heredoc bodies are dropped, quoted text is ignored, and a command is a check only where
+  a runner (after `cd …&&`, env assignments, `npx`/`bash`/`python3 -m`/`timeout`, a path such as `./gradlew` or `ai-sdlc/bin/sdlc`) starts a
+  segment. A write before the run in the same command (`sed -i … && npx vitest run …`) makes it a fresh run; a write after it resets
+  for the next one; `> /dev/null` is not a write. Two runs that differ only in the filter on their output (`| grep "✓|✕"` vs
+  `| grep Expected`, quoted pipes included; `sed`, `awk`, `sort`, `uniq` added to the filters) are the same command. Examples drop a
+  leading `cd <dir> &&`. New `tools/test-report.py` (CI step) checks the counting.
+
 ## 0.20.0 — 2026-11-09
 - **G12 TEST SPEED times Flutter and Gradle (Android/JVM) tests, and any runner that writes JUnit XML.** On 0.19 a mobile app got
   `SKIP G12 (<app>): no duration report for flutter|exit`: only vitest/jest had a default and `APP_<id>_TEST_TIMED` had to write jest-style JSON.

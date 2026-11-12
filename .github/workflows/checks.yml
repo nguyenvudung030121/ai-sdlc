@@ -40,6 +40,8 @@ jobs:
         run: python3 evals/run.py dry-run all
       - name: Release rule checker (tools/check-version.sh)
         run: bash tools/test-release.sh
+      - name: Session report counting (tools/session_report.py)
+        run: python3 tools/test-report.py
 
   # Release rule: every PR ships a new version (CLAUDE.md). Users only receive a change whose version moved.
   version:

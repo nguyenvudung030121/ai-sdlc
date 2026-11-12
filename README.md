@@ -30,7 +30,7 @@ plan (intake) → test (RED) → implement (GREEN/EDGE) → verify (gate) → re
 | `bin/sdlc` | dispatcher called through each project's `ai-sdlc/bin/sdlc` shim |
 | `pr/bitbucket.sh` | the only Bitbucket API client (token from `.env.sdlc`) |
 | `templates/` | project adapter, task folder, `rules/`, `specs/` and `perf/` (module file, k6 http/browser scenarios) templates |
-| `tools/` | `session_report.py` — measures real sessions (`sdlc report`) · `lint-shell.sh`, `test-gate.sh`, `test-hooks.sh`, `test-perf.sh`, `test-testdb.sh` — checks for the core's own scripts · `check-version.sh` (+ `test-release.sh`) — the release rule CI applies to PRs |
+| `tools/` | `session_report.py` — measures real sessions (`sdlc report`; checked by `test-report.py`) · `lint-shell.sh`, `test-gate.sh`, `test-hooks.sh`, `test-perf.sh`, `test-testdb.sh` — checks for the core's own scripts · `check-version.sh` (+ `test-release.sh`) — the release rule CI applies to PRs |
 | `evals/` | `run.py` automated behaviour evals + `scenarios.md` (manual checklist) |
 
 ## Install (per project, local scope)

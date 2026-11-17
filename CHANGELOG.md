@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.20.2 — 2026-11-17
+- **`/ai-sdlc:init` detects every app of a monorepo that holds a Flutter workspace.** `skills/init/scripts/detect.sh` looped over the
+  Flutter dirs with the same variable as the main loop, so once any `pubspec.yaml` existed, every app after it took the last Flutter dir's
+  name: a repo with `backend/` (NestJS), `frontend/` (Vue) and a melos workspace `mobile/` printed a single
+  `app: ./mobile/shared kind=scripts-only` line. Each app now keeps its own dir. The script also exited 1 on any repo without `ai-sdlc/`
+  (its last line was `[ -d ai-sdlc ] && …`); it exits 0. New checks in `tools/test-gate.sh`.
+
 ## 0.20.1 — 2026-11-12
 - **`sdlc report` counts checks only where a runner actually runs.** On 0.20.0 any Bash command that mentioned a runner was a check: a heredoc
   writing a `.spec.ts` file (`cat >> a.spec.ts <<'EOF' … jest …`), `python3 - <<'EOF'` edits of a test file, `cat vitest.config.ts`,

@@ -998,4 +998,18 @@ rm -r web/support; echo "export const fixture = 3" > web/e2e/fixture.ts
 out="$(bash "$CORE/bin/sdlc" e2e plan 2>&1)"; ec=$?
 check "APP_<id>_E2E_ALL_RE replaces the Playwright default" 0 'specs: none cover these files' "$ec" "$out"
 
+# init's detect.sh on a monorepo with a Flutter workspace: every app keeps its own dir (a Flutter package once overwrote the loop's dir)
+D="$T/detect" && mkdir -p "$D/backend" "$D/frontend" "$D/mobile/app" "$D/mobile/shared" && cd "$D" && git init -q -b main .
+printf '{"name":"b","dependencies":{"@nestjs/core":"10"}}\n' > backend/package.json
+printf '{"name":"f","dependencies":{"vue":"3"}}\n' > frontend/package.json
+printf 'name: root\n' > mobile/pubspec.yaml; printf 'name: app\n' > mobile/app/pubspec.yaml; printf 'name: shared\n' > mobile/shared/pubspec.yaml
+printf '{"name":"s","scripts":{"x":"y"}}\n' > mobile/shared/package.json
+git add -A && git -c user.email=t@t -c user.name=t commit -qm apps
+out="$(bash "$CORE/skills/init/scripts/detect.sh" 2>&1)"; ec=$?
+check "detect: a node app next to Flutter packages keeps its own dir" 0 '^app: backend kind=node .*dep:@nestjs/core' "$ec" "$out"
+check "detect: every node app is listed" 0 '^app: frontend kind=node' "$ec" "$out"
+check "detect: the Flutter workspace root is the Flutter app" 0 '^app: mobile kind=flutter' "$ec" "$out"
+n="$(printf '%s\n' "$out" | grep -c '^app: .*mobile/')"
+check "detect: nothing inside the Flutter workspace is listed as another app" 0 '^0$' 0 "$n"
+
 exit $rc

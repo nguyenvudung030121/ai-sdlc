@@ -17,7 +17,7 @@ FLUTTER_DIRS=""
 CANDIDATES="$(find . -maxdepth 3 \( -name node_modules -o -name .git -o -name build -o -name Pods -o -name .dart_tool -o -name ai-sdlc \) -prune -o \
   \( -name package.json -o -name pubspec.yaml -o -name gradlew -o -name Podfile -o -name '*.xcodeproj' -o -name Package.swift \) -print 2>/dev/null | sort)"
 for f in $(printf '%s\n' "$CANDIDATES" | grep 'pubspec.yaml$'); do FLUTTER_DIRS="$FLUTTER_DIRS $(dirname "$f")"; done
-under_flutter() { for d in $FLUTTER_DIRS; do case "$1" in "$d"/*) return 0 ;; esac; done; return 1; }
+under_flutter() { local fd; for fd in $FLUTTER_DIRS; do case "$1" in "$fd"/*) return 0 ;; esac; done; return 1; }   # local: the loop below owns d
 
 SEEN=""
 while IFS= read -r f; do
@@ -72,4 +72,5 @@ if [ -f CLAUDE.md ]; then
   done
   echo "CLAUDE.md auto-load ≈ ${total} bytes (~$((total/4)) tokens) imports:${imports:- none}"
 fi
-[ -d ai-sdlc ] && echo "existing ai-sdlc/: $(ls ai-sdlc | tr '\n' ' ')"
+if [ -d ai-sdlc ]; then echo "existing ai-sdlc/: $(ls ai-sdlc | tr '\n' ' ')"; fi   # not `&&`: a repo without ai-sdlc/ is no failure
+exit 0

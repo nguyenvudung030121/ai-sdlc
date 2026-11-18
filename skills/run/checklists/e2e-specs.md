@@ -6,7 +6,8 @@ BLOCK if the diff adds or changes an e2e spec that:
 - Finds elements by layout or styling (CSS classes, XPath, nth-child, coordinates) where a test id, accessibility id or role + name is possible.
 - Depends on another test's data or order, or on rows already in the database — each test creates or seeds what it needs.
 - Leaves data behind: what a spec creates is removed in a teardown that runs even when the test fails (`afterEach`/`afterAll`, `finally`, `tearDown`),
-  and that teardown checks its responses (a delete that fails silently leaves rows every later run reads).
+  and that teardown checks its responses (a delete that fails silently leaves rows every later run reads). A test DB reset before each run
+  (`SDLC_TESTDB_RESET=run`) does not replace it: the specs of one run share that DB, in parallel.
 - Changes shared fixture data other specs read in parallel (the project's active sprint, the fixture user, a shared account or its settings) — it creates its own.
 - Puts bulk data (hundreds of rows, a "long list" case) into a shared container — bulk data goes into its own project/account/sprint, removed afterwards.
 - Is skipped, quarantined or given retries to turn green (`test.skip`, `test.fixme`, `@Ignore`, `skip:`, `retries`) — a flaky spec is a bug to fix, not to hide.

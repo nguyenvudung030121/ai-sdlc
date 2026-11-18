@@ -14,8 +14,9 @@ never write SQL or run prisma against a database by hand.
    Already "set up" ⇒ go to step 5.
 2. **ASK** — one AskUserQuestion, in the user's language: create the test database `<name>` on `<host>` for `<app>`? It is created and migrated from the
    project's migrations and seeded if there is a seed script; the dev database is not touched. Options: create it (recommended) · another name · keep using the dev DB.
-   Keep ⇒ stop; nothing changes. (Init asks this question itself and then continues at step 3.)
-3. **CREATE** — `bash ai-sdlc/bin/sdlc testdb create <app> [name]`. It refuses a non-local host or a name equal to the dev DB — report that, don't work around it.
+   Keep ⇒ stop; nothing changes. (Init asks this question itself and then continues at step 3.) PostgreSQL: a second question in the same call —
+   start every e2e run on a fresh copy of it? (recommended: what one run leaves cannot break the next; the server on it restarts each run, a few seconds).
+3. **CREATE** — `bash ai-sdlc/bin/sdlc testdb create <app> [name]`; a fresh copy each run ⇒ also set `SDLC_TESTDB_RESET="run"` in `ai-sdlc/sdlc.config.sh`. It refuses a non-local host or a name equal to the dev DB — report that, don't work around it.
    It fails (database server down, a migration error) ⇒ show its lines, say what the user must fix, stop with NEEDS_HUMAN. "no seed script" ⇒ tell the user
    the e2e setup must create the data it needs.
 4. **RECORD** — a decision row in `ai-sdlc/project.md` (`SD-n | <date> | e2e runs on the test database <name> (<app>/.env.e2e); the gate starts them for e2e with sdlc e2e up`)
@@ -23,7 +24,12 @@ never write SQL or run prisma against a database by hand.
 5. **TELL** the user how it runs from now on (`create` wrote `APP_<app>_START` and `SDLC_E2E_START=agent` unless they were set):
    - at VERIFY the gate starts `<app>` on the test DB by itself (`sdlc e2e up`, same port as dev) — only a dev server already holding that port must be stopped first
    - back to development: `sdlc e2e down`, then start the server as usual
+   - `SDLC_TESTDB_RESET=run`: before each e2e run the gate stops that server, makes the test DB a fresh copy of its template `<name>_tpl` (`sdlc testdb reset`;
+     built once by migrate + seed, then only migrated) and starts the server again. Something else still connected (a DB client, a server they started) ⇒ a WARN,
+     e2e runs on the DB as it is. Specs still remove what they create: the specs of one run share the copy
+   - a server `sdlc e2e up` started restarts by itself once the app's code changed (`APP_<app>_START_RELOADS=yes` for a watch-mode command it does not recognize)
    - test data piled up: `sdlc testdb refresh <app>` wipes, migrates and seeds the test DB again — you run it when they ask; they approve it in a prompt.
+     PostgreSQL drops and creates it again (it also drops the template): stop the server on it first (`sdlc e2e down`).
      `create`/`refresh` record the DB's row count; `sdlc testdb rows <app>`, `testdb check` and the end of every e2e run WARN when it grew past
      max(3×, +5000) — a spec or a perf seed leaves data behind: find it before refreshing
 6. **CHECK** — `bash ai-sdlc/bin/sdlc e2e up` then `bash ai-sdlc/bin/sdlc e2e check`; a port held by the dev server ⇒ ask the user to stop it and try again.

@@ -8,16 +8,23 @@
 #                                        a one-off (a script, a query) and leaves the server's record alone
 #   testdb.sh migrate <app>              apply the migrations the test DB lacks (none pending ⇒ nothing is applied); never wipes
 #   testdb.sh check [--ready] [app...]   exit 0 when each app's server was started with `testdb run` (by hand or by `sdlc e2e up`) and is still
-#                                        running; also WARNs when the test DB has grown far past its size after create/refresh (see rows) —
+#                                        running; also WARNs when the test DB has grown far past its size after create/refresh/reset (see rows) —
 #                                        --ready: only the server check
-#   testdb.sh rows <app>                 rows in the test DB now and right after the last create/refresh (postgres; recorded in ai-sdlc/.state/);
+#   testdb.sh rows <app>                 rows in the test DB now and right after the last create/refresh/reset (postgres; recorded in ai-sdlc/.state/);
 #                                        WARN above max(3×, +5000) of that — specs or perf seeds leave data behind. Cannot count ⇒ says so, never fails
-#   testdb.sh refresh <app>              the user's call (the Bash hook asks them): wipe the test DB, migrate and seed again — logged
+#   testdb.sh refresh <app>              the user's call (the Bash hook asks them): wipe the test DB, migrate and seed again — logged. Postgres: the DB is
+#                                        dropped and created again (refused while anything is connected to it), and the template is dropped, so the next
+#                                        reset builds it again from the migrations and the seed
+#   testdb.sh reset <app>                Postgres: the e2e test DB becomes a fresh copy of the template <test db>_tpl — `e2e run` calls it before the specs
+#                                        when SDLC_TESTDB_RESET=run (by hand the Bash hook asks). The template is built once (migrate + seed), then only
+#                                        migrated (pending). Refused while anything is connected to the test DB (stop its server first: e2e run stops the
+#                                        one `e2e up` started)
 #   --int (create/run/migrate/refresh/rows)  the app's integration-test DB instead: <dev db>_int in <dir>/.env.int — apart from e2e, so the two never share rows
 # Config: SDLC_TESTDB_APPS (apps whose server must run on the test DB for e2e) · SDLC_TESTDB_HOSTS (extra hosts allowed besides localhost) ·
-#   APP_<id>_DB_ENV_FILE (env file holding the dev URL, default <dir>/.env) · APP_<id>_TESTDB_NAME (default <dev db>_e2e) ·
-#   APP_<id>_INT_TESTDB_NAME (default <dev db>_int) · PRISMA_SCHEMA.
-# Never touches a database on a non-local host, never one named like the dev DB, never drops anything except through `refresh`.
+#   SDLC_TESTDB_RESET (run: e2e resets the test DB before each run) · APP_<id>_DB_ENV_FILE (env file holding the dev URL, default <dir>/.env) ·
+#   APP_<id>_TESTDB_NAME (default <dev db>_e2e) · APP_<id>_TESTDB_TEMPLATE_NAME (default <test db>_tpl) · APP_<id>_INT_TESTDB_NAME (default <dev db>_int) ·
+#   PRISMA_SCHEMA.
+# Never touches a database on a non-local host, never one named like the dev DB, never drops anything except through `refresh` and `reset`.
 # Exit: 0 ok · 1 failed · 2 usage/config · 3 not ready / not supported
 set -uo pipefail
 ROOT="$(git rev-parse --show-toplevel 2>/dev/null)" || { echo "not inside a git repo"; exit 2; }
@@ -127,13 +134,14 @@ resolve() { # <app> → sets SCHEMA PROVIDER VAR ENVF DEV_URL TEST_NAME TEST_URL
     if [ -n "$DEV_DIRECT" ]; then TEST_DIRECT="$(U="$DEV_DIRECT" url with-db "$TEST_NAME")"; else TEST_DIRECT="$TEST_URL"; fi
   fi
 }
-prisma_in() { # <app> <url> <args...> — runs prisma in the app dir with the datasource variable set to <url> (and directUrl's to the test DB)
-  local app="$1" u="$2"; shift 2
-  (cd "$(adir "$app")" && env "$VAR=$u" ${DVAR:+"$DVAR=$TEST_DIRECT"} npx --no-install prisma "$@" --schema "$(in_dir "$app" "$SCHEMA")")
+prisma_at() { # <app> <url> <direct url> <args...> — runs prisma in the app dir with the datasource variable set to <url> (and directUrl's to <direct url>)
+  local app="$1" u="$2" du="$3"; shift 3
+  (cd "$(adir "$app")" && env "$VAR=$u" ${DVAR:+"$DVAR=$du"} npx --no-install prisma "$@" --schema "$(in_dir "$app" "$SCHEMA")")
 }
-mask_out() { awk -v a="$DEV_URL" -v b="$TEST_URL" -v c="$DEV_DIRECT" -v d="$TEST_DIRECT" '
+prisma_in() { local app="$1" u="$2"; shift 2; prisma_at "$app" "$u" "$TEST_DIRECT" "$@"; }   # <app> <url> <args...> — directUrl at the test DB
+mask_out() { awk -v a="$DEV_URL" -v b="$TEST_URL" -v c="$DEV_DIRECT" -v d="$TEST_DIRECT" -v e="${TPL_URL:-}" -v f="${TPL_DIRECT:-}" '
   function m(s, r) { if (s == "") return; while ((i = index($0, s)) > 0) $0 = substr($0, 1, i - 1) r substr($0, i + length(s)) }
-  { m(a, "<dev url>"); m(b, "<test url>"); m(c, "<dev direct url>"); m(d, "<test direct url>"); print }'; }
+  { m(e, "<template url>"); m(f, "<template direct url>"); m(b, "<test url>"); m(d, "<test direct url>"); m(a, "<dev url>"); m(c, "<dev direct url>"); print }'; }   # longest first: a dev URL can be the start of the test one
 safe_target() { # refuses a test DB that is not local, or named like the dev DB
   local h; h="$(U="$TEST_URL" url host)"
   local_host "$h" || { echo "refused: the database host '$h' is not local (allowed: localhost 127.0.0.1 ::1 host.docker.internal ${SDLC_TESTDB_HOSTS:-}) — add it to SDLC_TESTDB_HOSTS only if it is a test server"; return 1; }
@@ -144,17 +152,29 @@ safe_target() { # refuses a test DB that is not local, or named like the dev DB
   local_host "$h" || { echo "refused: the $DVAR host '$h' is not local (allowed: localhost 127.0.0.1 ::1 host.docker.internal ${SDLC_TESTDB_HOSTS:-})"; return 1; }
   [ "$TEST_NAME" != "$(U="$DEV_DIRECT" url db)" ] || { echo "refused: the test DB would be the dev DB ($TEST_NAME, through $DVAR)"; return 1; }
 }
-migrate_seed() { # <app> → migrate (creates the DB when missing) and seed
-  local app="$1" d mig out
-  d="$(adir "$app")"; mig="${PRISMA_MIGRATIONS:-$(dirname "$SCHEMA")/migrations}"
-  if [ -d "$mig" ] && ls "$mig" | grep -q .; then out="$(prisma_in "$app" "$TEST_URL" migrate deploy 2>&1)"
-  else out="$(prisma_in "$app" "$TEST_URL" db push --skip-generate 2>&1)"; fi
-  [ $? = 0 ] || { echo "migrating the test DB failed:"; printf '%s\n' "$out" | mask_out | tail -15 | sed 's/^/  /'; return 1; }
+migrations_dir() { printf '%s' "${PRISMA_MIGRATIONS:-$(dirname "$SCHEMA")/migrations}"; }
+has_migrations() { [ -d "$(migrations_dir)" ] && ls "$(migrations_dir)" | grep -q .; }
+migrate_seed() { # <app> [<url> <direct url> <label>] → migrate (creates the DB when missing) and seed; default: the test DB
+  local app="$1" u="${2:-$TEST_URL}" du="${3:-$TEST_DIRECT}" what="${4:-the test DB}" d out
+  d="$(adir "$app")"
+  if has_migrations; then out="$(prisma_at "$app" "$u" "$du" migrate deploy 2>&1)"
+  else out="$(prisma_at "$app" "$u" "$du" db push --skip-generate 2>&1)"; fi
+  [ $? = 0 ] || { echo "migrating $what failed:"; printf '%s\n' "$out" | mask_out | tail -15 | sed 's/^/  /'; return 1; }
   printf '%s\n' "$out" | mask_out | grep -E 'applied|in sync|created|No pending' | tail -2 | sed 's/^/  /'
   if [ -f "$d/package.json" ] && node -e 'const p=require(process.argv[1]); process.exit(p.prisma && p.prisma.seed ? 0 : 1)' "$ROOT/$d/package.json" 2>/dev/null; then
-    if out="$(prisma_in "$app" "$TEST_URL" db seed 2>&1)"; then echo "  seeded (prisma db seed)"
+    if out="$(prisma_at "$app" "$u" "$du" db seed 2>&1)"; then echo "  seeded (prisma db seed)"
     else echo "  WARN seed failed — the DB is migrated, its seed data may be missing:"; printf '%s\n' "$out" | mask_out | tail -8 | sed 's/^/    /'; fi
   else echo "  no seed script (package.json \"prisma\": { \"seed\": … }) — e2e setup must create the data it needs"; fi
+}
+migrate_pending() { # <app> <url> <direct url> <label> → apply only the migrations that DB lacks (never wipes); prints what happened
+  local app="$1" u="$2" du="$3" what="$4" out src
+  has_migrations || { echo "$app: no migrations folder — nothing to apply (a schema without migrations: testdb refresh$FLAG)"; return 0; }
+  out="$(prisma_at "$app" "$u" "$du" migrate status 2>&1)"; src=$?
+  if printf '%s\n' "$out" | grep -qi 'not yet been applied'; then
+    out="$(prisma_at "$app" "$u" "$du" migrate deploy 2>&1)" || { echo "$app: applying the pending migrations to the $what failed:"; printf '%s\n' "$out" | mask_out | tail -10 | sed 's/^/  /'; return 1; }
+    echo "$app: $what — pending migrations applied ($(printf '%s\n' "$out" | mask_out | grep -iE 'applied' | tail -1 | sed 's/^[[:space:]]*//'))"
+  elif [ "$src" = 0 ]; then echo "$app: $what — up to date, nothing applied"
+  else echo "$app: cannot read the migration state of the $what:"; printf '%s\n' "$out" | mask_out | tail -8 | sed 's/^/  /'; return 1; fi
 }
 
 env_points_here() { # <app> → 0 when $TEST_ENV holds exactly this test DB's URL(s); else prints the refusal and how to fix it
@@ -167,7 +187,85 @@ env_points_here() { # <app> → 0 when $TEST_ENV holds exactly this test DB's UR
   [ "$rec" = "$TEST_DIRECT" ] || { echo "refused: $TEST_ENV points at another database than $(U="$TEST_DIRECT" url mask) through $DVAR"; echo "$fix"; return 1; }
 }
 
-# ── leak detection: rows right after create/refresh vs now (postgres). Specs and perf seeds that leave data behind slow every later run. ──
+# ── reset (SDLC_TESTDB_RESET=run): every e2e run starts on the test DB as create left it. Postgres copies a template database — <test db>_tpl,
+# migrated and seeded once — in about a second; the copy is made under <test db>_next and swapped in, so a failed copy leaves the test DB as it was. ──
+is_pg() { case "$PROVIDER" in postgresql|postgres) return 0 ;; esac; return 1; }
+tpl_resolve() { # <app> (after resolve) → sets TPL_NAME TPL_URL TPL_DIRECT NEXT_NAME, or prints the refusal
+  local n dev; dev="$(U="$DEV_URL" url db)"
+  TPL_NAME="$(ev "$1" TESTDB_TEMPLATE_NAME)"; [ -n "$TPL_NAME" ] || TPL_NAME="${TEST_NAME}_tpl"
+  NEXT_NAME="${TEST_NAME}_next"
+  TPL_URL="$(U="$TEST_URL" url with-db "$TPL_NAME")"; TPL_DIRECT=""
+  [ -n "$DVAR" ] && TPL_DIRECT="$(U="$TEST_DIRECT" url with-db "$TPL_NAME")"
+  printf '%s' "$TPL_NAME" | grep -qE '^[A-Za-z0-9_]{1,63}$' || { echo "refused: template name '$TPL_NAME' — use letters, digits and _ (63 at most)"; return 1; }
+  [ "${#NEXT_NAME}" -le 63 ] || { echo "refused: '$NEXT_NAME' (the copy made next to the test DB) is longer than 63 characters — set APP_${1}_TESTDB_NAME shorter"; return 1; }
+  [ "$TPL_NAME" != "$NEXT_NAME" ] || { echo "refused: the template cannot be named $NEXT_NAME (the name of the copy)"; return 1; }
+  for n in "$TPL_NAME" "$NEXT_NAME"; do
+    case "$n" in "$TEST_NAME"|"$dev") echo "refused: '$n' would be the test DB or the dev DB"; return 1 ;; esac
+    [ -z "$DEV_DIRECT" ] || [ "$n" != "$(U="$DEV_DIRECT" url db)" ] || { echo "refused: '$n' would be the dev DB (through $DVAR)"; return 1; }
+  done
+}
+# CREATE/DROP DATABASE cannot run on the database they act on: through the app's @prisma/client on the server's maintenance DB (postgres, else template1).
+# Ops: has (exit 0 the template exists, 4 not) · drop-template (0 dropped, 4 there was none) · drop-test (0 dropped or none; 5 something is connected
+# to it) · clone (the test DB becomes a copy of the template; 4 no template, 5 something is connected to the test DB).
+# Not `prisma migrate reset`: Prisma (6.15+) refuses it when an AI agent runs it, even after the user said yes in the hook's prompt.
+PG_ADMIN_JS='
+const { PrismaClient } = require("@prisma/client");
+const [op, test, tpl, next] = process.argv.slice(1);
+const id = (n) => "\"" + n + "\"";
+const last = (e) => String((e && e.message) || e).split("\n").map((l) => l.trim()).filter(Boolean).pop();
+const say = (s) => process.stdout.write(s + "\n");
+(async () => {
+  let p = null, err = null;
+  for (const url of String(process.env.SDLC_ADMIN_URLS || "").split("\n").filter(Boolean)) {
+    const c = new PrismaClient({ datasources: { [process.env.SDLC_DS]: { url } } });
+    try { await c.$queryRawUnsafe("select 1"); p = c; break } catch (e) { err = e; await c.$disconnect().catch(() => {}) }
+  }
+  if (!p) { say("cannot reach the database server: " + last(err)); return 1 }
+  const dbs = {};
+  const rows = await p.$queryRawUnsafe("select d.datname as name, (select count(*) from pg_stat_activity a where a.datname = d.datname)::int as conns from pg_database d where d.datname in ($1, $2, $3)", test, tpl, next);
+  for (const r of rows) dbs[r.name] = Number(r.conns);
+  const run = (sql) => p.$executeRawUnsafe(sql);
+  const held = () => { say(dbs[test] + " connection(s) to " + test + " — a server or a database client still uses it; stop it (a server sdlc e2e up started: sdlc e2e down), then try again"); return 5 };
+  if (op === "has") return tpl in dbs ? 0 : 4;
+  if (op === "drop-template") { if (!(tpl in dbs)) return 4; await run("drop database " + id(tpl)); return 0 }
+  if (dbs[test] > 0) return held();
+  if (op === "drop-test") { await run("drop database if exists " + id(test)); return 0 }
+  if (!(tpl in dbs)) { say("no template " + tpl); return 4 }
+  await run("drop database if exists " + id(next));
+  for (let i = 0; ; i++) {   // a migrate or seed that just ended may still be leaving the template
+    try { await run("create database " + id(next) + " template " + id(tpl)); break }
+    catch (e) { if (!/being accessed by other users/.test(String(e && e.message)) || i >= 20) throw e; await new Promise((r) => setTimeout(r, 250)) }
+  }
+  try { await run("drop database if exists " + id(test)) } catch (e) { await run("drop database if exists " + id(next)).catch(() => {}); throw e }
+  await run("alter database " + id(next) + " rename to " + id(test));
+  await p.$disconnect();
+  // a copy starts without statistics: without ANALYZE its row count (testdb rows) reads 0
+  const t = new PrismaClient({ datasources: { [process.env.SDLC_DS]: { url: process.env.SDLC_TEST_URL } } });
+  await t.$executeRawUnsafe("analyze").catch(() => {});
+  await t.$disconnect().catch(() => {});
+  return 0;
+})().then((code) => process.exit(code), (e) => { say(last(e)); process.exit(1) });
+'
+pg_admin() { # <app> <op> (after resolve + tpl_resolve) → PG_ADMIN_JS's output, masked; its exit code
+  local app="$1" b ds; b="${TEST_DIRECT:-$TEST_URL}"
+  ds="$(awk '/^[[:space:]]*datasource[[:space:]]/{print $2; exit}' "$SCHEMA")"
+  (cd "$(adir "$app")" && SDLC_DS="${ds:-db}" SDLC_TEST_URL="$b" SDLC_ADMIN_URLS="$(U="$b" url with-db postgres)
+$(U="$b" url with-db template1)" node -e "$PG_ADMIN_JS" "$2" "$TEST_NAME" "$TPL_NAME" "$NEXT_NAME" 2>&1) | mask_out
+}
+tpl_reset() { # <app> (after resolve + tpl_resolve) → the test DB becomes a fresh copy of the template; the template is built when missing, else only migrated
+  local app="$1" out rc
+  out="$(pg_admin "$app" has)"; rc=$?
+  case "$rc" in
+    0) migrate_pending "$app" "$TPL_URL" "$TPL_DIRECT" "template $TPL_NAME" || return 1 ;;   # migrations pulled since it was built
+    4) echo "$app: building the template $(U="$TPL_URL" url mask) once — migrate + seed (testdb refresh builds it again)"
+       migrate_seed "$app" "$TPL_URL" "$TPL_DIRECT" "the template" || return 1 ;;
+    *) printf '%s\n' "$out"; return 1 ;;
+  esac
+  out="$(pg_admin "$app" clone)" || { printf '%s\n' "$out"; return 1; }
+  echo "$app: test DB $(U="$TEST_URL" url mask) reset — a fresh copy of the template $TPL_NAME"
+}
+
+# ── leak detection: rows right after create/refresh/reset vs now (postgres). Specs and perf seeds that leave data behind slow every later run. ──
 rows_file() { printf '%s/testdb-rows.%s%s' "$STATE" "$1" "$([ "$PURPOSE" = int ] && printf '.int')"; }
 count_rows() { # <app> (after resolve) → live rows in the test DB; 1 = cannot count (not postgres, env file elsewhere, no Prisma client, no answer)
   local app="$1" n
@@ -187,7 +285,7 @@ p.$queryRawUnsafe("select coalesce(sum(n_live_tup), 0)::bigint as n from pg_stat
   case "$n" in ''|*[!0-9]*) return 1 ;; esac
   printf '%s' "$n"
 }
-record_rows() { # <app> → remembers the row count right after create/refresh (silent when it cannot count)
+record_rows() { # <app> → remembers the row count right after create/refresh/reset (silent when it cannot count)
   local n; n="$(count_rows "$1")" || return 0
   mkdir -p "$STATE" && printf '%s %s\n' "$n" "$(date +%s)" > "$(rows_file "$1")"
   echo "  $n rows now — sdlc testdb rows $1$FLAG compares later counts with it"
@@ -199,7 +297,7 @@ leak_line() { # <app> (after resolve) → "<now> <then> <limit>"; 1 = nothing to
   lim=$((b * 3)); [ $((b + 5000)) -gt "$lim" ] && lim=$((b + 5000))
   printf '%s %s %s' "$now" "$b" "$lim"
 }
-leak_warn() { # <app> → the WARN line when the test DB grew past max(3×, +5000) of its size after create/refresh; nothing otherwise
+leak_warn() { # <app> → the WARN line when the test DB grew past max(3×, +5000) of its size after create/refresh/reset; nothing otherwise
   local now b lim
   resolve "$1" >/dev/null 2>&1 || return 0
   read -r now b lim <<< "$(leak_line "$1")" || return 0
@@ -229,6 +327,11 @@ case "$sub" in
       if [ -f "$TEST_ENV" ]; then echo "  test DB:  $(U="$TEST_URL" url mask) — set up ($TEST_ENV)"
       else echo "  test DB:  $(U="$TEST_URL" url mask) — not created yet ⇒ bash ai-sdlc/bin/sdlc testdb create $app$FLAG"; fi
       safe_target >/dev/null || echo "  $(safe_target)"
+      if [ "$PURPOSE" = e2e ] && [ "${SDLC_TESTDB_RESET:-off}" = run ]; then
+        if ! is_pg; then echo "  reset before each e2e run: not possible — it copies a PostgreSQL template database, $PROVIDER has none (testdb refresh cleans it)"
+        elif tpl_resolve "$app" >/dev/null; then echo "  reset before each e2e run: a fresh copy of the template $(U="$TPL_URL" url mask)"
+        else echo "  $(tpl_resolve "$app")"; fi
+      fi
       if [ "$PURPOSE" = e2e ] && [ -n "$(ev "$app" INT)" ]; then   # the app has integration tests: their own DB
         iname="$(ev "$app" INT_TESTDB_NAME)"; [ -z "$iname" ] && iname="$(U="$DEV_URL" url db)_int"
         iurl="$(U="$(U="$DEV_URL" url with-db "$iname")" url mask)"; ienv="$(adir "$app")/.env.int"; ienv="${ienv#./}"
@@ -237,7 +340,7 @@ case "$sub" in
       fi
     done
     [ "$n" = 0 ] && { echo "no app with a Prisma schema (pack prisma) — set the test database up by hand (README › Test database)"; exit 3; }
-    echo "e2e:     SDLC_E2E_DB=${SDLC_E2E_DB:-unset} · servers on the test DB: ${SDLC_TESTDB_APPS:-none}"
+    echo "e2e:     SDLC_E2E_DB=${SDLC_E2E_DB:-unset} · servers on the test DB: ${SDLC_TESTDB_APPS:-none} · reset before each run: $([ "${SDLC_TESTDB_RESET:-off}" = run ] && printf 'yes' || printf 'no (SDLC_TESTDB_RESET=run turns it on)')"
     exit 0 ;;
 
   create)
@@ -302,14 +405,7 @@ case "$sub" in
     [ -f "$TEST_ENV" ] || { echo "$app: no $LABEL yet ($TEST_ENV) ⇒ bash ai-sdlc/bin/sdlc testdb create $app$FLAG"; exit 3; }
     env_points_here "$app" || exit 1
     safe_target || exit 1
-    mig="${PRISMA_MIGRATIONS:-$(dirname "$SCHEMA")/migrations}"
-    [ -d "$mig" ] && ls "$mig" | grep -q . || { echo "$app: no migrations folder — nothing to apply (a schema without migrations: testdb refresh$FLAG)"; exit 0; }
-    out="$(prisma_in "$app" "$TEST_URL" migrate status 2>&1)"; src=$?
-    if printf '%s\n' "$out" | grep -qi 'not yet been applied'; then
-      out="$(prisma_in "$app" "$TEST_URL" migrate deploy 2>&1)" || { echo "$app: applying the pending migrations to the $LABEL failed:"; printf '%s\n' "$out" | mask_out | tail -10 | sed 's/^/  /'; exit 1; }
-      echo "$app: $LABEL — pending migrations applied ($(printf '%s\n' "$out" | mask_out | grep -iE 'applied' | tail -1 | sed 's/^[[:space:]]*//'))"
-    elif [ "$src" = 0 ]; then echo "$app: $LABEL — up to date, nothing applied"
-    else echo "$app: cannot read the migration state of the $LABEL:"; printf '%s\n' "$out" | mask_out | tail -8 | sed 's/^/  /'; exit 1; fi
+    migrate_pending "$app" "$TEST_URL" "$TEST_DIRECT" "$LABEL" || exit 1
     exit 0 ;;
 
   check)
@@ -336,7 +432,7 @@ case "$sub" in
       echo "$app: cannot count the rows of the $LABEL (postgres only, through the app's @prisma/client; the env file must point at it)"; exit 3
     fi
     f="$(rows_file "$app")"
-    if [ -f "$f" ]; then read -r b w < "$f"; echo "$app: $LABEL holds $now rows · $b right after the last create/refresh ($(date -r "$w" '+%Y-%m-%d %H:%M' 2>/dev/null || date -d "@$w" '+%Y-%m-%d %H:%M' 2>/dev/null))"
+    if [ -f "$f" ]; then read -r b w < "$f"; echo "$app: $LABEL holds $now rows · $b right after the last create/refresh/reset ($(date -r "$w" '+%Y-%m-%d %H:%M' 2>/dev/null || date -d "@$w" '+%Y-%m-%d %H:%M' 2>/dev/null))"
     else echo "$app: $LABEL holds $now rows · no count from its create/refresh to compare with (recorded from 0.19 on: testdb refresh$FLAG records one)"; fi
     leak_warn "$app"
     exit 0 ;;
@@ -348,10 +444,32 @@ case "$sub" in
     env_points_here "$app" || exit 1
     safe_target || exit 1
     echo "$app: wiping the $LABEL $(U="$TEST_URL" url mask), then migrate + seed"
-    out="$(prisma_in "$app" "$TEST_URL" migrate reset --force --skip-generate --skip-seed 2>&1)" || { printf '%s\n' "$out" | mask_out | tail -10; exit 1; }
+    if is_pg && tpl_resolve "$app" >/dev/null; then   # dropped, then created again by the migrations (see PG_ADMIN_JS: not migrate reset)
+      out="$(pg_admin "$app" drop-test)" || { printf '%s\n' "$out"; exit 1; }
+    else
+      out="$(prisma_in "$app" "$TEST_URL" migrate reset --force --skip-generate --skip-seed 2>&1)" || { printf '%s\n' "$out" | mask_out | tail -10; exit 1; }
+    fi
     migrate_seed "$app" || exit 1
     record_rows "$app"
+    # the template `reset` copies holds the seed it was built with: the next reset builds it again from these migrations and this seed
+    if [ "$PURPOSE" = e2e ] && is_pg && tpl_resolve "$app" >/dev/null; then
+      out="$(pg_admin "$app" drop-template)"
+      case $? in 0) echo "  dropped the template $TPL_NAME — the next reset builds it again" ;; 4) ;; *) echo "  WARN the template $TPL_NAME was not dropped: $out" ;; esac
+    fi
     decision_log user "$LABEL wiped and re-seeded for $app"
+    exit 0 ;;
+
+  reset)
+    app="${1:?usage: testdb reset <app>}"
+    [ "$PURPOSE" = e2e ] || { echo "reset is for the e2e test DB — integration specs remove what they create (testdb refresh --int wipes that DB)"; exit 2; }
+    resolve "$app" || exit 3
+    is_pg || { echo "$app: reset copies a PostgreSQL template database — $PROVIDER has none; clean the test DB with testdb refresh $app"; exit 3; }
+    [ -f "$TEST_ENV" ] || { echo "$app: no $LABEL yet ($TEST_ENV) ⇒ bash ai-sdlc/bin/sdlc testdb create $app"; exit 3; }
+    env_points_here "$app" || exit 1
+    safe_target || exit 1
+    tpl_resolve "$app" || exit 1
+    tpl_reset "$app" || exit 1
+    record_rows "$app"
     exit 0 ;;
 
   *) awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$0"; exit 2 ;;

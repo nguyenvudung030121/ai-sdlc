@@ -21,7 +21,7 @@
 #   install-git-hooks         pre-commit (gate --fast) + pre-push (ready --push)
 #   doctor                    sanity-check config, commands, hooks and versions (core vs installed plugin)
 #   status                    where this branch stands: task, last gate, review, e2e, rules/specs (read-only)
-#   testdb plan|create <app>|run <app> [--server] -- <cmd>|migrate <app>|check|rows <app>   test database for e2e (rows: has it grown since create/refresh?); --int: the integration-test DB (Prisma apps; refresh: the user approves it in a prompt)
+#   testdb plan|create <app>|run <app> [--server] -- <cmd>|migrate <app>|check|rows <app>|reset <app>   test database for e2e (rows: has it grown since create/refresh/reset?; reset: a fresh copy of its template, before each e2e run with SDLC_TESTDB_RESET=run); --int: the integration-test DB (Prisma apps; refresh, reset: the user approves it in a prompt)
 #   upgrade [--apply]         settings newer versions added that this project's config lacks (written only with --apply)
 #   log [--all] | log <user|agent> "<what>" ["<why>"]   decisions on this branch: what the user approved, what the agent decided alone
 #   perf detect|check|new|run|summary   on-demand performance measurement with k6 (/ai-sdlc:perf; never part of the gate)
@@ -457,7 +457,7 @@ EOF
     if [ -d "$ROOT/ai-sdlc/rules" ]; then
       echo "rules:   $(find "$ROOT/ai-sdlc/rules" -name '*.md' | while IFS= read -r f; do rule_status "$f"; done | sort | uniq -c | awk '{printf "%s %s · ", $1, $2}')(sdlc rules status)"
     else echo "rules:   none (ai-sdlc/rules/ missing)"; fi
-    echo "e2e:     SDLC_E2E=${SDLC_E2E:-auto} · servers started by: ${SDLC_E2E_START:-user} · db=${SDLC_E2E_DB:-unset}$([ -n "${SDLC_TESTDB_APPS:-}" ] && printf ' (servers: %s · sdlc testdb check)' "$SDLC_TESTDB_APPS") · apps: $(for a in ${SDLC_APPS:-}; do eval "[ -n \"\${APP_${a}_E2E:-}\" ]" && printf '%s ' "$a"; done)"
+    echo "e2e:     SDLC_E2E=${SDLC_E2E:-auto} · servers started by: ${SDLC_E2E_START:-user} · db=${SDLC_E2E_DB:-unset}$([ -n "${SDLC_TESTDB_APPS:-}" ] && printf ' (servers: %s · sdlc testdb check)' "$SDLC_TESTDB_APPS")$([ "${SDLC_TESTDB_RESET:-off}" = run ] && printf ' · reset before each run') · apps: $(for a in ${SDLC_APPS:-}; do eval "[ -n \"\${APP_${a}_E2E:-}\" ]" && printf '%s ' "$a"; done)"
     if [ -d "$ROOT/ai-sdlc/specs" ]; then
       echo "specs:   $(find "$ROOT/ai-sdlc/specs" -name '*.md' ! -name index.md | while IFS= read -r f; do rule_status "$f"; done | sort | uniq -c | awk '{printf "%s %s · ", $1, $2}')(sdlc specs status)"
     else echo "specs:   none (sdlc specs scaffold)"; fi

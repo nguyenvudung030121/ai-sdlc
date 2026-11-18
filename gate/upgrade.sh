@@ -9,6 +9,8 @@
 # apps by default too (flutter-json, junit-xml) — a note names each app that 0.20 starts timing, and the apps it still cannot time
 # (APP_<id>_TEST_TIMED + APP_<id>_TEST_TIMED_FORMAT). Shared e2e setup (0.19) runs the whole e2e suite through APP_<id>_E2E_ALL_RE; Playwright gets
 # a default from its config — a note names other e2e suites without it.
+# 0.21: e2e servers started by `sdlc e2e up` restart once their code changed (nothing to add; APP_<id>_START_RELOADS=yes for a watch-mode command
+# it does not recognize); a test DB can be reset before each e2e run — a note offers SDLC_TESTDB_RESET=run.
 set -uo pipefail
 ROOT="$(git rev-parse --show-toplevel 2>/dev/null)" || { echo "not inside a git repo"; exit 2; }
 cd "$ROOT" || exit 2
@@ -85,7 +87,9 @@ for app in ${SDLC_APPS:-}; do
   fi
 done
 if printf '%s' "$ADD" | grep -q '_START='; then add SDLC_E2E_START agent; fi
-case "${SDLC_E2E_DB:-}" in dedicated) ;; *)
+case "${SDLC_E2E_DB:-}" in dedicated)
+  # ── 0.21: every e2e run can start on a fresh copy of the test DB ──
+  [ -z "${SDLC_TESTDB_RESET:-}" ] && note "optional — SDLC_TESTDB_RESET=run: every e2e run starts on a fresh copy of the test DB (PostgreSQL: copied from a template in about a second; the server on it restarts each run) — docs/test-db.vi.md" ;; *)
   [ "${SDLC_E2E:-auto}" != off ] && for app in ${SDLC_APPS:-}; do case " $(ev "$app" PACKS) " in *" prisma "*)
     note "e2e runs on the dev database (SDLC_E2E_DB=${SDLC_E2E_DB:-unset}) — a separate test DB: /ai-sdlc:testdb (asks first, then creates it)"; break ;; esac; done ;;
 esac

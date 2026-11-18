@@ -89,6 +89,9 @@ A change of an app's unit-test files only (its `TEST_RE`, not `E2E_RE`) needs no
 the failing spec files (Playwright), they run once more alone: one that passes then is `FLAKY` — G10 WARNs that it shares data or depends on order, never a
 plain PASS; one that fails again fails G10.
 With `SDLC_E2E_START=agent` and an `APP_<id>_START` per server, the gate starts what is down (`sdlc e2e up`, logged; `sdlc e2e down` stops it); otherwise the agent says what to start.
+A server `e2e up` started keeps running between runs; once the app's code (its files, without test files and docs) changed since it started, `e2e up`/`e2e run`
+restart it, so e2e never tests an old build — unless it reloads by itself: `APP_<id>_START_RELOADS=yes|no`, by default read from the command or the npm
+script it runs (`--watch`, `nodemon`, `next dev`, `vite` …).
 Skipping e2e on a branch is the user's yes to `sdlc e2e waive "<why>"`. `init` asks whether e2e uses the local DB or a test DB it creates.
 
 ## Test database (e2e)
@@ -102,8 +105,16 @@ postgresql, mysql, sqlite, sqlserver, cockroachdb). Init offers it; an existing 
   started this way runs. `create` also writes `APP_<app>_START` and `SDLC_E2E_START=agent`, so the gate does this itself (`sdlc e2e up`). Back to development: `sdlc e2e down`.
   Only the app's start command (`APP_<app>_START` or that npm script, arguments allowed) or a command given `--server` counts as the server; any other
   command (`sdlc testdb run <app> -- node script.js`) is a one-off on the test DB and leaves the server's record alone.
-- `sdlc testdb refresh <app>` — wipe, migrate and seed the test DB again (the user approves it in a prompt; logged).
-- `sdlc testdb rows <app>` — postgres: the rows in the test DB now and right after the last `create`/`refresh` (recorded then). Above max(3×, +5000) it WARNs —
+- `sdlc testdb refresh <app>` — wipe, migrate and seed the test DB again (the user approves it in a prompt; logged). PostgreSQL: the DB is dropped and
+  created again by the migrations — not `prisma migrate reset`, which Prisma (6.15+) refuses to an AI agent even after that yes — so nothing may be connected
+  to it (`sdlc e2e down` stops the server `e2e up` started); the template below is dropped too and built again at the next reset.
+- `SDLC_TESTDB_RESET=run` — **every e2e run starts on a fresh copy of the test DB** (PostgreSQL). `sdlc testdb reset <app>` copies the template
+  `<test db>_tpl` (`APP_<app>_TESTDB_TEMPLATE_NAME`) over the test DB in about a second: the template is built once (`migrate deploy` + `db seed`), then
+  only gets the pending migrations; the copy is made as `<test db>_next` and swapped in, so a failed copy leaves the test DB as it was. Before the specs
+  (and before failing specs run again alone) `e2e run` stops the server `e2e up` started on it, resets it and starts the server again. A test DB that
+  cannot be reset (a server or database client still connected) ⇒ `e2e run` and G10 WARN, and e2e runs on it as it is. By hand: the user approves
+  `testdb reset` in a prompt. Specs still remove what they create: the specs of one run share the copy.
+- `sdlc testdb rows <app>` — postgres: the rows in the test DB now and right after the last `create`/`refresh`/`reset` (recorded then). Above max(3×, +5000) it WARNs —
   specs or perf seeds leave data behind; `testdb check` and the end of every `e2e run` say the same. Cannot count ⇒ says nothing there.
 - An env file written for another URL than the app's env gives now ⇒ `migrate`/`refresh` refuse and say `testdb create <app>` rewrites it (keeps the data).
 - `sdlc testdb migrate <app>` — apply only the migrations the test DB lacks (none pending ⇒ nothing applied; never wipes). `e2e up` does it before it starts a server.

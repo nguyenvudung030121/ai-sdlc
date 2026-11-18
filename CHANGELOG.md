@@ -1,5 +1,38 @@
 # Changelog
 
+## 0.21.0 — 2026-11-18
+- **Every e2e run can start on a fresh copy of the test DB: `SDLC_TESTDB_RESET=run` (PostgreSQL).** Until now the test DB kept whatever earlier
+  runs left — a spec without a teardown, a run that died midway, a perf seed — and that data broke later runs (seen in a project: 2 000 perf-seeded
+  tasks broke a Backlog spec for three weeks). With the key set, `e2e run` stops the server `e2e up` started on the test DB, runs the new
+  `sdlc testdb reset <app>` and starts the server again, before the specs and again before failing specs run once more alone. `reset` copies the
+  template `<test db>_tpl` (`APP_<id>_TESTDB_TEMPLATE_NAME`) over the test DB with `CREATE DATABASE … TEMPLATE` from the server's maintenance DB,
+  in about a second: the template is built once (`migrate deploy` + `db seed` through its own URL and direct URL), then only gets the pending
+  migrations; the copy is made as `<test db>_next` and swapped in, so a failed copy leaves the test DB as it was; the copy is analyzed so
+  `testdb rows` counts it, and its count becomes the leak baseline. Anything still connected to the test DB (a server the user started, a DB
+  client) ⇒ refused with the number of connections; `e2e run` then WARNs "the test DB was not reset, e2e runs on it as it is — <reason>", G10
+  repeats it, and e2e runs. Other databases: `reset` says it needs PostgreSQL. By hand the Bash hook asks the user, as for `refresh`.
+  `plan`, `sdlc doctor` and `sdlc upgrade` (a note for projects with a dedicated test DB) show the setting. Tried against PostgreSQL 16 +
+  Prisma 6.19 with a Node server holding a Prisma connection: a row a run left behind is gone at the next run; data a migration inserted and the
+  seed data stay; a pending migration reaches the template and the copy; a connected client is refused and nothing is dropped.
+- **A server `e2e up` started is restarted once its app's code changed.** `up` returned "running" for any live server it had started, so a
+  server that builds once (`tsc && node dist/main.js`) kept serving the code it started with: e2e could pass on an old backend. `up` now records
+  a fingerprint of the app's files (tracked and untracked, `.gitignore` respected; its `TEST_RE`/`INT_RE`/`E2E_RE` files, `ai-sdlc/` and `*.md`
+  left out) and restarts a server whose code changed; `e2e run` calls `up` for that too. A server that reloads by itself is left alone:
+  `APP_<id>_START_RELOADS=yes|no`, by default read from the start command or the npm/pnpm/yarn script it runs (`--watch`, `--reload`, `nodemon`,
+  `ts-node-dev`, `tsx watch`, `next dev`, `nuxt dev`, `ng serve`, `webpack serve`, `react-scripts start`, `runserver`, `vite`). A record from an
+  older sdlc (no fingerprint) restarts once. A restart is not logged again as "started the servers for e2e".
+- **`sdlc testdb refresh` works when an agent runs it on PostgreSQL.** Prisma 6.15+ refuses `prisma migrate reset` to an AI agent (it wants
+  the user's consent text in an env var), so refresh failed after the user's yes in the hook's prompt. On PostgreSQL refresh now drops the test DB
+  from the maintenance DB and lets the migrations create it again (refused while anything is connected: `sdlc e2e down` first), and drops the
+  template so the next reset builds it from the current migrations and seed. Other databases keep `migrate reset`.
+- `testdb.sh` masks the template URLs and replaces the longest URL first (a dev URL can be the start of the test URL); `migrate` and the
+  template share `migrate_pending`. Checklist `e2e-specs`: a reset before each run does not replace a teardown (the specs of one run share the DB).
+  README, `docs/test-db.vi.md`, the testdb skill, init's e2e step, `verify.md` and the config template describe both.
+- Checks: `test-testdb` +49 (restart on changed code, not for test files, docs or watch mode, an old record, `e2e run`; reset builds, copies,
+  migrates the template, refuses a connected DB, a bad template name, `--int`, an unreachable server and sqlite; `e2e run` resets around the
+  server, a restart for changed code still migrates, a failed reset WARNs and G10 repeats it; refresh drops the DB itself and the template;
+  directUrl) — 31 fail on 0.20.2, the other 18 guard behavior that held; `test-hooks` +1 (`testdb reset` asks).
+
 ## 0.20.2 — 2026-11-17
 - **`/ai-sdlc:init` detects every app of a monorepo that holds a Flutter workspace.** `skills/init/scripts/detect.sh` looped over the
   Flutter dirs with the same variable as the main loop, so once any `pubspec.yaml` existed, every app after it took the last Flutter dir's

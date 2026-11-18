@@ -4,7 +4,8 @@
 #   e2e.sh check  [--machine]              is the environment ready (servers answering, device/simulator present)
 #   e2e.sh run                             check, then run the applicable e2e (writes ai-sdlc/.state/last-e2e); failing spec files run once more alone
 #   e2e.sh status [--machine]              PASS | FLAKY | FAIL | STALE | MISSING | NOTREADY | NOSPEC | WAIVED | NA  per app
-#   e2e.sh up                              start the apps' dev servers for e2e (APP_<id>_START, in the background; test-DB apps through `testdb run`)
+#   e2e.sh up                              start the apps' dev servers for e2e (APP_<id>_START, in the background; test-DB apps through `testdb run`);
+#                                          one it started earlier whose code changed since is restarted, unless it reloads by itself (watch mode)
 #   e2e.sh down                            stop what `up` started
 #   e2e.sh waive "<reason>"                the user's call (the Bash hook asks them): excuse this branch from e2e — logged in ai-sdlc/decisions.log
 # Config (ai-sdlc/sdlc.config.sh):  SDLC_E2E=auto|off · SDLC_E2E_MAP="changed-file-regex|spec-path-prefix" lines ·
@@ -13,8 +14,11 @@
 #   Playwright: playwright.config.* and the folder of its globalSetup/globalTeardown, other runners none) ·
 #   _E2E_PARSER (playwright | none; default playwright when E2E calls it — names the failing spec files, which then run once more alone) ·
 #   _E2E_URLS (must answer HTTP) · _E2E_CHECK (command, exit 0 = ready) · packs may add pack_<name>_e2e_check.
-#   SDLC_E2E_START=agent|user (agent: `run` starts what is down with `up` first) · APP_<id>_START (command, run in the app dir) · _START_URL (answers once up) ·
-#   SDLC_E2E_START_TIMEOUT (seconds, default 120).
+#   SDLC_E2E_START=agent|user (agent: `run` starts what is down, or serves old code, with `up` first) · APP_<id>_START (command, run in the app dir) ·
+#   _START_URL (answers once up) · _START_RELOADS=yes|no (the server picks up code changes itself; default: read from the command or the package.json
+#   script it runs — --watch, nodemon, next dev, vite …) · SDLC_E2E_START_TIMEOUT (seconds, default 120).
+#   SDLC_TESTDB_RESET=run: before the specs run, each test DB (SDLC_TESTDB_APPS) becomes a fresh copy of its template (`testdb reset`); the server
+#   `up` started on it is stopped for that and started again. Not reset (a server or client still connected, …) ⇒ a WARN, e2e runs on it as it is.
 # Not applicable: a change that, for an app, touches only unit-test files (its TEST_RE, not E2E_RE / E2E_ALL_RE) — the app under test is the base's.
 # FLAKY: a spec failed in the full run and passed alone (specs share data or depend on order) — G10 WARNs, never a plain PASS.
 # Exit: 0 ok (FLAKY included, with a WARN line) · 1 e2e failed · 3 environment not ready · 4 no spec covers the change
@@ -27,6 +31,7 @@ BASE="${SDLC_BASE_BRANCH:-main}"
 for p in "$CORE"/gate/packs/*.sh; do . "$p"; done   # shellcheck source=/dev/null
 . "$CORE/gate/decisions.sh"   # shellcheck source=/dev/null
 . "$CORE/gate/measure.sh"     # strip_ansi  # shellcheck source=/dev/null
+. "$CORE/gate/treehash.sh"    # tree_hash  # shellcheck source=/dev/null
 
 sub="${1:-status}"; shift || true
 MACHINE=0; PATHS=""
@@ -220,9 +225,58 @@ start_apps() { local a; for a in ${SDLC_APPS:-}; do [ -n "$(ev "$a" START)" ] &&
 answers() { local code; code="$(curl -s -o /dev/null -m 3 -w '%{http_code}' "$1" 2>/dev/null)"; [ -n "$code" ] && [ "$code" != 000 ]; }
 alive() { [ -n "$1" ] && kill -0 "$1" 2>/dev/null && ! ps -o stat= -p "$1" 2>/dev/null | grep -q '^Z'; }   # a killed, not yet reaped process is not alive
 on_testdb() { [ "${SDLC_E2E_DB:-}" = dedicated ] && case " ${SDLC_TESTDB_APPS:-} " in *" $1 "*) return 0 ;; esac; return 1; }
-up_app() { # <app> → 0 already running · 10 started now · 3 cannot (prints why)
-  local app="$1" st="$STATE/e2e-up.$1" pid url cmd dir out
-  pid="$(cut -d'|' -f1 "$st" 2>/dev/null)"; alive "$pid" && { echo "$app: running (started by sdlc e2e up, pid $pid)"; return 0; }
+resets() { [ "${SDLC_TESTDB_RESET:-off}" = run ] && [ "${SDLC_E2E_DB:-}" = dedicated ] && [ -n "${SDLC_TESTDB_APPS:-}" ]; }
+
+# A server `up` started keeps the code it was started with: one that is not in watch mode serves old code once the app changes. `up` records what
+# the server runs — the app's files (tracked and untracked, .gitignore respected) without its test files, ai-sdlc/ and docs — and restarts it when that changed.
+TREE=""
+code_hash() { # <app> → fingerprint of the code its server runs
+  local d; d="$(adir "$1")"
+  [ -n "$TREE" ] || TREE="$(tree_hash "$ROOT")"
+  { if [ "$d" = . ]; then git ls-tree -r "$TREE"; else git ls-tree -r "$TREE" -- "$d"; fi; } 2>/dev/null \
+    | T1="$(ev "$1" TEST_RE)" T2="$(ev "$1" INT_RE)" T3="$(ev "$1" E2E_RE)" awk -F'\t' '
+        $2 ~ /^(ai-sdlc|\.claude)\// || $2 ~ /\.md$/ { next }
+        (ENVIRON["T1"] != "" && $2 ~ ENVIRON["T1"]) || (ENVIRON["T2"] != "" && $2 ~ ENVIRON["T2"]) || (ENVIRON["T3"] != "" && $2 ~ ENVIRON["T3"]) { next }
+        { print }' | git hash-object --stdin
+}
+RELOAD_RE='--watch|--reload|(^|[ /])(nodemon|ts-node-dev)( |$)|tsx watch|next dev|nuxt dev|ng serve|webpack serve|webpack-dev-server|react-scripts start|runserver|(^|[ /])vite($| --| (dev|serve)( |$))'
+npm_script() { # <command> → the package.json script it runs (npm run X, npm start, pnpm/yarn [run] X), else nothing
+  printf '%s\n' "$1" | awk '{ for (i = 1; i < NF; i++) if ($i == "npm" || $i == "pnpm" || $i == "yarn") {
+    j = i + 1; if ($j == "run" || $j == "run-script") j++
+    if (j <= NF && $j !~ /^-/) print $j; exit } }'
+}
+reloads() { # <app> → 0 when its START server picks up code changes by itself (APP_<id>_START_RELOADS, else read from the command)
+  local cmd s; cmd="$(ev "$1" START)"
+  case "$(ev "$1" START_RELOADS)" in yes|1|true) return 0 ;; no|0|false) return 1 ;; esac
+  printf '%s\n' "$cmd" | grep -qE -- "$RELOAD_RE" && return 0
+  s="$(npm_script "$cmd")"; [ -n "$s" ] || return 1
+  node -e 'process.stdout.write(String((require(process.argv[1]).scripts || {})[process.argv[2]] || ""))' "$ROOT/$(adir "$1")/package.json" "$s" 2>/dev/null \
+    | grep -qE -- "$RELOAD_RE"
+}
+serves_old_code() { # <app> → 0 when the server `up` started for it runs, does not reload by itself, and was started on other code
+  local st="$STATE/e2e-up.$1" pid; pid="$(cut -d'|' -f1 "$st" 2>/dev/null)"
+  alive "$pid" && ! reloads "$1" && [ "$(cut -d'|' -f3 "$st")" != "$(code_hash "$1")" ]
+}
+stop_app() { # <app> → stops the server `up` started for it (its whole process group) and forgets it; 1 = none was running
+  local st="$STATE/e2e-up.$1" pid; [ -f "$st" ] || return 1
+  pid="$(cut -d'|' -f1 "$st")"; rm -f "$st"
+  alive "$pid" || return 1
+  kill -- "-$pid" 2>/dev/null || kill "$pid" 2>/dev/null
+  for _ in 1 2 3 4 5 6 7 8 9 10; do alive "$pid" || break; sleep 0.5; done   # return once it is gone
+  alive "$pid" && kill -9 -- "-$pid" 2>/dev/null
+  STOPPED="$pid"; return 0
+}
+up_app() { # <app> → 0 already running · 10 started now · 11 started again (old code, or its test DB was reset) · 3 cannot (prints why)
+  local app="$1" st="$STATE/e2e-up.$1" pid url cmd dir out again=0 fresh=0
+  case " ${SDLC_E2E_RESTART:-} " in *" $app "*) again=1 ;; esac   # `run` stopped it to reset its test DB
+  case " ${SDLC_E2E_RESET:-} " in *" $app "*) fresh=1 ;; esac     # … and the reset worked
+  pid="$(cut -d'|' -f1 "$st" 2>/dev/null)"
+  if alive "$pid"; then
+    serves_old_code "$app" || { echo "$app: running (started by sdlc e2e up, pid $pid)"; return 0; }
+    if [ -z "$(cut -d'|' -f3 "$st")" ]; then echo "$app: started by an older sdlc that did not record its code (pid $pid) — restarting it on the current code"
+    else echo "$app: its code changed since sdlc e2e up started it (pid $pid) — restarting it"; fi
+    stop_app "$app"; again=1
+  fi
   url="$(ev "$app" START_URL)"; cmd="$(ev "$app" START)"; dir="$ROOT/$(adir "$app")"
   if on_testdb "$app"; then
     out="$(bash "$CORE/gate/testdb.sh" check --ready "$app" 2>&1)" && { echo "$out"; return 0; }
@@ -231,16 +285,44 @@ up_app() { # <app> → 0 already running · 10 started now · 3 cannot (prints w
     fi
     # Migrations pulled since the test DB was made would leave it behind the code; apply only what is pending (never wipes).
     # All of a refusal is shown: its last line alone hid how to fix it (a stale test env file ⇒ `testdb create` rewrites it).
-    out="$(bash "$CORE/gate/testdb.sh" migrate "$app" 2>&1)" || { echo "$app: test DB migrations not applied:"; printf '%s\n' "$out" | sed '/^[[:space:]]*$/d; s/^/    /'; }
-    case "$out" in *"pending migrations applied"*) echo "$out" ;; esac
+    # A test DB `run` just reset is a copy of its template, migrated a moment ago: nothing to apply.
+    if [ "$fresh" = 0 ]; then
+      out="$(bash "$CORE/gate/testdb.sh" migrate "$app" 2>&1)" || { echo "$app: test DB migrations not applied:"; printf '%s\n' "$out" | sed '/^[[:space:]]*$/d; s/^/    /'; }
+      case "$out" in *"pending migrations applied"*) echo "$out" ;; esac
+    fi
     cmd="bash \"$CORE/gate/testdb.sh\" run $app --server -- $cmd"; dir="$ROOT"   # testdb run loads <dir>/.env.e2e, records the server, changes into the app dir
   elif [ -n "$url" ] && answers "$url"; then echo "$app: running ($url)"; return 0
   fi
+  out="$(code_hash "$app")"   # the code it starts with
   # Its own process group, deaf to SIGHUP (like nohup): it outlives this command, and `down` stops the whole group.
   # Not setsid: on macOS a server in a new session can hang before it listens (seen on CI: bound, never accepting).
   (cd "$dir" && exec python3 -c 'import os, signal, sys; os.setpgid(0, 0); signal.signal(signal.SIGHUP, signal.SIG_IGN); os.execvp("bash", ["bash", "-c", sys.argv[1]])' "$cmd" </dev/null >"$ROOT/$STATE/e2e-up-$app.log" 2>&1) &
-  printf '%s|%s\n' "$!" "$(date +%s)" > "$st"
-  echo "$app: starting ($(ev "$app" START)$(on_testdb "$app" && printf ', test DB')) — log $STATE/e2e-up-$app.log"; return 10
+  printf '%s|%s|%s\n' "$!" "$(date +%s)" "$out" > "$st"
+  echo "$app: starting ($(ev "$app" START)$(on_testdb "$app" && printf ', test DB')) — log $STATE/e2e-up-$app.log"
+  [ "$again" = 1 ] && return 11; return 10
+}
+fresh_dbs() { # SDLC_TESTDB_RESET=run: each test DB back to its template before specs run. A database cannot be dropped while a server holds it:
+  # the one `up` started is stopped here and started again by `up` (RESTART lists them, RESET_DONE the DBs reset). Not reset ⇒ a WARN line,
+  # e2e runs on the DB as it is.
+  local app out
+  RESTART=""; RESET_DONE=""
+  for app in ${SDLC_TESTDB_APPS:-}; do
+    stop_app "$app" && { RESTART="$RESTART $app"; echo "$app: stopped its server (pid $STOPPED) to reset the test DB — it starts again on the fresh copy"; }
+    if out="$(bash "$CORE/gate/testdb.sh" reset "$app" 2>&1)"; then printf '%s\n' "$out"; RESET_DONE="$RESET_DONE $app"
+    else   # the reason (the last line) on the WARN line itself: G10 repeats that line
+      echo "$app: WARN the test DB was not reset, e2e runs on it as it is — $(printf '%s\n' "$out" | sed '/^[[:space:]]*$/d' | tail -1 | sed 's/^[[:space:]]*//')"
+      printf '%s\n' "$out" | sed '/^[[:space:]]*$/d; s/^/    /'
+    fi
+  done
+}
+has_specs() { ! uses_files "$1" || all_hit "$1" >/dev/null || [ -n "$(specs_for "$1")" ]; }   # <app> → `run` has specs to run for it
+ensure_up() { # SDLC_E2E_START=agent: before readiness is judged, bring up what is down (for the apps in $todo) or serves old code
+  local a need=0
+  [ "${SDLC_E2E_START:-user}" = agent ] && [ -n "$(start_apps)" ] || return 0
+  for a in $todo; do [ -n "$(problems "$a")" ] && need=1; done
+  if [ "$need" = 0 ]; then for a in $(start_apps); do serves_old_code "$a" && need=1; done; fi
+  [ "$need" = 0 ] || SDLC_E2E_RESTART="$RESTART" SDLC_E2E_RESET="$RESET_DONE" bash "$0" up
+  return 0
 }
 
 case "$sub" in
@@ -271,10 +353,14 @@ case "$sub" in
   up)
     apps="$(start_apps)"
     [ -n "$apps" ] || { echo "no app has APP_<id>_START — the servers are started by hand${SDLC_E2E_NOTE:+: $SDLC_E2E_NOTE}"; exit 3; }
-    rc=0; started=""
-    for app in $apps; do up_app "$app"; r=$?; [ "$r" = 3 ] && rc=3; [ "$r" = 10 ] && started="$started $app"; done
+    rc=0; started=""; first=""
+    for app in $apps; do
+      up_app "$app"; r=$?
+      case "$r" in 3) rc=3 ;; 10) started="$started $app"; first="$first $app" ;; 11) started="$started $app" ;; esac
+    done
     if [ -n "$started" ]; then
-      decision_log agent "started the servers for e2e:$started" "SDLC_E2E_START=agent; stop them with: sdlc e2e down"
+      # a restart (old code, a reset test DB) repeats a start already logged
+      [ -n "$first" ] && decision_log agent "started the servers for e2e:$first" "SDLC_E2E_START=agent; stop them with: sdlc e2e down"
       end=$(( $(date +%s) + ${SDLC_E2E_START_TIMEOUT:-120} ))
       for app in $started; do
         url="$(ev "$app" START_URL)"; pid="$(cut -d'|' -f1 "$STATE/e2e-up.$app")"
@@ -300,22 +386,17 @@ case "$sub" in
   down)
     n=0
     for st in "$STATE"/e2e-up.*; do
-      [ -f "$st" ] || continue; app="${st##*/e2e-up.}"; pid="$(cut -d'|' -f1 "$st")"
-      if alive "$pid"; then
-        kill -- "-$pid" 2>/dev/null || kill "$pid" 2>/dev/null
-        for _ in 1 2 3 4 5 6 7 8 9 10; do alive "$pid" || break; sleep 0.5; done   # return once it is gone
-        alive "$pid" && kill -9 -- "-$pid" 2>/dev/null
-        echo "$app: stopped (pid $pid)"; n=$((n+1))
-      fi
-      rm -f "$st"
+      [ -f "$st" ] || continue
+      app="${st##*/e2e-up.}"; stop_app "$app" && { echo "$app: stopped (pid $STOPPED)"; n=$((n+1)); }
     done
     [ "$n" = 0 ] && echo "nothing started by sdlc e2e up is running"
     exit 0 ;;
   run)
-    worst=0; ran=0
-    if [ "${SDLC_E2E_START:-user}" = agent ] && [ -n "$(start_apps)" ]; then   # bring up what is down before judging readiness
-      need=0; if ! waived >/dev/null; then for app in $(apps_with_e2e); do applicable "$app" && [ -n "$(problems "$app")" ] && need=1; done; fi
-      [ "$need" = 1 ] && bash "$0" up
+    worst=0; ran=0; RESTART=""; RESET_DONE=""; todo=""
+    if ! waived >/dev/null; then for app in $(apps_with_e2e); do applicable "$app" && has_specs "$app" && todo="$todo $app"; done; fi
+    if [ -n "$todo" ]; then
+      resets && fresh_dbs
+      ensure_up
     fi
     for app in $(apps_with_e2e); do
       if ! applicable "$app"; then applicable "$app" raw && echo "$app: $(na_reason "$app")"; continue; fi
@@ -345,6 +426,8 @@ case "$sub" in
       if [ -z "$failed" ]; then record "$app" FAIL "${specs:-${whole:-whole suite}}"; worst=1; continue; fi
       rlog="/tmp/sdlc-e2e-$app.alone.log"; rcmd="$(ev "$app" E2E)"
       case "$rcmd" in *"{files}"*) rcmd="${rcmd//\{files\}/$failed}" ;; *) rcmd="$rcmd $failed" ;; esac
+      # SDLC_TESTDB_RESET=run: the re-run starts on a fresh test DB too — what the full run left there does not count against it
+      if resets; then fresh_dbs; ensure_up; fi
       echo "$app: running the failing spec file(s) once more alone, to tell a broken spec from one that depends on the others: $failed — log $rlog"
       if (cd "$d" && eval "$rcmd") >"$rlog" 2>&1; then again=""
       else again="$(failed_specs "$app" "$rlog")"; [ -n "$again" ] || again="$failed"; fi

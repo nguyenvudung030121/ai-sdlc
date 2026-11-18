@@ -762,6 +762,9 @@ else
         # the test DB grew far beyond its size after create/refresh (`sdlc testdb rows`): data some spec or seed leaves behind slows every later run
         leak="$(grep -F 'has grown from' /tmp/sdlc-e2e-run.log 2>/dev/null | head -1 | sed -E 's/^([^:]*): WARN /(\1): /')"
         [ -n "$leak" ] && warn "G10 $leak"
+        # SDLC_TESTDB_RESET=run, but a test DB could not be reset: the run used it as earlier runs left it
+        while IFS= read -r e_nr; do [ -n "$e_nr" ] && warn "G10 $e_nr"
+        done <<< "$(grep -F ': WARN the test DB was not reset' /tmp/sdlc-e2e-run.log 2>/dev/null | sort -u | sed -E 's/^([^:]*): WARN /(\1): /')"
       elif printf '%s\n' "$e_now" | awk -F'|' '$2=="PASS"||$2=="FLAKY"{f=1} END{exit !f}'; then skip "G10: e2e already ran on the current code — not run again"; fi
     else warn "G10: e2e not run — fix the red gates above first (e2e writes to the test database)"; fi
   fi

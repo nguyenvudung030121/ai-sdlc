@@ -78,6 +78,8 @@ SDLC_E2E="${SDLC_E2E:-auto}"     # auto: applicable e2e must pass before hand-of
 SDLC_E2E_DB=""                   # local | dedicated — asked at init, the user decides; `sdlc testdb create` sets dedicated
 SDLC_TESTDB_APPS=""              # apps whose server must run on the test DB (started with `sdlc testdb run <app> -- …`) before e2e — written by `sdlc testdb create`
 SDLC_TESTDB_HOSTS=""             # database hosts besides localhost/127.0.0.1/::1/host.docker.internal where `sdlc testdb` may create a test DB
+SDLC_TESTDB_RESET=""             # run: every e2e run starts on a fresh copy of the test DB — PostgreSQL: copied from the template <test db>_tpl (migrated + seeded
+                                 # once) in about a second; the servers on it restart each run · empty/off: the test DB keeps what earlier runs left
 SDLC_E2E_START="agent"           # agent: the gate starts what is down before e2e (`sdlc e2e up`, logged; `sdlc e2e down` stops it) · user: the user starts the servers
 SDLC_E2E_START_TIMEOUT=120       # seconds `sdlc e2e up` waits for each START_URL
 SDLC_E2E_NOTE=""                 # one line shown when the environment is not ready (how to start servers / which DB)
@@ -85,6 +87,8 @@ SDLC_E2E_MAP='
 '                                # cross-app mapping, lines: changed-file-regex|spec-path-prefix  (e.g. ^backend/src/modules/orders/|web/e2e/orders)
 # per app:  APP_<id>_E2E='npx playwright test {files}'   APP_<id>_E2E_RE='\.e2e\.spec\.ts$'   APP_<id>_E2E_URLS='http://localhost:3000 http://localhost:3001/api'
 #           APP_<id>_START='npm run start:dev' (its dev server, run in DIR)   APP_<id>_START_URL='http://localhost:3001/api' (answers once it is up)
+#           APP_<id>_START_RELOADS=yes|no — the server picks up code changes itself (watch mode). Default: read from the command or the npm script it
+#           runs (--watch, nodemon, next dev, vite …); a server that does not is restarted by `sdlc e2e up`/`e2e run` once the app's code changed
 #           APP_<id>_E2E_ALL_RE='^web/(e2e/|playwright\.config\.)' — repo paths of shared e2e setup (fixtures, helpers, global setup, runner config): a change
 #           there runs the whole suite (spec files themselves run on their own). Default for Playwright: playwright.config.* and its globalSetup folder; others none
 #           APP_<id>_E2E_PARSER=playwright|none (default playwright when E2E calls it): names the failing spec files, which run once more alone — passing then

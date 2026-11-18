@@ -39,7 +39,9 @@ bash ai-sdlc/bin/sdlc gate --full --e2e --all-tests --quiet   # VERIFY at FULL l
   `NOSPEC` nothing covers the change (warn) · `WAIVED` the user said yes to `sdlc e2e waive "<why>"` (the hook asks them; it is logged). Never waive without that yes ·
   `FLAKY` a spec failed in the full run and passed alone (warn): it shares data or depends on order — fix it if this change wrote it, else a follow-up naming it.
   A FAIL on code that cannot have caused it (unit tests only, docs) usually means shared test data: `sdlc testdb rows <app>` shows whether the test DB grew.
-- Servers started by `sdlc e2e up` keep running for the next VERIFY; say so in the hand-off (`sdlc e2e down` stops them).
+- Servers started by `sdlc e2e up` keep running for the next VERIFY; say so in the hand-off (`sdlc e2e down` stops them). One whose app code changed since
+  is restarted by `e2e run` (unless it reloads by itself). With `SDLC_TESTDB_RESET=run` every run starts on a fresh copy of the test DB; a WARN "the test DB was not
+  reset" names what still holds it (a DB client, a server the user started) — tell the user.
 - A gate/e2e/test log that is long (> ~100 lines): ask `ai-sdlc:scout` for a digest of the failing parts instead of reading it all yourself.
 - Read every WARN and say why it is acceptable.
 - Better than baseline ⇒ `--update-baseline` locks the improvement in (it can only tighten). Never edit baseline.env by hand. A key it lacks (G4 "no baseline"):

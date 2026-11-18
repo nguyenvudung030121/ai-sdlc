@@ -60,10 +60,38 @@ bash ai-sdlc/bin/sdlc testdb create backend            # hoặc: create backend 
 | Quay lại phát triển trên DB dev | `bash ai-sdlc/bin/sdlc e2e down`, rồi bật backend như bình thường |
 | Kiểm tra backend có đang ở DB test không | `bash ai-sdlc/bin/sdlc testdb check` |
 | Chạy một lệnh một lần trên DB test (script, truy vấn) | `bash ai-sdlc/bin/sdlc testdb run backend -- node script.js`. Lệnh này không được tính là server: `testdb check` vẫn thấy server đang chạy. Bật server bằng lệnh khác lệnh start của app: thêm `--server` (`testdb run backend --server -- <lệnh>`) |
-| Dữ liệu test bị rác, muốn làm sạch | nhắn agent "làm sạch DB test": agent chạy `sdlc testdb refresh backend`, bạn bấm **Yes** ở hộp xác nhận (xoá, migrate và seed lại DB test; có ghi log) |
+| Dữ liệu test bị rác, muốn làm sạch | nhắn agent "làm sạch DB test": agent chạy `sdlc testdb refresh backend`, bạn bấm **Yes** ở hộp xác nhận (xoá, migrate và seed lại DB test; có ghi log). Với PostgreSQL, DB bị xoá hẳn rồi tạo lại, nên không được có gì đang kết nối tới nó: server e2e đang chạy thì tắt trước bằng `sdlc e2e down` |
+| Muốn mỗi lần chạy e2e đều bắt đầu từ DB sạch | đặt `SDLC_TESTDB_RESET="run"`, xem mục [Mỗi lần chạy e2e bắt đầu từ DB sạch](#mỗi-lần-chạy-e2e-bắt-đầu-từ-db-sạch) |
 | Sau khi pull migration mới | không cần làm gì: `sdlc e2e up` tự áp các migration còn thiếu trước khi bật server (không xoá dữ liệu). Làm tay: `bash ai-sdlc/bin/sdlc testdb migrate backend` |
 
 Server do `sdlc e2e up` bật vẫn chạy sau khi task xong, để lần VERIFY sau nhanh hơn. Agent nhắc điều này khi bàn giao.
+Nếu code của app đã đổi kể từ lúc server đó được bật (không tính file test và tài liệu), `sdlc e2e up` và `e2e run` tự khởi động lại nó, để e2e không test bản build cũ.
+Server tự nạp lại code (watch mode: `--watch`, `nodemon`, `next dev`, `vite` …) thì được để yên. Lệnh start không thuộc các dạng trên mà vẫn tự nạp lại code:
+đặt `APP_<app>_START_RELOADS="yes"`.
+
+## Mỗi lần chạy e2e bắt đầu từ DB sạch
+
+Mặc định DB test giữ lại những gì các lần chạy trước để lại. Spec nào quên dọn dữ liệu, hoặc chết giữa chừng, thì rác tích dần và làm spec khác fail.
+Đặt trong `ai-sdlc/sdlc.config.sh`:
+
+```bash
+SDLC_TESTDB_RESET="run"
+```
+
+Từ đó, trước mỗi lần chạy e2e (và trước khi chạy lại riêng các spec vừa fail), gate làm như sau:
+1. Tắt server backend do `sdlc e2e up` bật trên DB test, vì PostgreSQL không cho xoá một DB đang có kết nối.
+2. Chạy `sdlc testdb reset backend`: DB test được thay bằng một bản sao của DB mẫu `<db test>_tpl` (ví dụ `madison_e2e_tpl`), mất khoảng 1–2 giây.
+   DB mẫu được dựng một lần (migrate + seed), các lần sau chỉ áp thêm migration còn thiếu. Bản sao được tạo dưới tên `<db test>_next` rồi mới đổi tên,
+   nên nếu tạo bản sao lỗi thì DB test vẫn giữ nguyên như cũ.
+3. Bật lại server trên bản sao đó, rồi mới chạy spec.
+
+Lưu ý:
+- Chỉ hỗ trợ PostgreSQL (dùng database template).
+- Mỗi lần chạy mất thêm thời gian khởi động lại backend.
+- Nếu còn kết nối khác tới DB test (server bạn tự bật, TablePlus, psql …), gate không reset được. Khi đó e2e vẫn chạy trên DB như cũ, kèm cảnh báo `the test DB was not reset`.
+- `sdlc testdb refresh` xoá luôn DB mẫu. Lần reset sau sẽ dựng lại DB mẫu từ migration và seed hiện tại, ví dụ sau khi bạn sửa seed.
+- Spec vẫn phải tự dọn dữ liệu nó tạo ra, vì các spec trong cùng một lần chạy dùng chung bản sao đó (Playwright chạy song song nhiều file).
+- Muốn reset tay, nhắn agent; agent chạy `sdlc testdb reset backend` và bạn bấm **Yes**.
 
 ## DB riêng cho integration test (`--int`)
 
@@ -96,6 +124,8 @@ Khi nào bắt buộc phải có integration test: xem `skills/run/references/te
 | `migrating the test DB failed` | DB server tắt, sai quyền, hoặc migration lỗi | đọc các dòng kèm theo, sửa rồi chạy lại `create` |
 | `no seed script` | project chưa có `prisma.seed` | e2e phải tự tạo dữ liệu nó cần (trong setup của test) |
 | `… does not run on the test DB — the dev backend server holds the port` | backend dev của bạn đang giữ port | tắt nó; agent bật lại trên DB test |
+| `N connection(s) to <db> — a server or a database client still uses it` | `refresh`/`reset` cần DB không có kết nối nào | `sdlc e2e down`, đóng TablePlus/psql đang mở DB test, rồi chạy lại |
+| `the test DB was not reset, e2e runs on it as it is — …` | bật `SDLC_TESTDB_RESET=run` nhưng lần này không reset được (lý do nằm cuối dòng) | sửa theo lý do; lần chạy này dùng DB như cũ |
 
 ## Làm bằng tay
 

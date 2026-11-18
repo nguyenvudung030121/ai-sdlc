@@ -9,11 +9,14 @@ check() { # <name> <expected exit> <grep pattern> <actual exit> <output>
   else echo "FAIL  $1 (exit $4, want $2; want /$3/)"; printf '%s\n' "$5" | sed 's/^/      /'; rc=1; fi
 }
 not_in() { if printf '%s\n' "$3" | grep -qF -- "$2"; then echo "FAIL  $1"; rc=1; else echo "PASS  $1"; fi; }
+same() { if [ "$2" = "$3" ]; then echo "PASS  $1"; else echo "FAIL  $1"; diff <(printf '%s\n' "$3") <(printf '%s\n' "$2") | sed 's/^/      /'; rc=1; fi; }   # <name> <actual> <expected>
+starts() { bash "$CORE/bin/sdlc" log 2>&1 | grep -c 'started the servers for e2e'; }
 
 mkdir -p "$T/bin" && cat > "$T/bin/npx" <<'EOF2'
 #!/usr/bin/env bash
 printf '%s | %s | direct=%s\n' "$*" "${DATABASE_URL:-}" "${DIRECT_URL:-}" >> "$NPX_LOG"
-case "$*" in *"migrate deploy"*) echo "All migrations have been successfully applied." ;; *"db seed"*) echo "seeded" ;;
+db="${DATABASE_URL##*/}"; db="${db%%\?*}"   # migrate deploy creates the database it targets — in the fake postgres of the reset checks
+case "$*" in *"migrate deploy"*) [ -n "${PGDIR:-}" ] && [ ! -f "$PGDIR/$db" ] && echo 0 > "$PGDIR/$db"; echo "All migrations have been successfully applied." ;; *"db seed"*) echo "seeded" ;;
   *"migrate status"*) [ -f "${PENDING:-/nonexistent}" ] && { printf 'Following migration have not yet been applied:\n2_add\n'; exit 1; }; echo "Database schema is up to date!" ;; esac
 EOF2
 chmod +x "$T/bin/npx"; export PATH="$T/bin:$PATH" NPX_LOG="$T/npx.log"
@@ -216,6 +219,37 @@ check "e2e is ready with a dead record next to e2e up's server" 0 'ready \(web\)
 out="$(bash "$CORE/bin/sdlc" e2e up 2>&1)"; ec=$?
 check "e2e up again starts nothing twice" 0 'web: running \(started by sdlc e2e up' "$ec" "$out"
 check "the agent's start is in the decision log" 0 'agent .*started the servers for e2e: backend web' 0 "$(bash "$CORE/bin/sdlc" log 2>&1)"
+# A server e2e up started serves the code it started with: once the app's code changed, up restarts it — not for its test files or docs,
+# not for a server that reloads by itself (watch mode). A restart is not logged as a new start.
+n0="$(starts)"
+echo "export const s = 1" > backend/server.ts
+out="$(bash "$CORE/bin/sdlc" e2e up 2>&1)"; ec=$?
+check "e2e up restarts a server whose code changed since it started" 0 'backend: its code changed since sdlc e2e up started it \(pid [0-9]+\) — restarting it' "$ec" "$out"
+check "e2e up waits for the restarted server" 0 'backend: up \(http://127.0.0.1:18732\)' "$ec" "$out"
+check "e2e up leaves a server whose code is the same" 0 'web: running \(started by sdlc e2e up' "$ec" "$out"
+check "the restarted backend runs on the test DB" 0 '^backend: running on the test DB \(pid [0-9]+' 0 "$(bash "$CORE/gate/testdb.sh" check --ready backend 2>&1)"
+out="$(bash "$CORE/bin/sdlc" e2e up 2>&1)"; ec=$?
+check "e2e up then leaves the restarted server alone" 0 'backend: running \(started by sdlc e2e up' "$ec" "$out"
+printf "APP_backend_TEST_RE='\\\\.spec\\\\.ts\$'\n" >> ai-sdlc/sdlc.config.sh; echo "it('x')" > backend/server.spec.ts; echo "# notes" > backend/NOTES.md
+out="$(bash "$CORE/bin/sdlc" e2e up 2>&1)"; ec=$?
+check "a changed test file or doc restarts nothing" 0 'backend: running \(started by sdlc e2e up' "$ec" "$out"
+rm -f backend/server.spec.ts backend/NOTES.md   # an untagged test file would turn G1 red in the gate runs below
+cp ai-sdlc/sdlc.config.sh "$T/cfg-start"
+printf "APP_backend_START='npm run start:dev'\n" >> ai-sdlc/sdlc.config.sh; echo "export const s = 2" > backend/server.ts
+out="$(bash "$CORE/bin/sdlc" e2e up 2>&1)"; ec=$?
+check "a server in watch mode (its npm script runs nest start --watch) is not restarted" 0 'backend: running \(started by sdlc e2e up' "$ec" "$out"
+cat "$T/cfg-start" > ai-sdlc/sdlc.config.sh; echo "APP_web_START_RELOADS=yes" >> ai-sdlc/sdlc.config.sh; echo "y2" >> web/a.ts
+out="$(bash "$CORE/bin/sdlc" e2e up 2>&1)"; ec=$?
+check "APP_<id>_START_RELOADS=yes: never restarted" 0 'web: running \(started by sdlc e2e up' "$ec" "$out"
+check "back to a start command without watch mode, its changed code restarts it" 0 'backend: its code changed since sdlc e2e up started it' "$ec" "$out"
+printf '%s|%s\n' "$(cut -d'|' -f1 ai-sdlc/.state/e2e-up.backend)" "$(date +%s)" > ai-sdlc/.state/e2e-up.backend
+out="$(bash "$CORE/bin/sdlc" e2e up 2>&1)"; ec=$?
+check "a record from an older sdlc (no code in it) is restarted once" 0 'backend: started by an older sdlc that did not record its code \(pid [0-9]+\) — restarting it' "$ec" "$out"
+echo "export const s = 3" > backend/server.ts
+out="$(bash "$CORE/bin/sdlc" e2e run 2>&1)"; ec=$?
+check "e2e run restarts a server that serves old code before the specs" 0 'backend: its code changed since sdlc e2e up started it' "$ec" "$out"
+check "...then runs them" 0 'web: e2e PASS' "$ec" "$out"
+check "restarts are not logged as new starts" 0 "^$n0\$" 0 "$(starts)"
 out="$(bash "$CORE/bin/sdlc" e2e down 2>&1)"; ec=$?
 check "e2e down stops what up started" 0 'backend: stopped.*' "$ec" "$out"
 sleep 1; curl -s -m 2 "http://127.0.0.1:$PW" >/dev/null 2>&1 && { echo "FAIL  web still answers after e2e down"; rc=1; } || echo "PASS  nothing answers after e2e down"
@@ -241,22 +275,45 @@ check "e2e up shows how to fix a stale test env file" 0 'backend/.env.e2e was wr
 bash "$CORE/bin/sdlc" e2e down >/dev/null 2>&1; sleep 1; cp "$T/env-e2e" backend/.env.e2e
 
 # Leak detection: the rows right after create/refresh vs now. A fake @prisma/client answers the count from a file and logs the URL it got.
+# It also plays the postgres server for the admin statements of refresh/reset: $PGDIR holds one file per database (its content: open connections),
+# the statements are logged to $PG_LOG with the database the client was given. The fake npx creates the database a migrate deploy targets.
 mkdir -p backend/node_modules/@prisma/client
 cat > backend/node_modules/@prisma/client/index.js <<'JS'
-const fs = require("fs");
+const fs = require("fs"), path = require("path");
+const dbOf = (u) => String(u).split("?")[0].split("@").pop();   // host:port/db
+const file = (n) => path.join(process.env.PGDIR, n);
+const conns = (n) => Number(fs.readFileSync(file(n), "utf8").trim() || 0);
 class PrismaClient {
-  async $queryRawUnsafe(q) {
-    fs.appendFileSync(process.env.ROWS_LOG, process.env.DATABASE_URL + " | " + q + "\n");
-    return [{ n: BigInt(fs.readFileSync(process.env.ROWS_FILE, "utf8").trim()) }];
+  constructor(o) { const d = o && o.datasources; this.url = d ? Object.values(d)[0].url : process.env.DATABASE_URL }
+  async $queryRawUnsafe(q, ...args) {
+    if (q.includes("n_live_tup")) {
+      fs.appendFileSync(process.env.ROWS_LOG, this.url + " | " + q + "\n");
+      return [{ n: BigInt(fs.readFileSync(process.env.ROWS_FILE, "utf8").trim()) }];
+    }
+    fs.appendFileSync(process.env.PG_LOG, dbOf(this.url) + " | " + q + "\n");
+    if (process.env.PG_DOWN) throw new Error("Can't reach database server at `localhost:5432`");
+    if (q.includes("pg_database")) return args.filter((n) => fs.existsSync(file(n))).map((n) => ({ name: n, conns: conns(n) }));
+    return [{ ok: 1 }];
+  }
+  async $executeRawUnsafe(q) {
+    fs.appendFileSync(process.env.PG_LOG, dbOf(this.url) + " | " + q + "\n");
+    const names = (q.match(/"[^"]+"/g) || []).map((s) => s.slice(1, -1));
+    const busy = (n) => { if (fs.existsSync(file(n)) && conns(n) > 0) throw new Error('database "' + n + '" is being accessed by other users') };
+    if (/^drop database/.test(q)) { busy(names[0]); if (fs.existsSync(file(names[0]))) fs.unlinkSync(file(names[0])); else if (!/if exists/.test(q)) throw new Error("no database " + names[0]) }
+    else if (/^create database/.test(q)) { if (!fs.existsSync(file(names[1]))) throw new Error("no template " + names[1]); busy(names[1]); fs.writeFileSync(file(names[0]), "0") }
+    else if (/^alter database/.test(q)) fs.renameSync(file(names[0]), file(names[1]));
+    return 0;
   }
   async $disconnect() {}
 }
 module.exports = { PrismaClient };
 JS
-export ROWS_FILE="$T/rows" ROWS_LOG="$T/rows.log"; echo 120 > "$ROWS_FILE"; : > "$ROWS_LOG"
+export ROWS_FILE="$T/rows" ROWS_LOG="$T/rows.log" PGDIR="$T/pg" PG_LOG="$T/pg.log"; echo 120 > "$ROWS_FILE"; : > "$ROWS_LOG"; : > "$PG_LOG"; mkdir -p "$PGDIR"
 out="$(bash "$CORE/gate/testdb.sh" refresh backend 2>&1)"; ec=$?
 check "refresh records the row count of the fresh test DB" 0 '120 rows now — sdlc testdb rows backend compares' "$ec" "$out"
 check "the rows are counted on the test DB only" 0 '^postgresql://app:s3cr%40t@localhost:5432/shop_e2e\?schema=public \| select coalesce\(sum\(n_live_tup\), 0\)::bigint as n from pg_stat_user_tables$' 0 "$(cat "$ROWS_LOG")"
+check "refresh (postgres) drops the test DB itself, from the server's maintenance DB" 0 '^localhost:5432/postgres \| drop database if exists "shop_e2e"$' 0 "$(cat "$PG_LOG")"
+not_in "refresh (postgres) never runs prisma migrate reset — Prisma refuses it to agents" 'migrate reset' "$(cat "$NPX_LOG")"
 not_in "the count never prints the password" 's3cr' "$out"
 echo 400 > "$ROWS_FILE"
 out="$(bash "$CORE/gate/testdb.sh" check 2>&1)"; ec=$?
@@ -291,6 +348,75 @@ check "sdlc log records the agent's own decisions" 0 'agent  picked LIGHT — on
 check "sdlc status shows the decisions" 0 'decided: [0-9]+ on this branch' 0 "$(bash "$CORE/bin/sdlc" status 2>&1)"
 rm -f ai-sdlc/.state/e2e-waiver
 
+# SDLC_TESTDB_RESET=run (postgres): each e2e run starts on a fresh copy of the template — built once (migrate + seed), then only migrated.
+: > "$PG_LOG"; : > "$NPX_LOG"; echo 0 > "$PGDIR/shop_e2e"; rm -f "$PGDIR/shop_e2e_tpl"
+echo 'SDLC_TESTDB_RESET="run"' >> ai-sdlc/sdlc.config.sh
+out="$(bash "$CORE/gate/testdb.sh" plan 2>&1)"; ec=$?
+check "plan: each e2e run resets the test DB from its template" 0 'reset before each e2e run: a fresh copy of the template postgresql://\*\*\*@localhost:5432/shop_e2e_tpl' "$ec" "$out"
+out="$(bash "$CORE/gate/testdb.sh" reset backend 2>&1)"; ec=$?
+check "reset builds the missing template once: migrate + seed" 0 'building the template postgresql://\*\*\*@localhost:5432/shop_e2e_tpl once' "$ec" "$out"
+check "the template is migrated and seeded through its own URL" 0 'db seed --schema prisma/schema.prisma \| postgresql://app:s3cr%40t@localhost:5432/shop_e2e_tpl\?schema=public' 0 "$(cat "$NPX_LOG")"
+check "reset: the test DB becomes a fresh copy of the template" 0 'test DB postgresql://\*\*\*@localhost:5432/shop_e2e reset — a fresh copy of the template shop_e2e_tpl' "$ec" "$out"
+not_in "reset never prints the password" 's3cr' "$out"
+same "the copy is made aside and swapped in, from the server's maintenance DB, then analyzed" "$(grep -v '| select' "$PG_LOG")" \
+'localhost:5432/postgres | drop database if exists "shop_e2e_next"
+localhost:5432/postgres | create database "shop_e2e_next" template "shop_e2e_tpl"
+localhost:5432/postgres | drop database if exists "shop_e2e"
+localhost:5432/postgres | alter database "shop_e2e_next" rename to "shop_e2e"
+localhost:5432/shop_e2e | analyze'
+check "reset records the fresh copy's rows for the leak check" 0 '5200 rows now' "$ec" "$out"
+: > "$NPX_LOG"
+out="$(bash "$CORE/gate/testdb.sh" reset backend 2>&1)"; ec=$?
+check "reset with the template there: only its pending migrations, none here" 0 'backend: template shop_e2e_tpl — up to date, nothing applied' "$ec" "$out"
+if grep -qE 'migrate deploy|db seed' "$NPX_LOG"; then echo "FAIL  a built template was migrated or seeded again"; rc=1; else echo "PASS  a built template is not built again"; fi
+touch "$T/pending"; export PENDING="$T/pending"
+out="$(bash "$CORE/gate/testdb.sh" reset backend 2>&1)"; ec=$?
+check "reset applies migrations pulled since to the template" 0 'backend: template shop_e2e_tpl — pending migrations applied' "$ec" "$out"
+check "...through the template's URL" 0 'migrate deploy .*\| postgresql://app:s3cr%40t@localhost:5432/shop_e2e_tpl\?schema=public' 0 "$(cat "$NPX_LOG")"
+unset PENDING
+echo 2 > "$PGDIR/shop_e2e"; : > "$PG_LOG"
+out="$(bash "$CORE/gate/testdb.sh" reset backend 2>&1)"; ec=$?
+check "reset refuses while something is connected to the test DB" 1 '2 connection\(s\) to shop_e2e — a server or a database client still uses it' "$ec" "$out"
+not_in "...and drops nothing" 'drop database' "$(cat "$PG_LOG")"
+echo 0 > "$PGDIR/shop_e2e"
+out="$(APP_backend_TESTDB_TEMPLATE_NAME=shop bash "$CORE/gate/testdb.sh" reset backend 2>&1)"; ec=$?
+check "reset refuses a template named like the dev DB" 1 "refused: 'shop' would be the test DB or the dev DB" "$ec" "$out"
+out="$(bash "$CORE/gate/testdb.sh" reset backend --int 2>&1)"; ec=$?
+check "reset is for the e2e test DB only" 2 'reset is for the e2e test DB' "$ec" "$out"
+out="$(PG_DOWN=1 bash "$CORE/gate/testdb.sh" reset backend 2>&1)"; ec=$?
+check "reset says when the database server cannot be reached" 1 "cannot reach the database server: Can't reach database server" "$ec" "$out"
+# e2e run: the server e2e up started holds the test DB — it is stopped, the DB reset, the server started again (not logged as a new start).
+bash "$CORE/bin/sdlc" e2e up >/dev/null 2>&1; n1="$(starts)"; : > "$NPX_LOG"
+out="$(bash "$CORE/bin/sdlc" e2e run 2>&1)"; ec=$?
+check "e2e run stops the server on the test DB to reset it" 0 'backend: stopped its server \(pid [0-9]+\) to reset the test DB' "$ec" "$out"
+check "e2e run resets the test DB before the specs" 0 'backend: test DB postgresql://\*\*\*@localhost:5432/shop_e2e reset — a fresh copy' "$ec" "$out"
+check "...starts the server on it again" 0 'backend: up \(http://127.0.0.1:18732\)' "$ec" "$out"
+check "...then runs the specs" 0 'web: e2e PASS' "$ec" "$out"
+if grep 'migrate status' "$NPX_LOG" | grep -qF 'shop_e2e?schema'; then echo "FAIL  e2e up migrated the test DB right after the reset"; rc=1; else echo "PASS  e2e up does not migrate a test DB that was just reset"; fi
+check "a restart for the reset is not logged as a new start" 0 "^$n1\$" 0 "$(starts)"
+echo "export const s = 4" > backend/server.ts; touch "$T/pending"; export PENDING="$T/pending"
+out="$(bash "$CORE/bin/sdlc" e2e up 2>&1)"; ec=$?
+check "with reset on, a restart for changed code (no reset) still migrates the test DB" 0 'backend: test DB — pending migrations applied' "$ec" "$out"
+unset PENDING
+echo 1 > "$PGDIR/shop_e2e"
+out="$(bash "$CORE/bin/sdlc" e2e run 2>&1)"; ec=$?
+check "a test DB that cannot be reset is a WARN with the reason" 0 'backend: WARN the test DB was not reset, e2e runs on it as it is — 1 connection\(s\) to shop_e2e' "$ec" "$out"
+check "...and e2e still runs" 0 'web: e2e PASS' "$ec" "$out"
+rm -f ai-sdlc/.state/last-e2e
+out="$(PRISMA_CLIENT_STAMP=backend/node_modules/@prisma/client/index.js bash "$CORE/bin/sdlc" gate --full --e2e --quiet --no-cache 2>&1)"; ec=$?
+check "the gate repeats it" 0 'WARN \] G10 \(backend\): the test DB was not reset, e2e runs on it as it is — 1 connection\(s\) to shop_e2e' "$ec" "$out"
+bash "$CORE/bin/sdlc" e2e down >/dev/null 2>&1
+# refresh (postgres) drops the template too: the next reset builds it again from the current migrations and seed
+: > "$PG_LOG"
+out="$(bash "$CORE/gate/testdb.sh" refresh backend 2>&1)"; ec=$?
+check "refresh refuses while something is connected to the test DB" 1 '1 connection\(s\) to shop_e2e' "$ec" "$out"
+not_in "...and drops nothing" 'drop database' "$(cat "$PG_LOG")"
+echo 0 > "$PGDIR/shop_e2e"
+out="$(bash "$CORE/gate/testdb.sh" refresh backend 2>&1)"; ec=$?
+check "refresh drops the template: the next reset builds it again" 0 'dropped the template shop_e2e_tpl — the next reset builds it again' "$ec" "$out"
+[ -f "$PGDIR/shop_e2e_tpl" ] && { echo "FAIL  the template survived refresh"; rc=1; } || echo "PASS  the template is gone after refresh"
+grep -v '^SDLC_TESTDB_RESET=' ai-sdlc/sdlc.config.sh > "$T/cfg" && cat "$T/cfg" > ai-sdlc/sdlc.config.sh
+
 printf "DATABASE_URL='postgresql://app:x@localhost:5432/other'\n" > backend/.env.e2e
 out="$(bash "$CORE/gate/testdb.sh" refresh backend 2>&1)"; ec=$?
 check "refresh refuses an env file that points at another database" 1 'refused: backend/.env.e2e points at another database' "$ec" "$out"
@@ -302,6 +428,8 @@ printf 'datasource db {\n  provider = "sqlite"\n  url      = env("DATABASE_URL")
 printf 'DATABASE_URL="file:./dev.db"\n' > backend/.env
 out="$(bash "$CORE/gate/testdb.sh" plan 2>&1)"; ec=$?
 check "sqlite: the test DB is a sibling file" 0 'test DB:  file:./dev_e2e.db' "$ec" "$out"
+out="$(bash "$CORE/gate/testdb.sh" reset backend 2>&1)"; ec=$?
+check "sqlite: reset needs a PostgreSQL template" 3 'reset copies a PostgreSQL template database — sqlite has none' "$ec" "$out"
 
 # directUrl: the Prisma CLI (migrate, reset) connects through it, so the test DB must override it too — else migrate hits the dev DB.
 printf 'datasource db {\n  provider  = "postgresql"\n  url       = env("DATABASE_URL")\n  directUrl = env("DIRECT_URL")\n}\n' > backend/prisma/schema.prisma
@@ -313,6 +441,11 @@ check "directUrl: create migrates through the test direct URL" 0 'migrate deploy
 check "directUrl: the test env file sets both URLs" 0 "^DIRECT_URL='postgresql://app:pw@localhost:5432/shop_e2e'$" 0 "$(cat backend/.env.e2e)"
 check "directUrl: the pooled URL keeps its own port and params" 0 "^DATABASE_URL='postgresql://app:pw@localhost:6543/shop_e2e\?pgbouncer=true'$" 0 "$(cat backend/.env.e2e)"
 check "create keeps an e2e note the project wrote" 0 '^SDLC_E2E_NOTE="own servers, see SD-x"$' 0 "$(grep SDLC_E2E_NOTE ai-sdlc/sdlc.config.sh)"
+: > "$NPX_LOG"; : > "$PG_LOG"; rm -f "$PGDIR/shop_e2e_tpl"
+out="$(bash "$CORE/gate/testdb.sh" reset backend 2>&1)"; ec=$?
+check "directUrl: reset builds the template through its own direct URL" 0 'migrate deploy .*\| direct=postgresql://app:pw@localhost:5432/shop_e2e_tpl$' "$ec" "$(cat "$NPX_LOG")"
+check "directUrl: the admin statements go to the direct server, not the pool" 0 '^localhost:5432/postgres \| create database "shop_e2e_next" template "shop_e2e_tpl"$' 0 "$(cat "$PG_LOG")"
+not_in "directUrl: nothing goes through the pool" 'localhost:6543' "$(cat "$PG_LOG")"
 printf "DATABASE_URL='postgresql://app:pw@localhost:6543/shop_e2e?pgbouncer=true'\nDIRECT_URL='postgresql://app:pw@localhost:5432/shop'\n" > backend/.env.e2e; : > "$NPX_LOG"
 out="$(bash "$CORE/gate/testdb.sh" refresh backend 2>&1)"; ec=$?
 check "directUrl: refresh refuses an env file whose direct URL is another database" 1 'refused: backend/.env.e2e points at another database' "$ec" "$out"

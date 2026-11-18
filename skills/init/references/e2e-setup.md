@@ -18,6 +18,8 @@ the test database it would create. Options:
 - **Test database, created now (recommended)** — `<name>` next to the dev DB, migrated and seeded; the dev data is never touched. For e2e the user starts the
   backend with `sdlc testdb run <app> -- <start command>` (same port); the gate checks that before every e2e run.
 - **Local dev DB** — no setup. Tests should clean up after themselves, but a test that dies midway leaves rows in the data the user develops with.
+PostgreSQL and the test database: in the same AskUserQuestion, ask whether every e2e run starts on a fresh copy of it (recommended; `SDLC_TESTDB_RESET="run"`,
+see `${CLAUDE_SKILL_DIR}/../testdb/SKILL.md` step 5).
 `plan` says an app must be set up by hand ⇒ say so in the first option ("I'll show you the commands").
 
 ## 3. Then

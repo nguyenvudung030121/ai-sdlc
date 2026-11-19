@@ -216,6 +216,7 @@ bash_is deny  "echo 'export const d = 1;' > src/d.js"
 bash_is deny  "cp src/a.js src/e.js"
 bash_is deny  "touch src/f.js"
 edit_is deny  "src/d.js"
+edit_is allow "ai-sdlc/specs/backend-orders.md"   # /ai-sdlc:survey writes specs on whatever branch the project is on
 bash_is allow "echo '- note' >> NOTES.md"
 bash_is allow "git checkout -b feat/y && echo 'export const d = 1;' > src/d.js"
 bash_is allow "ls > /tmp/listing.txt"

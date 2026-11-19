@@ -1,6 +1,8 @@
 # Step 5 — RECORD: keep what you learned (LIGHT/FULL, only when there is something to keep; skip for MICRO)
 
-Specs are filled lazily from three sources only: what the **user told you**, what you **read in the code**, what **this task decided**.
+Specs are filled lazily from three sources only: what the **user told you**, what you **read in the code**, what **this task decided**
+(or researched for the whole system by `/ai-sdlc:survey` — `source: survey`; extend those the same way).
+A spec's `docs:` lists repo documents (requirements, user stories) to read where the code is unclear: context, never the truth — the running code is.
 Never invent behavior, never copy a document you did not read.
 
 ## Record when any of these holds (no spec covers the paths yet ⇒ create one — that is not a reason to skip)

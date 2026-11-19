@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.24.0 — 2026-11-19
+- **`/ai-sdlc:survey`: learn the whole system once, from its source code.** Specs were recorded only while working, so a project like
+  gll_app_madison (13 apps) had none, and a task started from guesses about modules nobody had touched yet. The new command (called by hand) maps the
+  modules of every app with one `ai-sdlc:scout` per app — a backend module, a frontend feature, a mobile feature; the same feature in two apps is two
+  specs, `<app>-<feature>` — and the user approves the map. Then one new `ai-sdlc:surveyor` agent per module (session model, up to 5 in parallel, in the
+  foreground) reads its code from the entry points to the data — validation, permissions, states, calculations, side effects, errors — and writes
+  `ai-sdlc/specs/<module>.md` (`status: draft`, `source: survey`, every fact `[code path:line]`). Rule files still `empty` get init's rules scan first.
+  The user's ground rules are built in: **the running code is the truth**; repo documents (requirements, user stories) are read only where the code is
+  unclear and linked as `docs:`, never copied as facts; conflicts (code vs document, backend vs client, unclear intent) are asked in rounds of up to 4 —
+  answers become `[user]` lines, "the code is wrong" a bug row in `queue.md`, "the document is outdated" a note in the spec (the document is not touched);
+  **only `ai-sdlc/` is written**, and the command checks at the end that the project's `git status` is what it was. Arguments: `<module>` (one module,
+  again if done — a pilot), `resume`, `map`. How-to in Vietnamese: `docs/survey.vi.md`.
+- **`sdlc specs` knows survey placeholders and document pointers.** `specs new <module> <prefix>… --survey [--docs <path>…]` writes a placeholder
+  (`status: empty` — daily work ignores it until researched — `source: survey`, `surveyed:` empty, `docs:`); `specs survey` lists every surveyed module
+  as `todo` or `done <date>` with its paths and documents, which is how a broken-off survey resumes; `specs <paths>` prints a spec's `docs:` as "more
+  context where the code is unclear — not the truth". The module template has a `docs:` line; `record-specs.md` and INTAKE say documents are context.
+- Checks: `test-gate` +7 (the placeholder and its front matter, a recorded spec keeps its old fields, `specs survey` todo/done, daily work ignores a
+  placeholder, `specs <paths>` with its documents) · `test-hooks` +1 (a spec is written on a protected branch too).
+
 ## 0.23.0 — 2026-11-19
 The two checks agreed on 2026-11-12 from the same measurements (gate and review data of the plugin's projects), plus a test-hygiene line.
 - **G5 proves RED: the branch's new and changed unit tests run against the merge-base code.** The gatekeeper caught 5 `[weak-test]` must-fix items by

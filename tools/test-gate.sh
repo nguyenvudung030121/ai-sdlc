@@ -407,6 +407,25 @@ printf 'export const w1 = 1\n' > src/big.js
 out="$(bash "$CORE/bin/sdlc" review tier 2>&1)"; ec=$?
 check "review tier: after a BLOCK the gatekeeper checks the fix, however small" 3 "^gatekeeper — the gatekeeper's last verdict on this branch is BLOCK" "$ec" "$out"
 
+# /ai-sdlc:survey: placeholders it fills module by module, progress from the files, docs pointers shown as context
+mkdir -p src/orders docs/orders && echo "export const o = 1" > src/orders/service.js
+bash "$CORE/bin/sdlc" specs scaffold >/dev/null 2>&1
+out="$(bash "$CORE/bin/sdlc" specs new backend-orders src/orders/ --survey --docs docs/orders/ 2>&1)"; ec=$?
+check "specs new --survey creates a placeholder with its docs" 0 'created ai-sdlc/specs/backend-orders\.md  \(survey placeholder; covers: src/orders · docs: docs/orders\)' "$ec" "$out"
+check "the placeholder is empty, from the survey, not surveyed yet" 0 '^status: empty source: survey paths: src/orders docs: docs/orders updated: [0-9-]+ surveyed: ---' 0 "$(sed -n 2,8p ai-sdlc/specs/backend-orders.md | tr '\n' ' ')"
+out="$(bash "$CORE/bin/sdlc" specs new plain src/plain 2>&1)"; ec=$?
+check "specs new without --survey stays a recorded draft with an empty docs line" 0 '^status: draft source: recorded paths: src/plain docs: updated' 0 "$(sed -n 2,6p ai-sdlc/specs/plain.md | tr '\n' ' ')"
+out="$(bash "$CORE/bin/sdlc" specs survey 2>&1)"; ec=$?
+check "specs survey lists the todo module" 0 'todo -          empty     ai-sdlc/specs/backend-orders\.md  covers: src/orders · docs: docs/orders.*survey: 0 done · 1 todo' "$ec" "$(printf '%s' "$out" | tr '\n' ' ')"
+out="$(bash "$CORE/bin/sdlc" specs src/orders/service.js 2>&1)"; ec=$?
+check "daily work ignores a placeholder not researched yet" 0 'no spec covers these paths yet' "$ec" "$out"
+sed -i.bak -e 's/^status: empty/status: draft/' -e 's/^surveyed:$/surveyed: 2026-11-19/' ai-sdlc/specs/backend-orders.md && rm -f ai-sdlc/specs/backend-orders.md.bak
+out="$(bash "$CORE/bin/sdlc" specs survey 2>&1)"; ec=$?
+check "specs survey: done once the surveyor wrote it" 0 'done 2026-11-19 draft     ai-sdlc/specs/backend-orders\.md.*survey: 1 done · 0 todo' "$ec" "$(printf '%s' "$out" | tr '\n' ' ')"
+out="$(bash "$CORE/bin/sdlc" specs src/orders/service.js 2>&1)"; ec=$?
+check "specs <paths> names the docs as context, not the truth" 0 'ai-sdlc/specs/backend-orders\.md  \[draft\]  covers: src/orders     docs \(more context where the code is unclear — not the truth\): docs/orders' "$ec" "$(printf '%s' "$out" | tr '\n' ' ')"
+rm -rf ai-sdlc/specs src/orders docs
+
 # ── G5 proof: the branch's new and changed unit tests run on the merge-base code; passing there too ⇒ WARN · G1: .only FAILs, a skip WARNs ──
 PR_="$T/proof"; mkdir -p "$PR_/web/src" "$PR_/ai-sdlc" && cd "$PR_" && git init -q -b main . && git config user.email t@t && git config user.name t
 cat > ai-sdlc/sdlc.config.sh <<'CFG'

@@ -189,7 +189,15 @@ for app in ${SDLC_APPS:-}; do
     if type "$fn" >/dev/null 2>&1; then "$fn" "$app" "$(app_dir "$app")" || G0_BAD=1; fi
   done
 done
-[ "$G0_BAD" = 1 ] && printf '        ↳ G0 is red: do NOT trust G3/G4/G5 below. Fix the environment, then re-run.\n'
+if [ "$G0_BAD" = 1 ]; then
+  # Errors measured on a broken environment (packages missing, generated code stale) are the environment's, not the code's: nothing below runs.
+  printf '        ↳ G0 is red: G1–G12 were not run — on this environment their errors would not be the code’s. Fix it, then re-run.\n'
+  printf '\n── SUMMARY: ran %s · FAIL %s · WARN %s\n' "$RAN" "$FAILS" "$WARNS"
+  mkdir -p "$STATE_DIR" 2>/dev/null && printf '%s %s %s\n' "$(date +%s)" "$MODE" "$FAILS" > "$STATE_DIR/last-gate"
+  [ "$MODE" = "--full" ] && rm -f "$STATE_DIR/last-green-tree"
+  echo "🔴 GATE RED ($FAILS): the environment (G0). Fix it and re-run."
+  exit 1
+fi
 
 # ── G6 BRANCH ──────────────────────────────────────────────────────────────────
 hdr "G6 BRANCH — no code changes on protected branches"
@@ -203,7 +211,10 @@ else
 fi
 
 # ── G1 TRACE ───────────────────────────────────────────────────────────────────
-hdr "G1 TRACE — new/changed tests carry the trace tag"
+# Off by default (0.22): the tag repeated what git log already says about a test file, and a missing one caused one red gate run in four
+# on real projects. SDLC_TRACE_TAG=warn|fail turns it on: changed test files carry @<branch without prefix> (or, off a prefixed branch, some @tag-like).
+TRACE="${SDLC_TRACE_TAG:-off}"
+hdr "G1 TRACE — new/changed tests carry the trace tag (SDLC_TRACE_TAG=$TRACE)"
 TESTS=""
 for app in ${SDLC_APPS:-}; do
   for k in TEST_RE INT_RE; do
@@ -212,7 +223,9 @@ $(files_in "$app" "$re")"
   done
 done
 TESTS="$(printf '%s\n' "$TESTS" | grep -v '^$' | sort -u || true)"
-if [ -z "$TESTS" ]; then
+if [ "$TRACE" = off ]; then
+  skip "G1: trace tags off (SDLC_TRACE_TAG=off)"
+elif [ -z "$TESTS" ]; then
   skip "G1: no test files in the diff"
 else
   PREFIX="${SDLC_BRANCH_PREFIX:-feat/}"; EXPECT=""
@@ -223,8 +236,9 @@ else
     if [ -n "$EXPECT" ]; then grep -qF -- "$EXPECT" "$f" || BADF="$BADF $f"
     else grep -qE '@[A-Za-z][A-Za-z0-9._-]*-[A-Za-z0-9]' "$f" || BADF="$BADF $f"; fi
   done <<< "$TESTS"
-  if [ -n "$BADF" ]; then bad "G1: test files missing tag ${EXPECT:-@<task>}:$BADF"
-  else ok "G1: all test files in the diff carry ${EXPECT:-a trace tag}"; fi
+  if [ -z "$BADF" ]; then ok "G1: all test files in the diff carry ${EXPECT:-a trace tag}"
+  elif [ "$TRACE" = warn ]; then warn "G1: test files missing tag ${EXPECT:-@<task>}:$BADF"
+  else bad "G1: test files missing tag ${EXPECT:-@<task>}:$BADF"; fi
 fi
 
 # ── G2 SECRET ──────────────────────────────────────────────────────────────────

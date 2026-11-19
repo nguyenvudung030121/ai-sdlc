@@ -1,6 +1,6 @@
 # Step 3 — BUILD: RED → GREEN → FAST → EDGE
 
-**RED.** One or more tests per AC, each file carrying the trace tag (see levels.md) in a comment or test name, in the layer INTAKE picked
+**RED.** One or more tests per AC (with `SDLC_TRACE_TAG` on — SessionStart says so — each file carries the trace tag of levels.md in a comment or test name), in the layer INTAKE picked
 (`references/test-layers.md`): a boundary change starts with its **integration** spec — run it with `bash ai-sdlc/bin/sdlc testdb run <app> --int -- <APP_<id>_INT with your file>`.
 Run it; it must fail **for the expected reason**. Keep the failing output (FULL: paste into subtask §8).
 A test that passes before the code exists is a wrong test — fix the test, don't conclude "already implemented".

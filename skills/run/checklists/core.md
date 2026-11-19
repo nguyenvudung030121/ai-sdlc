@@ -3,7 +3,7 @@
 BLOCK if:
 - Gate `--full` not green, or G0 red (then nothing else is trustworthy).
 - A test was weakened, skipped or deleted to get green; a baseline was raised.
-- New/changed tests lack the trace tag; no real RED evidence for test-first work.
+- No real RED evidence for test-first work.
 - A changed file cannot be traced to an AC/requirement (scope creep) — ask, default to "creep".
 - A PENDING project decision is touched without the user's answer.
 - Data-state (if on): UI looks real while still mock with no notice; UNKNOWN area touched without updating `ai-sdlc/data-state.md`.

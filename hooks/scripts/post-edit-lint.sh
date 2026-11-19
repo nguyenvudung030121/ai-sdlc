@@ -4,6 +4,7 @@ HOOK_FILE_TOOL=1   # lib.sh takes the project from the edited file
 . "$(dirname "$0")/lib.sh"
 hook_off POSTLINT && exit 0
 [ "$SDLC_ACTIVE" = 1 ] || exit 0
+[ -f "$STATE_DIR/lint-mark" ] && touch "$STATE_DIR/lint-mark"   # this edit is linted here, so the Bash lint hook does not report it again
 FILE="$HOOK_FILE"; [ -f "$FILE" ] || exit 0
 case "$FILE" in "$ROOT"/*) REL="${FILE#"$ROOT"/}" ;; *) exit 0 ;; esac
 for app in ${SDLC_APPS:-}; do

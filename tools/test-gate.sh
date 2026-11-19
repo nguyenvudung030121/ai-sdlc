@@ -222,7 +222,11 @@ out="$(bash "$CORE/bin/sdlc" checklists-for-diff 2>&1)"; ec=$?
 check "checklists-for-diff adds integration-specs for a boundary file" 0 ' integration-specs' "$ec" "$out"
 echo "// no tag" > web/src/orders.int.ts
 gate --prepush --quiet
-check "G1 integration specs carry the trace tag too" 1 'G1: test files missing tag @int:.*web/src/orders.int.ts' "$ec" "$out"
+check "G1 trace tags are off by default: a test file without one passes" 0 'GATE GREEN' "$ec" "$out"
+SDLC_TRACE_TAG=warn gate --prepush --quiet
+check "G1 SDLC_TRACE_TAG=warn: a missing tag WARNs" 0 'WARN \] G1: test files missing tag @int:.*web/src/orders.int.ts' "$ec" "$out"
+SDLC_TRACE_TAG=fail gate --prepush --quiet
+check "G1 SDLC_TRACE_TAG=fail: integration specs carry the trace tag too" 1 'FAIL \] G1: test files missing tag @int:.*web/src/orders.int.ts' "$ec" "$out"
 echo "// @int" > web/src/orders.int.ts
 gate --full --no-cache
 check "G11 a boundary change with an integration spec is OK" 0 'G11 \(web\): boundary change with 1 integration spec' "$ec" "$out"
@@ -309,6 +313,7 @@ check "upgrade proposes the dev server start command" 0 "APP_api_START='npm run 
 check "upgrade lets the agent start the servers" 0 "SDLC_E2E_START='agent'" "$ec" "$out"
 check "upgrade takes the web START_URL from its e2e URLs" 0 "APP_web_START_URL='http://localhost:3000'" "$ec" "$out"
 check "upgrade points to /ai-sdlc:testdb for the database" 0 'ai-sdlc:testdb' "$ec" "$out"
+check "upgrade says G1 trace tags are off since 0.22 and how to keep them" 0 'G1 trace tags are off by default since 0.22 .* SDLC_TRACE_TAG=fail keeps requiring them' "$ec" "$out"
 check "upgrade: G12 now times a flutter app by itself (0.20)" 0 "mob: G12 now times its changed test files by itself \(0.20, flutter-json\): flutter test --concurrency=1 --file-reporter json:\{out\} \{files\} — nothing to add" "$ec" "$out"
 check "upgrade: G12 now times a Gradle app by itself (0.20)" 0 "and: G12 now times its changed test files by itself \(0.20, junit-xml\): \./gradlew :app:cleanTestDebugUnitTest :app:testDebugUnitTest \{gradle-tests\} -q — nothing to add" "$ec" "$out"
 check "upgrade names TEST_TIMED and its format for a runner G12 cannot time" 0 "ios: G12 cannot time its tests \(TEST_PARSER=exit\) — optional: APP_ios_TEST_TIMED=.* APP_ios_TEST_TIMED_FORMAT=jest-json\|flutter-json\|junit-xml .*xcbeautify --report junit" "$ec" "$out"
@@ -379,6 +384,28 @@ check "review tier: a FULL task goes to the gatekeeper" 3 'FULL task' "$ec" "$ou
 rm -r ai-sdlc/tasks; echo 'SDLC_SELF_REVIEW="off"' >> ai-sdlc/sdlc.config.sh
 out="$(bash "$CORE/bin/sdlc" review tier 2>&1)"; ec=$?
 check "SDLC_SELF_REVIEW=off sends every change to the gatekeeper" 3 'self-review is off' "$ec" "$out"
+# after the gatekeeper's PASS only the change since it is measured (a follow-up tweak, a bot's nit); after a BLOCK the gatekeeper checks the fix
+grep -v SDLC_SELF_REVIEW ai-sdlc/sdlc.config.sh > ai-sdlc/c.tmp && mv ai-sdlc/c.tmp ai-sdlc/sdlc.config.sh
+for i in $(seq 1 60); do echo "export const w$i = $i"; done > src/big.js
+out="$(bash "$CORE/bin/sdlc" review tier 2>&1)"; ec=$?
+check "review tier: a 60-line diff goes to the gatekeeper" 3 '^gatekeeper — [0-9]+ changed source lines > 40' "$ec" "$out"
+bash "$CORE/bin/sdlc" review mark PASS >/dev/null 2>&1
+echo "export const w61 = 61" >> src/big.js
+out="$(bash "$CORE/bin/sdlc" review tier 2>&1)"; ec=$?
+check "review tier: after the gatekeeper's PASS a small change is a self-review of that delta" 0 "^self — 1 changed line\(s\) in 1 source file\(s\) since the gatekeeper's PASS — review that delta: bash ai-sdlc/bin/sdlc diff --since-review" "$ec" "$out"
+bash "$CORE/bin/sdlc" gate --full --quiet >/dev/null 2>&1
+out="$(bash "$CORE/bin/sdlc" review self "w61 added as asked, nothing else changed" 2>&1)"; ec=$?
+check "review self records the self-review of the delta" 0 "review recorded: SELF on feat/s \(1 changed line\(s\) in 1 source file\(s\) since the gatekeeper's PASS\)$" "$ec" "$out"
+mkdir -p src/auth && echo "export const ok = true" > src/auth/login.js
+out="$(bash "$CORE/bin/sdlc" review tier 2>&1)"; ec=$?
+check "review tier: a risky path since the PASS goes to the gatekeeper" 3 'risky path: src/auth/login.js' "$ec" "$out"
+rm -r src/auth; for i in $(seq 62 110); do echo "export const w$i = $i"; done >> src/big.js
+out="$(bash "$CORE/bin/sdlc" review tier 2>&1)"; ec=$?
+check "review tier: the changes since the PASS add up (50 lines > 40)" 3 "^gatekeeper — 50 changed lines since the gatekeeper's PASS > 40" "$ec" "$out"
+bash "$CORE/bin/sdlc" review mark BLOCK >/dev/null 2>&1
+printf 'export const w1 = 1\n' > src/big.js
+out="$(bash "$CORE/bin/sdlc" review tier 2>&1)"; ec=$?
+check "review tier: after a BLOCK the gatekeeper checks the fix, however small" 3 "^gatekeeper — the gatekeeper's last verdict on this branch is BLOCK" "$ec" "$out"
 
 # ── G5 suite budget: the gate measures each whole suite and runs it whole while it fits SDLC_SUITE_BUDGET ──────────
 B="$T/budget"; mkdir -p "$B/src" "$B/ai-sdlc" && cd "$B" && git init -q -b main . && git config user.email t@t && git config user.name t
@@ -617,6 +644,10 @@ rm ai-sdlc/baseline.env; echo '{}' > package.json; printf 'APP_app_PACKS=node\n'
 sdlc baseline init
 check "baseline init: G0 red ⇒ nothing measured, nothing written" 1 'G0 is red: fix the environment.*nothing written' "$ec" "$(printf '%s' "$out" | tr '\n' ' ')"
 [ -f ai-sdlc/baseline.env ] && { echo "FAIL  baseline init wrote a file while G0 was red"; rc=1; }
+out="$(bash "$CORE/gate/sdlc-gate.sh" --full --quiet --no-cache 2>&1)"; ec=$?
+check "G0 red ⇒ the gate stops: nothing is measured on a broken environment" 1 'G0 is red: G1–G12 were not run.*GATE RED \(1\): the environment \(G0\)' "$ec" "$(printf '%s' "$out" | tr '\n' ' ')"
+if printf '%s\n' "$out" | grep -qE '\] G([1-9]|1[0-2])[ :]'; then echo "FAIL  the gate ran checks after a red G0:"; printf '%s\n' "$out" | sed 's/^/      /'; rc=1
+else echo "PASS  no check runs after a red G0"; fi
 # The gate's ratchet sets a missing typecheck baseline only at 0: errors above it are debt, written by the user's --accept / --reset-baseline.
 grep -v 'APP_app_PACKS' ai-sdlc/sdlc.config.sh > ai-sdlc/c.tmp && mv ai-sdlc/c.tmp ai-sdlc/sdlc.config.sh; rm -f package.json failing.txt
 git add -A && git commit -qm "base 2" && git checkout -qb feat/b

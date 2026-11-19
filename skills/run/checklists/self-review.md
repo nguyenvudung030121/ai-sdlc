@@ -1,6 +1,6 @@
 # Checklist: self-review (a small, low-risk diff — `sdlc review tier` said `self`)
 
-Read your own diff once (`bash ai-sdlc/bin/sdlc diff`), as if someone else wrote it. Any "no" below ⇒ fix it, re-run the gate, read again.
+Read your own diff once (`bash ai-sdlc/bin/sdlc diff`; after the gatekeeper's PASS only the change since: `bash ai-sdlc/bin/sdlc diff --since-review`), as if someone else wrote it. Any "no" below ⇒ fix it, re-run the gate, read again.
 Unsure about one of them ⇒ do not record a self-review: spawn the `ai-sdlc:gatekeeper` agent instead.
 
 1. **The request:** every AC / every sentence of the request is done — not more (scope creep), not less.

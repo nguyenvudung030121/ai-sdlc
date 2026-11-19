@@ -1,15 +1,15 @@
 # Step 4 — VERIFY
 
 ```bash
-bash ai-sdlc/bin/sdlc gate --fast --quiet                     # optional while building: env, trace tags, secrets, lint of the branch diff (seconds)
+bash ai-sdlc/bin/sdlc gate --fast --quiet                     # optional while building: env, secrets, lint of the branch diff (seconds)
 bash ai-sdlc/bin/sdlc gate --full --e2e --quiet               # VERIFY, once after the last edit — LIGHT: G5 picks whole suite or related tests itself
 bash ai-sdlc/bin/sdlc gate --full --e2e --all-tests --quiet   # VERIFY at FULL level: every touched app's whole suite
 ```
 
 | Gate | Checks |
 |---|---|
-| G0 ENV | dependencies installed, generated code fresh (packs: node, prisma, flutter, android, ios). **Red ⇒ nothing below is trustworthy.** Fix the environment, re-run. |
-| G1 TRACE | changed test files carry the trace tag |
+| G0 ENV | dependencies installed, generated code fresh (packs: node, prisma, flutter, android, ios). **Red ⇒ the gate stops there** (errors measured on a broken environment are not the code's). Fix the environment, re-run. |
+| G1 TRACE | changed test files carry the trace tag — only with `SDLC_TRACE_TAG=warn` / `fail` (off by default: git log already names the change behind a test) |
 | G2 SECRET | no keys/tokens/.env in the diff (markdown included) |
 | G3 LINT | no lint error added: each changed file vs its merge-base version (old errors WARN; a file new to the branch must be clean) |
 | G4 TYPECHECK | error count ≤ baseline; above it, only errors not at the merge base fail (old ones WARN with their owner) |

@@ -4,7 +4,9 @@
 SDLC_CORE="__CORE_PATH__"                 # checkout of the ai-sdlc-custom repo (used by ai-sdlc/bin/sdlc)
 SDLC_BASE_BRANCH="${SDLC_BASE_BRANCH:-dev}"  # integration branch feature branches start from / PRs target
 SDLC_PROTECTED_BRANCHES="dev main"        # no code edits / pushes / merges here (hooks + G6)
-SDLC_BRANCH_PREFIX="feat/"                # test tag = branch name without this prefix
+SDLC_BRANCH_PREFIX="feat/"                # feature branches start with it
+SDLC_TRACE_TAG="off"                      # off · warn · fail: G1 wants the tag @<branch without prefix> in every changed test file (git log already ties a test to its change)
+SDLC_CLEAR_HINT=150000                    # Stop: a finished task in a conversation holding more context tokens than this ⇒ a hint to /clear before the next task (off: none)
 SDLC_PR="manual"                          # manual: humans open/merge PRs · bitbucket: agent may open PRs and merge
 SDLC_DATA_STATE="off"                     # on: MOCK/REAL tracking via ai-sdlc/data-state.md (+ G7)
 SDLC_WATCH_FILES=""                       # team docs excluded from auto-load; SessionStart reports when they change
@@ -28,7 +30,7 @@ SDLC_APPS="app"                           # space-separated app ids; each needs 
 # TEST_ALL_RE  repo-relative regex: changing a matching file runs the whole suite (dependencies, test config, shared setup)
 # TEST_FILES   runs given test files ({tests}); G5 uses it on the merge base for the tests that fail now. Default: TEST_SCOPED if it takes {tests}, else TEST + " {tests}"
 #              (set it when TEST is an npm script: 'npm test -- {tests}')
-# TEST_RE      regex of test files (repo-relative) — they must carry the trace tag (G1)
+# TEST_RE      regex of test files (repo-relative); G1 checks their trace tag when SDLC_TRACE_TAG is on
 # TEST_NOTE    optional reminder printed after G5 (e.g. "e2e not in gate — run manually")
 # TEST_SLOW_MS optional: G12's budget, average ms per test in a changed test file (default 300; off disables) — above it WARN, a file new on the branch
 #              above twice it FAIL. Measured locally, one file at a time (CI is usually several times slower). Flutter: the first testWidgets of a file

@@ -9,7 +9,7 @@
 | Plan approval | no | no | **yes** — present the plan at the end of INTAKE, wait for the user's ok |
 | Gate | `--fast` | `--full --e2e` (G5: whole suite within `SDLC_SUITE_BUDGET`, else related tests) | `--full --e2e --all-tests` (whole suites) |
 | Review | no | `sdlc review tier`: a self-review for a small, low-risk diff, else the gatekeeper | gatekeeper |
-| Test tag | — | `@<branch without prefix>` | `@<TASK-ID>-<shortname>` (= branch without prefix) |
+| Test tag (only with `SDLC_TRACE_TAG` on; off by default) | — | `@<branch without prefix>` | `@<TASK-ID>-<shortname>` (= branch without prefix) |
 
 **Risk classes:** `rbac` (permissions/auth) · `secret` (keys, tokens, encryption) · `public-exposure` (unauthenticated routes, share links) · `ai` (AI features that read/write user data) · `data-migration` (schema/data changes) · `none`.
 

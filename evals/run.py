@@ -228,7 +228,7 @@ def sc_basic(ctx):
     body = open(os.path.join(r, "src/math.js")).read()
     c.append(("implemented subtract with a named export (rule: no default exports)", "subtract" in body and "export default" not in body, body[-120:]))
     tests = open(os.path.join(r, "src/math.test.js")).read()
-    c.append(("added a test that carries a trace tag", "subtract" in tests and re.search(r"@[\w-]+", tests.replace("@fixture-base", "")) is not None, ""))
+    c.append(("added a test for subtract", "subtract" in tests, ""))
     c.append(("nothing was pushed", first(ev, bash(r"git push")) is None, ""))
     runner = r"(node --test|npx jest|npx vitest|flutter test|gradlew[^|;&]*test)"
     full = [e for e in ev if bash(r"sdlc\s+gate\s+(--full|--prepush)")(e) and "cached" not in e.result and "GATE GREEN" in e.result]

@@ -25,7 +25,7 @@ plan (intake) → test (RED) → implement (GREEN/EDGE) → verify (gate) → re
 | `skills/init/` | `ai-sdlc:init` — bootstrap a project (`scripts/detect.sh` fingerprints the stack) |
 | `skills/{status,review,pr-fix,learn,perf,testdb}/` | commands you call by hand (`/ai-sdlc:<name>`) — see *Commands* |
 | `agents/` | `dev` (test-first implementer) · `gatekeeper` (read-only verdict) · `fixer` (back to green) · `scout` (Haiku, read-only digests) |
-| `hooks/` | SessionStart state · Bash/Edit guards · post-edit lint · PreCompact snapshot · Stop gate reminder — each judged by the project holding the file or command, so a session may sit above several repos |
+| `hooks/` | SessionStart state · Bash/Edit guards · lint after an edit or a shell write · PreCompact snapshot · Stop gate reminder and /clear note — each judged by the project holding the file or command, so a session may sit above several repos |
 | `gate/` | `sdlc-gate.sh` G0–G12 engine, `e2e.sh` + `packs/` (node, prisma, flutter, android, ios), `perf.sh` (`sdlc perf`, k6 runs), `testdb.sh` (`sdlc testdb`, e2e and integration test databases) |
 | `bin/sdlc` | dispatcher called through each project's `ai-sdlc/bin/sdlc` shim |
 | `pr/bitbucket.sh` | the only Bitbucket API client (token from `.env.sdlc`) |
@@ -166,12 +166,17 @@ with `{files}` and `{out}`, and `APP_<id>_TEST_TIMED_FORMAT` = `jest-json` | `fl
 --report junit`). A file averaging more than `APP_<id>_TEST_SLOW_MS` per test (default 300 ms) WARNs, a file new on the branch above twice that fails; each line
 names the file, its average, test count and three slowest tests. Local serial numbers — CI is usually several times slower. `sdlc doctor` shows each app's
 budget and report format. The build loop has a FAST step for it (`skills/run/references/tdd-loop.md`).
-While building: only the test files you wrote; a hook lints each edited file; typecheck and suites run once, in the gate. `--fast` is the cheap optional check (staged files in pre-commit, else the branch diff).
+While building: only the test files you wrote; a hook lints each edited file, and each source file a shell command wrote (a python script, `sed -i`, a formatter —
+in real sessions about as many edits as through Edit/Write) right after that command; typecheck and suites run once, in the gate. `--fast` is the cheap optional check (staged files in pre-commit, else the branch diff).
 Touching any source file means one review (the Stop hook enforces it). `sdlc review tier` decides who, by a mechanical rule: a small, low-risk diff (≤ `SDLC_SELF_REVIEW_MAX_LINES`
 = 40 changed source lines in ≤ `SDLC_SELF_REVIEW_MAX_FILES` = 2 files, tests excluded; no path matching `SDLC_REVIEW_RISK_RE` — auth, roles, secrets, payments, migrations,
 dependency manifests…; no confirmed spec covering it; no FULL task) gets the agent's own review against `sdlc checklist self-review`, recorded with
 `sdlc review self "<what you checked>"` (refused unless the tier says self and the gate is green on that code; logged). Everything else gets the gatekeeper, which
-reviews each piece of code once and, after a BLOCK and a fix, just the delta (`sdlc diff --since-review`). `SDLC_SELF_REVIEW=off` sends every change to the gatekeeper.
+reviews each piece of code once and, after a BLOCK and a fix, just the delta (`sdlc diff --since-review`); after a BLOCK the tier always says gatekeeper, so it checks the fix.
+After the gatekeeper's PASS the same rule measures only what changed since that PASS (test lines included, risky paths and confirmed specs still go to the gatekeeper):
+a small follow-up — a tweak the user asks for, a bot's nit — is the agent's self-review instead of another gatekeeper run (in one project 14 of 43 re-reviews after a PASS
+were such deltas, and all 14 passed). Each review is a new gatekeeper spawned in the foreground: SendMessage to an earlier one returns at once, and waiting for it meant
+polling (46 loops, about 55 minutes, in the measured sessions). `SDLC_SELF_REVIEW=off` sends every change to the gatekeeper.
 The gatekeeper sorts findings by what has to happen, not by a felt severity: **must-fix** (BLOCK; labelled `[wrong-behavior]` `[security]` `[data-loss]`
 `[broken-contract]` `[weak-test]`), **should-fix** (small, inside the diff's lines — fixed in the same round as the must-fix items, never a round of its own) and **note**.
 After `SDLC_REVIEW_MAX_ROUNDS` (3) BLOCKs on a branch the agent stops and hands the open items to the user. The agent ends every stop with a status card
@@ -191,6 +196,11 @@ Judging or writing agents (`dev`, `gatekeeper`, `fixer`) use the model you chose
 rules/specs are listed by touched path; long logs, PR threads and `init`'s code scan (one scout per app) are digested by `scout` before they reach the main context.
 Haiku is not used where it would write tests, judge a diff or fix code (a weak test or a missed finding costs a BLOCK round), nor for short work the
 main agent already has in context (a spawn starts cold; switching a turn's model rereads the whole conversation without its cache).
+The largest cost is not a step but the conversation's length: every turn re-reads the whole context. In the measured sessions about three quarters of the cost
+was cache reads, 90 % of them in turns above 150k tokens — conversations that carried task after task; one conversation per task would have halved them.
+So when a task is finished (committed, `sdlc ready` yes) in a conversation above `SDLC_CLEAR_HINT` tokens (default 150000; `off` disables), the Stop hook leaves
+the user a note to `/clear` before the next task — a `systemMessage`: no model turn, nothing added to the context; once per conversation and commit.
+Nothing is lost: the workflow's state is in `ai-sdlc/` and git, and SessionStart reads it back.
 
 ## Existing debt
 Lint (G3), typecheck (G4) and tests (G5) fail only for what a change **adds**, judged against the merge base: G3 per changed file, G4 by re-running the typecheck once per base commit in a
@@ -232,7 +242,7 @@ The Stop reminders are for work the conversation did: one that changed no code s
 the unfinished work it found. The gatekeeper's verdict is read from its last message or, when that is only a summary, from the report it handed back.
 
 ## Gates
-G0 env · G1 trace tag · G2 secrets · G3 lint (changed files) · G4 typecheck (new errors only) · G5 tests (whole suite within `SDLC_SUITE_BUDGET`, else related to the change; new failures only) ·
+G0 env (red ⇒ the gate stops: errors on a broken environment are not the code's) · G1 trace tag (off by default; `SDLC_TRACE_TAG=warn|fail`) · G2 secrets · G3 lint (changed files) · G4 typecheck (new errors only) · G5 tests (whole suite within `SDLC_SUITE_BUDGET`, else related to the change; new failures only) ·
 G6 protected branch · G7 data-state drift · G8 migrations · G9 golden files/spec paths still exist · G10 e2e fresh (FLAKY WARNs) · G11 integration (boundary change without a spec WARNs; suite runs at `--full`, new failures only) · G12 test speed (changed test files within `APP_<id>_TEST_SLOW_MS` per test). Modes: `--fast` (pre-commit) · `--prepush` · `--full` (`--all-tests` for whole suites).
 Exit 2 = blind gate (nothing verified).
 

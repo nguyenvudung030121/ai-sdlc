@@ -1,5 +1,39 @@
 # Changelog
 
+## 0.22.0 — 2026-11-19
+Measured first, on the transcripts of three projects that use the plugin (madison-workspace-tool, toppen_flutter, ipc: 19 conversations of 20+ turns, 0.14–0.21).
+- **A finished task in a long conversation leaves the user a `/clear` note.** About three quarters of a session's cost were cache reads, and 90 %
+  of them (620M of 691M tokens) came from turns above 150k tokens of context: conversations carried up to 10 branches one after another; one
+  conversation per branch would have cut the cache reads from 691M to 333M. When the work is committed and `sdlc ready` says yes, and the last
+  turn held more than `SDLC_CLEAR_HINT` tokens (default 150000, `off` disables; read from the transcript), the Stop hook prints a `systemMessage`
+  for the user — no model turn, nothing added to the context — once per conversation and commit. Above several repos: one finished, none with
+  uncommitted code. The workflow's state is in `ai-sdlc/` and git, so the next conversation loses nothing.
+- **After the gatekeeper's PASS, `review tier` measures only what changed since.** In madison-workspace-tool 43 of 99 reviews were re-reviews after
+  a PASS; the 14 with a small delta all passed, and the 3 BLOCKs after a PASS had deltas of 110–3874 lines. The tier now takes the change since the
+  branch's last gatekeeper PASS (`review-log`; test lines count, a rewritten test is news) with the same limits, risky paths and confirmed specs,
+  FULL tasks included: a small follow-up is the agent's self-review of that delta (`sdlc diff --since-review`). After a BLOCK the tier always names
+  the gatekeeper — it checks the fix, however small (a small whole diff could be self-reviewed after a BLOCK before). A PASS whose tree git no
+  longer holds falls back to the whole-diff rule.
+- **A re-review is a new gatekeeper spawned in the foreground, never SendMessage to an earlier one.** 28 re-reviews went through SendMessage, which
+  returns at once: the main agent polled `review status` in 46 loops (about 55 minutes) and the Stop hook asked for a review while round 2 still
+  ran. The run skill, `review tier` and the Stop reminder say so.
+- **G1 trace tags are off by default (`SDLC_TRACE_TAG=off|warn|fail`).** A missing tag caused 16 of 67 red `gate --full` runs (about 100 s each,
+  plus a fix turn), nothing else reads the tag, git log already ties a test to its change, tags piled up in shared test files
+  (`// @pillar-scan @fix-catalogue-validity-date`), and a team's own `@UC…` tags could not pass it. `warn` reports, `fail` is the old rule;
+  SessionStart tells the agent when it is on, and the run skill, the dev agent, the core checklist and the task/PR templates ask for the tag only
+  then. `sdlc upgrade` notes the change; eval `basic` no longer checks for a tag.
+- **G0 red stops the gate.** "Red ⇒ nothing below is trustworthy" was a printed hint while lint, typecheck, the suites and e2e still ran on the broken
+  environment (7 measured runs). The gate now prints the summary after G0 and exits 1.
+- **Source files a shell command writes are linted right after it.** About as many source edits went through Bash (some 317 python heredocs,
+  `sed -i`, redirects) as through Edit/Write (353), and only the latter were linted at once; G3 was red in 11 runs. A new PostToolUse(Bash) hook
+  lints the source files changed since the last check (`ai-sdlc/.state/lint-mark`: set at SessionStart, moved by both lint hooks, so an edited file
+  is reported once) with each app's `{files}` linter — above several repos each with its own. `SDLC_HOOK_POSTLINT=off` switches both off. The run
+  skill asks for Edit/Write on source files when possible.
+- Checks: `test-gate` +11 (G0 stops the gate; G1 off, warn, fail; the delta tier: a small delta, its recorded self-review, a risky path, deltas adding
+  up past 40 lines, a BLOCK; `upgrade`'s note) · `test-hooks` +15 (the Bash lint hook: nothing written, a source file, a non-source file, once per
+  change, after an Edit, above several repos; the trace-tag line; the /clear note: short, long, once, uncommitted work, off) · `test-testdb`: the G11
+  fixture gets a green G0 (its checks ran past a red G0 before) and now also checks the gate's exit.
+
 ## 0.21.1 — 2026-11-19
 - **The Bash guard no longer denies a read-only command for a `|` inside quotes, nor a commit message or PR body that mentions `.env`.**
   Found in three projects' transcripts (0.14–0.21): `grep -nE "ERROR|PrismaClient" ai-sdlc/.state/e2e-up-backend.log` was denied — the

@@ -297,6 +297,24 @@ out="$(pjson "$P" PostToolUse Write file_path "$P/android/src/A.kt" | bash "$H/p
 has "parent folder: an edited file is linted by its own repo's linter" "$out" "lint errors in src/A.kt" "LINTED src/A.kt"
 out="$(ev "$P" SessionStart '{"source": "startup"}' | bash "$H/session-start.sh")"
 has "parent folder: SessionStart names each repo and its branch" "$out" "holds 2 ai-sdlc projects" "android (branch main, protected" "ios (branch feature/x)" "cd <project> && bash ai-sdlc/bin/sdlc"
+# a file a shell command writes (python, sed -i, a formatter) is linted after that command, by its repo's linter; an Edit-linted file is not reported twice
+ev "$P/android" SessionStart '{"source": "startup", "session_id": "s-lint"}' | bash "$H/session-start.sh" >/dev/null
+out="$(pjson "$P/android" PostToolUse Bash command "ls" | bash "$H/post-bash-lint.sh")"
+if [ -z "$out" ]; then echo "PASS  a command that wrote nothing is not linted"; else echo "FAIL  the Bash lint hook spoke for a command that wrote nothing: $out"; rc=1; fi
+sleep 1; echo "class D" > "$P/android/src/D.kt"; echo "notes" > "$P/android/NOTES.txt"
+out="$(pjson "$P/android" PostToolUse Bash command "python3 gen.py" | bash "$H/post-bash-lint.sh")"
+has "a source file a shell command wrote is linted after that command" "$out" "lint errors in what this command wrote" "LINTED src/D.kt"
+case "$out" in *NOTES.txt*) echo "FAIL  the Bash lint hook linted a file outside SRC_RE"; rc=1 ;; *) echo "PASS  only source files go to the linter" ;; esac
+out="$(pjson "$P/android" PostToolUse Bash command "python3 gen.py" | bash "$H/post-bash-lint.sh")"
+if [ -z "$out" ]; then echo "PASS  a file is linted once, not after every later command"; else echo "FAIL  the Bash lint hook re-linted an unchanged file: $out"; rc=1; fi
+sleep 1; echo "class E" > "$P/android/src/E.kt"
+pjson "$P" PostToolUse Write file_path "$P/android/src/E.kt" | bash "$H/post-edit-lint.sh" >/dev/null
+out="$(pjson "$P/android" PostToolUse Bash command "ls" | bash "$H/post-bash-lint.sh")"
+if [ -z "$out" ]; then echo "PASS  a file the Edit hook linted is not linted again by the Bash hook"; else echo "FAIL  the Bash lint hook re-linted an edited file: $out"; rc=1; fi
+sleep 1; echo "class F" > "$P/android/src/F.kt"
+out="$(pjson "$P" PostToolUse Bash command "cd android && sed -i '' s/a/b/ src/F.kt" | bash "$H/post-bash-lint.sh")"
+has "parent folder: a repo's shell-written files are linted by its own linter, named by the repo" "$out" "android: lint errors in what this command wrote" "LINTED src/F.kt"
+rm -f "$P/android/src/D.kt" "$P/android/src/E.kt" "$P/android/src/F.kt" "$P/android/NOTES.txt"
 mkdir -p "$P/empty"
 out="$(ev "$P/empty" SessionStart '{"source": "startup"}' | bash "$H/session-start.sh")"
 if [ -z "$out" ]; then echo "PASS  a folder with no project below stays silent"; else echo "FAIL  a folder with no project below said: $out"; rc=1; fi
@@ -327,5 +345,35 @@ ev "$P" SubagentStop '{"agent_type": "ai-sdlc:gatekeeper", "last_assistant_messa
 has "parent folder: a verdict naming no project is not guessed" "$(cd "$P/ios" && bash "$CORE/bin/sdlc" review status 2>&1)" "no previous review"
 ev "$P" SubagentStop '{"agent_type": "ai-sdlc:gatekeeper", "last_assistant_message": "VERDICT: BLOCK\n**Project:** `ios`"}' | bash "$H/review-verdict.sh"
 has "parent folder: the verdict is recorded for the project the gatekeeper names" "$(cd "$P/ios" && bash "$CORE/bin/sdlc" review status 2>&1)" "unchanged since the last review (BLOCK)"
+
+# trace tags are off by default; when the project asks for them, SessionStart says so
+out="$(ev "$T" SessionStart '{"source": "startup"}' | bash "$H/session-start.sh")"
+case "$out" in *"trace tag"*) echo "FAIL  SessionStart mentions trace tags while they are off"; rc=1 ;; *) echo "PASS  no trace-tag line while SDLC_TRACE_TAG is off" ;; esac
+out="$(ev "$T" SessionStart '{"source": "startup"}' | SDLC_TRACE_TAG=fail bash "$H/session-start.sh")"
+has "SessionStart names the trace tag when the project asks for it" "$out" "carry the trace tag @<branch name without feat/>" "SDLC_TRACE_TAG=fail"
+
+# a finished task in a long conversation: Stop leaves the user a /clear note (systemMessage: no model turn), once per conversation and commit
+C="$(mktemp -d)"; trap 'rm -rf "$T" "$P" "$C"' EXIT
+( cd "$C" && git init -q -b main . && git config user.email t@t && git config user.name t && mkdir -p ai-sdlc src
+  printf 'ai-sdlc/\n' > .git/info/exclude
+  printf '%s\n' 'SDLC_BASE_BRANCH=main' 'SDLC_PROTECTED_BRANCHES="main"' 'SDLC_BRANCH_PREFIX=feat/' 'SDLC_E2E=off' 'SDLC_APPS=app' 'APP_app_DIR=.' "APP_app_SRC_RE='\\.js\$'" > ai-sdlc/sdlc.config.sh
+  echo "export const a = 1" > src/a.js && git add -A && git commit -qm base && git checkout -qb feat/done
+  echo "export const b = 2" > src/b.js
+  bash "$CORE/bin/sdlc" gate --full --quiet >/dev/null 2>&1; bash "$CORE/bin/sdlc" review mark PASS >/dev/null 2>&1
+  git add -A && git commit -qm done )
+tx() { python3 -c 'import json,sys; print(json.dumps({"type": "assistant", "message": {"usage": {"input_tokens": 9, "cache_read_input_tokens": int(sys.argv[1]), "cache_creation_input_tokens": 1000}}}))' "$1" > "$T/tx.jsonl"; }
+cstop() { ev "$C" Stop "{\"stop_hook_active\": false, \"session_id\": \"$1\", \"transcript_path\": \"$T/tx.jsonl\"}" | bash "$H/stop-gate.sh"; }
+has "the finished task is ready (setup)" "$(cd "$C" && bash "$CORE/bin/sdlc" ready 2>&1)" "ready:   yes"
+tx 60000; out="$(cstop s-short)"
+if [ -z "$out" ]; then echo "PASS  a short conversation gets no /clear note"; else echo "FAIL  a short conversation got: $out"; rc=1; fi
+tx 240000; out="$(cstop s-long)"
+has "a finished task in a long conversation leaves the user a /clear note" "$out" '"systemMessage"' "about 241k tokens" "/clear"
+case "$out" in *'"decision"'*) echo "FAIL  the /clear note blocked the stop"; rc=1 ;; *) echo "PASS  the /clear note does not block the stop" ;; esac
+out="$(cstop s-long)"
+if [ -z "$out" ]; then echo "PASS  the /clear note comes once per conversation and commit"; else echo "FAIL  the /clear note repeated: $out"; rc=1; fi
+echo "export const c = 3" > "$C/src/c.js"; out="$(cstop s-other)"
+case "$out" in *systemMessage*) echo "FAIL  a /clear note while code is uncommitted"; rc=1 ;; *) echo "PASS  no /clear note while work is uncommitted" ;; esac
+rm "$C/src/c.js"; rm -f "$C"/ai-sdlc/.state/stop-nag*; printf 'SDLC_CLEAR_HINT=off\n' >> "$C/ai-sdlc/sdlc.config.sh"; out="$(cstop s-off)"
+if [ -z "$out" ]; then echo "PASS  SDLC_CLEAR_HINT=off: no note"; else echo "FAIL  SDLC_CLEAR_HINT=off still noted: $out"; rc=1; fi
 
 exit $rc

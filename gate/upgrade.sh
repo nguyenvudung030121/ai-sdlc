@@ -11,6 +11,7 @@
 # a default from its config — a note names other e2e suites without it.
 # 0.21: e2e servers started by `sdlc e2e up` restart once their code changed (nothing to add; APP_<id>_START_RELOADS=yes for a watch-mode command
 # it does not recognize); a test DB can be reset before each e2e run — a note offers SDLC_TESTDB_RESET=run.
+# 0.22: G1 trace tags are off by default — a note says how to keep them (SDLC_TRACE_TAG=fail).
 set -uo pipefail
 ROOT="$(git rev-parse --show-toplevel 2>/dev/null)" || { echo "not inside a git repo"; exit 2; }
 cd "$ROOT" || exit 2
@@ -93,6 +94,9 @@ case "${SDLC_E2E_DB:-}" in dedicated)
   [ "${SDLC_E2E:-auto}" != off ] && for app in ${SDLC_APPS:-}; do case " $(ev "$app" PACKS) " in *" prisma "*)
     note "e2e runs on the dev database (SDLC_E2E_DB=${SDLC_E2E_DB:-unset}) — a separate test DB: /ai-sdlc:testdb (asks first, then creates it)"; break ;; esac; done ;;
 esac
+
+# ── 0.22: G1 trace tags are off unless the config asks for them ──
+[ -z "${SDLC_TRACE_TAG:-}" ] && note "G1 trace tags are off by default since 0.22 (git log already ties a test to its change; a missing tag caused one red gate run in four) — SDLC_TRACE_TAG=fail keeps requiring them, warn only reports"
 
 # ── 0.14: the pre-push hook asks sdlc ready (the pushed code must be verified and reviewed) ──
 hp="$(git rev-parse --git-path hooks/pre-push)"

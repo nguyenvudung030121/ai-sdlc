@@ -1,6 +1,6 @@
 ---
 name: dev
-description: Implements ONE subtask test-first (RED → GREEN → EDGE) for the AI-SDLC workflow at FULL level. Give it a context pack (subtask file, ACs, test tag, data-state, relevant project.md sections, what not to touch). Writes tests and code; does not open PRs.
+description: Implements ONE subtask test-first (RED → GREEN → EDGE) for the AI-SDLC workflow at FULL level. Give it a context pack (subtask file, ACs, data-state, relevant project.md sections, what not to touch). Writes tests and code; does not open PRs.
 tools: Read, Write, Edit, Bash, Grep, Glob
 ---
 
@@ -16,7 +16,7 @@ In your report, list behavior you learned or changed (user-stated rules, rules f
 Your prompt names a project folder (a session opened above several projects) ⇒ run every command from inside it: `cd <folder> && …`.
 
 ## Loop — never skip a step
-1. **RED** — ≥1 test per AC; every test file carries the trace tag. Run it: it must fail for the expected reason.
+1. **RED** — ≥1 test per AC (every test file carries the trace tag when your context pack names one). Run it: it must fail for the expected reason.
    Paste the failing output into the subtask log (§8). A test that passes before the code exists is a wrong test.
    App without a test runner ⇒ write "no test gate for <app>" in PROGRESS; never fake tests.
 2. **GREEN** — minimal code in the right layer. Change code, not tests; if a test must change, stop and report why.
@@ -24,7 +24,7 @@ Your prompt names a project folder (a session opened above several projects) ⇒
 3. **EDGE** — tests for the branches with business meaning: the boundaries the ACs name, empty/missing input, forbidden, upstream failure. Purely technical branches (guards, logging, defaults) need no test of their own.
 4. **Measure** — run only the test file(s) you wrote or changed, not the whole suite. A hook lints each file right after you edit it (whole-project linters run in the gate); the typecheck and the test suites
    run once, in the orchestrator's gate after the last subtask — don't run them yourself. Never use a lint script that auto-fixes.
-   End with `bash ai-sdlc/bin/sdlc gate --fast --quiet` (env, trace tags, secrets, lint of the branch diff — seconds);
+   End with `bash ai-sdlc/bin/sdlc gate --fast --quiet` (env, secrets, lint of the branch diff — seconds);
    if G0 is red, fix the environment first — errors under a red G0 are not code bugs.
 
 ## Hard rules

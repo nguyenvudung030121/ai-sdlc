@@ -1,7 +1,7 @@
 # Task <TASK-ID>-<shortname> — <short title>
 
 ## Meta
-- Task: `<TASK-ID>-<shortname>` · branch `<prefix><TASK-ID>-<shortname>` · test tag `@<TASK-ID>-<shortname>`
+- Task: `<TASK-ID>-<shortname>` · branch `<prefix><TASK-ID>-<shortname>` (test tag `@<TASK-ID>-<shortname>` only when SDLC_TRACE_TAG is on)
 - Source of request: <who / where / date>
 - Risk: `<rbac | secret | public-exposure | ai | data-migration | none>`
 

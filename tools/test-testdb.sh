@@ -119,11 +119,13 @@ printf 'PASS src/a.int-spec.ts\nTest Suites: 1 passed, 1 total\nTests:       2 p
 EOF2
 echo "// @x" > backend/src/a.int-spec.ts; echo "known bug" > backend/failing-int.txt
 printf "APP_backend_INT='bash fakeint.sh {tests}'\nAPP_backend_INT_RE='\\\\.int-spec\\\\.ts\$'\nAPP_backend_TEST_PARSER=jest\nSDLC_E2E=off\n" >> ai-sdlc/sdlc.config.sh
+# G0 green (installed packages, a fresh Prisma client): since 0.22 a red G0 stops the gate before G11
+mkdir -p backend/node_modules/.prisma/client && touch backend/node_modules/.prisma/client/index.d.ts && printf 'node_modules/\n' >> .gitignore
 git add -A && git commit -qm "integration suite" && git checkout -qb feat/int-db && echo "export const b = 1" > backend/src/b.ts
 out="$(bash "$CORE/gate/sdlc-gate.sh" --full --no-cache 2>&1)"; ec=$?
 check "G11 runs the suite on the integration DB in the working tree" 0 "^db=postgresql://app:s3cr%40t@localhost:5432/shop_int\?schema=public pwd=$(cd backend && pwd -P)\$" 0 "$(cat "$INT_LOG")"
 check "G11 runs a failing spec again in the merge-base worktree, on the integration DB" 0 '^db=postgresql://.*/shop_int.* pwd=.*/base/backend$' 0 "$(cat "$INT_LOG")"
-check "G11 a failure the base has too is a WARN" 0 'G11 \(backend\): 1 failing integration test\(s\), none added' 0 "$out"   # G0 is red in this fixture (no node_modules): only the G11 line counts
+check "G11 a failure the base has too is a WARN" 0 'G11 \(backend\): 1 failing integration test\(s\), none added' "$ec" "$out"
 not_in "G11 never prints the password" 's3cr' "$out"
 git rm -q backend/failing-int.txt
 out="$(bash "$CORE/gate/sdlc-gate.sh" --full --no-cache 2>&1)"; ec=$?

@@ -11,7 +11,7 @@ if [ "$SDLC_ACTIVE" != 1 ]; then
   n=0; list=""; snaps=""; src="$(jget source)"
   while IFS= read -r r; do
     n=$((n + 1))
-    ( retarget "$r"; session_mark )
+    ( retarget "$r"; session_mark; mkdir -p "$STATE_DIR" 2>/dev/null && touch "$STATE_DIR/lint-mark" )
     list="$list${list:+ · }$(retarget "$r"; pr="$(proj_rel)"
       if [ -n "$BRANCH" ] && is_protected "$BRANCH"; then printf '%s (branch %s, protected: edits blocked until %s<slug>)' "$pr" "$BRANCH" "${SDLC_BRANCH_PREFIX:-feat/}"
       else printf '%s (branch %s)' "$pr" "${BRANCH:-?}"; fi)"
@@ -29,6 +29,7 @@ $(head -8 "$r/ai-sdlc/.state/precompact.md")"
 fi
 mkdir -p "$STATE_DIR" 2>/dev/null
 session_mark
+touch "$STATE_DIR/lint-mark" 2>/dev/null   # the Bash lint hook lints what changes from now on
 
 add "[ai-sdlc] Code changes go through the ai-sdlc:run skill. Project rules: ai-sdlc/project.md. Tools: bash ai-sdlc/bin/sdlc <gate|rules|specs|e2e|status|doctor>."
 if [ -n "$BRANCH" ] && is_protected "$BRANCH"; then
@@ -36,6 +37,9 @@ if [ -n "$BRANCH" ] && is_protected "$BRANCH"; then
 else
   add "[ai-sdlc] Branch: $BRANCH"
 fi
+case "${SDLC_TRACE_TAG:-off}" in warn|fail)
+  add "[ai-sdlc] Test files you add or change carry the trace tag @<branch name without ${SDLC_BRANCH_PREFIX:-feat/}> in a comment (SDLC_TRACE_TAG=${SDLC_TRACE_TAG}: G1 checks it)." ;;
+esac
 
 if [ -d "$ROOT/ai-sdlc/rules" ]; then
   sm="$(find "$ROOT/ai-sdlc/rules" -name '*.md' | while IFS= read -r f; do awk 'NR==1&&$0!="---"{exit} NR>1&&$0=="---"{exit} /^status:/{print $2; exit}' "$f"; done | sort | uniq -c | awk '{printf "%s %s, ", $1, $2}')"

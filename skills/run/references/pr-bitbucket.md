@@ -10,7 +10,7 @@ If `SDLC_PR=manual` and the user did not ask for a PR: stop after commit (+ push
 ## What
 <1-3 sentences>
 ## Trace
-Task/branch · test tag · subtasks included
+Task/branch · subtasks included
 ## Data-state            (only if SDLC_DATA_STATE=on)
 | Area | Before | After |   — say plainly what is still mock
 ## Tests

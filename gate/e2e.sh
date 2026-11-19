@@ -3,11 +3,13 @@
 #   e2e.sh plan   [--machine] [path ...]   which apps' e2e apply to the changed files (or given paths) and which specs cover them
 #   e2e.sh check  [--machine]              is the environment ready (servers answering, device/simulator present)
 #   e2e.sh run                             check, then run the applicable e2e (writes ai-sdlc/.state/last-e2e); failing spec files run once more alone
-#   e2e.sh status [--machine]              PASS | FLAKY | FAIL | STALE | MISSING | NOTREADY | NOSPEC | WAIVED | NA  per app
+#   e2e.sh status [--machine]              PASS | FLAKY | KNOWNRED | FAIL | STALE | MISSING | NOTREADY | NOSPEC | WAIVED | NA  per app
 #   e2e.sh up                              start the apps' dev servers for e2e (APP_<id>_START, in the background; test-DB apps through `testdb run`);
 #                                          one it started earlier whose code changed since is restarted, unless it reloads by itself (watch mode)
 #   e2e.sh down                            stop what `up` started
 #   e2e.sh waive "<reason>"                the user's call (the Bash hook asks them): excuse this branch from e2e — logged in ai-sdlc/decisions.log
+#   e2e.sh known-red "<reason>"            the user's call (asked too): the tests that failed again alone in the last run fail on the base branch as
+#                                          well — every branch then gets KNOWNRED (a WARN) for exactly those tests until one passes (Playwright)
 # Config (ai-sdlc/sdlc.config.sh):  SDLC_E2E=auto|off · SDLC_E2E_MAP="changed-file-regex|spec-path-prefix" lines ·
 #   APP_<id>_E2E (command; "{files}" = specs relative to the app dir) · _E2E_RE (spec file regex) · _E2E_AFFECTS (source regex, default SRC_RE) ·
 #   _E2E_ALL_RE (repo paths whose change runs the whole suite: shared fixtures, global setup, runner config; spec files excluded — default for
@@ -35,7 +37,7 @@ for p in "$CORE"/gate/packs/*.sh; do . "$p"; done   # shellcheck source=/dev/nul
 
 sub="${1:-status}"; shift || true
 MACHINE=0; PATHS=""
-for a in "$@"; do case "$a" in --machine) MACHINE=1 ;; *) [ "$sub" = waive ] && PATHS="$PATHS $a" || PATHS="$PATHS
+for a in "$@"; do case "$a" in --machine) MACHINE=1 ;; *) case "$sub" in waive|known-red) true ;; *) false ;; esac && PATHS="$PATHS $a" || PATHS="$PATHS
 $a" ;; esac; done
 
 ev() { eval "printf '%s' \"\${APP_$1_$2:-}\""; }
@@ -180,6 +182,65 @@ failed_specs() { # <app> <log> → the spec files (app-relative, space-separated
     done | sort -u | tr '\n' ' ' | sed 's/ *$//'
 }
 
+marked_tests() { # <app> <log> <failed|passed> → "spec › title" per test (spec app-relative, title without position or duration); Playwright only
+  # failed: the "N failed" summary block, else the ✘ lines · passed: the ✓ lines of the list reporter.
+  local app="$1" d specs p t
+  [ "$(e2e_parser "$app")" = playwright ] || return 0
+  d="$(adir "$app")"; specs="$(all_specs "$app")"
+  strip_ansi < "$2" | tr '\r' '\n' | awk -v want="$3" '
+    function tst(line,   n, i, f, s, rest, k) { n = split(line, f, /[ \t]+/)
+      for (i = 1; i < n; i++) if (f[i + 1] == "›" && f[i] ~ /:[0-9]+:[0-9]+$/) {
+        s = f[i]; sub(/:[0-9]+:[0-9]+$/, "", s); rest = ""
+        for (k = i + 2; k <= n; k++) if (f[k] != "") rest = rest (rest == "" ? "" : " ") f[k]
+        sub(/ *─+$/, "", rest); sub(/ *\(retry #[0-9]+\)$/, "", rest); sub(/ *\([0-9.]+(ms|s|m)\)$/, "", rest)
+        return s "\t" rest }
+      return "" }
+    want == "failed" && /^ +[0-9]+ failed$/ { blk = 1; next }
+    want == "failed" && blk { t = tst($0); if (t != "") { sum[t] = 1; ns++; next }; blk = 0 }
+    want == "failed" && index($0, "✘") > 0 { t = tst($0); if (t != "") x[t] = 1 }
+    want == "passed" && index($0, "✓") > 0 { t = tst($0); if (t != "") x[t] = 1 }
+    END { if (ns) { for (t in sum) print t } else for (t in x) print t }' \
+  | while IFS="$(printf '\t')" read -r p t; do
+      [ -n "$p" ] || continue
+      m="$(printf '%s\n' "$specs" | awk -v p="$p" -v d="$d" '$0 == p || $0 == d "/" p || substr($0, length($0) - length(p)) == "/" p { print; exit }')"
+      [ -n "$m" ] && p="$(app_rel "$app" "$m")"
+      printf '%s › %s\n' "$p" "$(printf '%s' "$t" | tr '|' '/')"
+    done | sort -u
+}
+
+# ── known red: e2e tests that already fail on the base branch, recorded once (the user's call) for every branch until they pass again ──
+# ai-sdlc/.state/e2e-known-red: "app|spec › title|base commit|epoch|branch|reason". A run whose only failures are known red is KNOWNRED (G10 WARN);
+# any other failing test fails as before. A known-red test seen passing (a ✓ line, or a run that passed) is dropped.
+KR="$STATE/e2e-known-red"
+kr_has() { [ -f "$KR" ] && awk -F'|' -v a="$1" -v t="$2" '$1 == a && $2 == t { f = 1 } END { exit !f }' "$KR"; }
+kr_detail() { # <app> <tests, one per line> → what G10 shows for them
+  local app="$1" n first reason when on owner
+  n="$(printf '%s\n' "$2" | grep -c .)"; first="$(printf '%s\n' "$2" | grep -v '^$' | head -1)"
+  IFS='|' read -r _ _ _ when on reason <<< "$(awk -F'|' -v a="$app" -v t="$first" '$1 == a && $2 == t { print; exit }' "$KR")"
+  owner="$(git log -1 --format=%an -- "$(adir "$app")/${first%% › *}" 2>/dev/null)"
+  printf '%s test(s) failed that are already red on %s: %s — %s (recorded %s on %s; spec last changed by %s)' "$n" "$BASE" \
+    "$(printf '%s\n' "$2" | grep -v '^$' | tr '\n' ';' | sed 's/;$//; s/;/; /g')" "$reason" "$(date -r "$when" '+%Y-%m-%d' 2>/dev/null || date -d "@$when" '+%Y-%m-%d' 2>/dev/null)" "$on" "${owner:-?}"
+}
+kr_in_specs() { # <app> <app-relative spec files, space-separated; empty = all> → this app's known-red tests in those files
+  [ -f "$KR" ] || return 0
+  local t; awk -F'|' -v a="$1" '$1 == a { print $2 }' "$KR" | while IFS= read -r t; do
+    case " $2 " in "  "|*" ${t%% › *} "*) printf '%s\n' "$t" ;; esac
+  done
+}
+kr_prune() { # <app> <tests that passed, one per line> → drops this app's known-red tests among them
+  local app="$1" line t keep="" gone=""
+  [ -f "$KR" ] && [ -n "$2" ] || return 0
+  while IFS= read -r line; do
+    [ -n "$line" ] || continue
+    t="$(printf '%s' "$line" | cut -d'|' -f2)"
+    case "$line" in "$app|"*) printf '%s\n' "$2" | grep -qxF -- "$t" && { gone="$gone$t; "; continue; } ;; esac
+    keep="$keep$line"$'\n'
+  done < "$KR"
+  [ -n "$gone" ] || return 0
+  printf '%s' "$keep" > "$KR"
+  echo "$app: passes again — no longer known red on $BASE: ${gone%; }"
+}
+
 problems() { # app → lines describing what is not ready
   local app="$1" u code pack fn out chk d; d="$(adir "$app")"
   for u in $(ev "$app" E2E_URLS); do
@@ -211,7 +272,7 @@ status_of() { # app → "STATE|detail"
   [ -z "$rec" ] && { echo "MISSING|e2e not run yet"; return; }
   ep="$(printf '%s' "$rec" | cut -d'|' -f1)"; st="$(printf '%s' "$rec" | cut -d'|' -f3)"
   case "$st" in
-    PASS|FLAKY)
+    PASS|FLAKY|KNOWNRED)
       while IFS= read -r f; do [ -z "$f" ] && continue; [ -f "$f" ] || continue; m="$(mtime "$f")"; [ "$m" -gt "$newest" ] && newest="$m"; done <<< "$CHANGED"
       if [ "$newest" -gt "$ep" ]; then echo "STALE|files changed after the last e2e run"; else echo "$st|$(printf '%s' "$rec" | cut -d'|' -f4)"; fi ;;
     FAIL) echo "FAIL|$(printf '%s' "$rec" | cut -d'|' -f4)" ;;
@@ -418,8 +479,14 @@ case "$sub" in
       ran=$((ran+1)); log="/tmp/sdlc-e2e-$app.log"
       if [ -n "$specs" ]; then desc="$(printf '%s\n' "$specs" | wc -l | tr -d ' ') spec file(s)"; else desc="${whole:-whole suite}"; fi
       echo "$app: running e2e ($desc, db: ${SDLC_E2E_DB:-unset}) …"
-      if (cd "$d" && eval "$cmd") >"$log" 2>&1; then echo "$app: e2e PASS"; record "$app" PASS "${specs:-${whole:-whole suite}}"; continue; fi
+      rm -f "$STATE/e2e-failed-$app"
+      if (cd "$d" && eval "$cmd") >"$log" 2>&1; then
+        echo "$app: e2e PASS"; record "$app" PASS "${specs:-${whole:-whole suite}}"
+        kr_prune "$app" "$(kr_in_specs "$app" "$(app_rel "$app" "$specs")")"   # every test of the specs that ran passed: none of them is red any more
+        continue
+      fi
       echo "$app: e2e FAIL — log $log"; tail -25 "$log" | sed 's/^/    /'
+      kr_prune "$app" "$(marked_tests "$app" "$log" passed)"
       # Diagnosis, never a silent retry: the failing spec files run once more on their own. One that passes alone shares data with the
       # others or depends on their order — a WARN naming it, recorded as FLAKY (never PASS). One that fails again fails as before.
       failed="$(failed_specs "$app" "$log")"
@@ -438,8 +505,16 @@ case "$sub" in
       [ -n "$specs" ] && [ "$(printf '%s\n' $failed | sort)" = "$(printf '%s\n' $(app_rel "$app" "$specs") | sort)" ] \
         && iso="${alone} failed, then passed alone on a second run — flaky (timing, or data an earlier run left behind); fix it (checklist e2e-specs)"
       [ -n "$alone" ] && echo "$app: WARN $iso"
-      if [ -n "$again" ]; then
+      again_t=""; [ -n "$again" ] && again_t="$(marked_tests "$app" "$rlog" failed)"
+      [ -n "$again_t" ] && printf '%s\n' "$again_t" > "$STATE/e2e-failed-$app"   # what `e2e known-red` records, if the user says so
+      unknown="$(printf '%s\n' "$again_t" | while IFS= read -r t; do [ -n "$t" ] && ! kr_has "$app" "$t" && printf '%s\n' "$t"; done)"
+      if [ -n "$again" ] && [ -n "$again_t" ] && [ -z "$unknown" ]; then
+        det="$(kr_detail "$app" "$again_t")"; echo "$app: WARN $det"
+        record "$app" KNOWNRED "$det$([ -n "$alone" ] && printf ' · ISOLATION: %s' "$iso")"
+      elif [ -n "$again" ]; then
         echo "$app: e2e FAIL — failed again alone: $again"
+        [ -n "$again_t" ] && echo "$app: failing tests (if they fail on $BASE too, the user can record them once for every branch: sdlc e2e known-red \"<why>\"):" \
+          && printf '%s\n' "$again_t" | sed 's/^/    /'
         record "$app" FAIL "failed again alone: $again$([ -n "$alone" ] && printf ' · ISOLATION: %s' "$iso")"; worst=1
       else record "$app" FLAKY "$iso"; fi
     done
@@ -458,5 +533,20 @@ case "$sub" in
     reason="$(printf '%s' "$PATHS" | sed 's/^ *//')"; [ -n "$reason" ] || { echo "usage: e2e waive \"<reason>\""; exit 1; }
     printf '%s|%s|%s\n' "$(branch)" "$reason" "$(date +%s)" > "$WAIVER"; echo "e2e waived for branch $(branch): $reason"
     decision_log user "e2e waived" "$reason" ;;
+  known-red)   # the user's call (the Bash hook asks them): the tests that failed again alone in the last run fail on the base branch too
+    reason="$(printf '%s' "$PATHS" | sed 's/^ *//')"; [ -n "$reason" ] || { echo 'usage: e2e known-red "<why they fail on the base branch too>"'; exit 1; }
+    base_c="$(git rev-parse --short "$(git merge-base HEAD "$BASE" 2>/dev/null || echo HEAD)" 2>/dev/null)"; n=0
+    for app in $(apps_with_e2e); do
+      f="$STATE/e2e-failed-$app"; [ -s "$f" ] || continue
+      [ "$(awk -F'|' -v a="$app" '$2 == a { l = $3 } END { print l }' "$LAST" 2>/dev/null)" = FAIL ] || continue
+      while IFS= read -r t; do
+        [ -n "$t" ] && ! kr_has "$app" "$t" || continue
+        printf '%s|%s|%s|%s|%s|%s\n' "$app" "$t" "$base_c" "$(date +%s)" "$(branch)" "$(printf '%s' "$reason" | tr '|\n' '/ ')" >> "$KR"; n=$((n + 1))
+      done < "$f"
+      tests="$(cat "$f")"; record "$app" KNOWNRED "$(kr_detail "$app" "$tests")"
+      echo "$app: recorded as known red on $BASE ($base_c), for every branch until they pass: $(printf '%s\n' "$tests" | tr '\n' ';' | sed 's/;$//; s/;/; /g')"
+    done
+    [ "$n" -gt 0 ] || { echo "nothing to record: no app's last e2e run has a test that failed again alone (and is not known red already)"; exit 1; }
+    decision_log user "e2e tests known red on $BASE ($base_c)" "$reason" ;;
   *) awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$0"; exit 1 ;;
 esac

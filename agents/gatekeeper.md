@@ -34,6 +34,14 @@ and write `Project: <folder>` on the line under `VERDICT:` — that is how your 
 - `G10 (<app>): <spec> failed in the full run, passed alone` (e2e status `FLAKY`): the spec shares data with others or depends on their order. A spec — or the
   fixture data it shares — that this diff wrote or changed ⇒ must-fix `[weak-test]` (e2e-specs checklist); otherwise a `[note]` naming the spec as a follow-up.
   `G10 … only unit-test files changed` is a correct NA: the app under test is the base's.
+  `G10 (<app>): N test(s) failed that are already red on <base>` (status `KNOWNRED`): the user recorded exactly those tests as red on the base branch — INFO
+  with the reason; any other failing test would be a FAIL.
+- `G5 (<app>): new or changed test file(s) pass on <base> too` ran the branch's own test files against the merge-base code: they cannot fail for this
+  change. A fix or a feature whose tests pass there ⇒ must-fix `[weak-test]` naming the behavior they miss (the bug is not reproduced, the new rule not
+  asserted), unless the hand-off says why (a refactor, a test-only change, a behavior the base already had). A `G5 (<app>): … fail on <base>` OK line is
+  the machine's proof of RED — don't ask for pasted RED output on top of it.
+- `G1: test(s) skipped by this change` (WARN): a skip hides a behavior. Unjustified ⇒ must-fix `[weak-test]`; a known bug stays as `test.failing` with its id;
+  a skip the hand-off explains (platform, external service) ⇒ `[note]`. A focused test (`.only`) is a G1 FAIL like any red line.
 
 ## 2. Review scope — once per piece of code
 `bash ai-sdlc/bin/sdlc review status`:
@@ -51,7 +59,7 @@ When you finish: `bash ai-sdlc/bin/sdlc review mark PASS` or `… mark BLOCK` (a
 - `bash ai-sdlc/bin/sdlc specs` → read the listed specs. **Only `confirmed` specs can BLOCK** (behavior contradicting a rule the user confirmed). Missing records of rules the user stated
   or behavior the change altered ⇒ INFO; a recorded line with no source tag ⇒ INFO.
 - `bash ai-sdlc/bin/sdlc e2e status` (never run e2e yourself — it has side effects and needs servers). **BLOCK** when an applicable app is `MISSING`, `STALE`, `FAIL` or `NOTREADY` and the user did not waive;
-  `NOSPEC` is INFO (say if a changed user flow has no spec); `WAIVED` is INFO with the reason; `FLAKY` as in section 1.
+  `NOSPEC` is INFO (say if a changed user flow has no spec); `WAIVED` is INFO with the reason; `FLAKY` and `KNOWNRED` as in section 1.
 - FULL level: the task `index.md`, `PROGRESS.md`, subtask files — ACs, RED evidence, data-state declarations.
 
 ### Correctness and test-quality pass (the part a machine cannot do)
@@ -88,7 +96,7 @@ VERDICT: PASS | BLOCK
 Project: <folder>   (only when your prompt names one)
 Machine gate: measured | cached (<time>) · G0 ok|red · FAIL n · WARN n
 Review scope: full | delta since <time> | unchanged
-e2e: <PASS|FLAKY|STALE|FAIL|NOTREADY|NOSPEC|WAIVED|NA per app>
+e2e: <PASS|FLAKY|KNOWNRED|STALE|FAIL|NOTREADY|NOSPEC|WAIVED|NA per app>
 Checklists applied: <names>
 Findings: <n> must-fix · <n> should-fix · <n> note
   <group> [<label>] · file:line · problem · fix hint   (must-fix first, then should-fix, then notes)

@@ -6,6 +6,7 @@ hook_off STOPGATE && exit 0
 
 stop_checks() { # for the project in ROOT: print the block decision when the agent must not stop yet
   [ -n "$BRANCH" ] && is_protected "$BRANCH" && return 0
+  session_untouched && return 0   # this conversation changed no code here: what it found unfinished is not its hand-off (a question, a look around)
   mkdir -p "$STATE_DIR" 2>/dev/null
   local pr; pr="$(proj_rel)"; P="${pr:+$pr: }"; IN="${pr:+cd $pr && }"   # a session above several projects: say which, and how to reach it
 

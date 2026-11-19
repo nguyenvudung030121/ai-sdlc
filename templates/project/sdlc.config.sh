@@ -126,6 +126,7 @@ SDLC_CHECKLIST_MAP='
 # ── extra protections ───────────────────────────────────────────────────────
 SDLC_IMMUTABLE_GLOBS=""          # repo-relative globs; committed files matching them cannot be edited
 SDLC_SECRET_EXTRA_RE=""          # extra regex alternatives for G2
-# Bash denies: lines "dir|regex|reason" — dir is an app DIR or * (anywhere)
+# Bash denies: lines "dir|regex|reason" — dir is an app DIR or * (anywhere). The regex names what must not run (deploy\.sh|npm run deploy);
+# a command line that only shows text (cat, grep, git log …) is never denied by it, and a heredoc body is text unless code reads it.
 SDLC_DENY_BASH='
 '

@@ -102,6 +102,41 @@ bash_is allow "git commit -m 'chore: ignore .env files'"
 bash_is allow "node -e \"console.log(process.env.HOME)\""
 bash_is allow "node -e \"console.log(Object.keys(process.env))\""
 
+# a separator inside quotes is text ("a|b" in a grep pattern); a heredoc body is text unless something that runs code reads it
+bash_is allow "grep -nE \"ERROR|PrismaClient|does not exist\" ai-sdlc/.state/last-gate | tail -8"
+bash_is deny  "grep -nE \"a|b\" ai-sdlc/.state/last-gate > ai-sdlc/.state/reviewed-tree"
+bash_is deny  "echo \"x|y\" > ai-sdlc/.state/reviewed-tree"
+bash_is deny  "grep -E \"KEY|URL\" .env"
+bash_is deny  "python3 -c \"import os; print(open('.env').read())\""
+bash_is allow "git commit -q -F - <<'EOF'
+fix: hooks never read .env or ai-sdlc/.state by hand
+EOF"
+bash_is allow "gh pr create --title \"guard: bash heredocs\" --body-file - <<'EOF'
+- secrets in .env stay out; --no-verify is still denied
+EOF"
+bash_is deny  "git commit --no-verify -F - <<'EOF'
+msg
+EOF"
+bash_is deny  "python3 - <<'PY'
+print(open('.env').read())
+PY"
+bash_is deny  "cat <<'EOF' | sh
+cat .env
+EOF"
+bash_is deny  "/usr/bin/python3 - <<'PY'
+open('ai-sdlc/.state/reviewed-tree', 'w').write('x|PASS')
+PY"
+
+# project denies name what must not run (SDLC_DENY_BASH); a line that only shows text runs nothing it names
+printf '%s\n' "SDLC_DENY_BASH='*|(deploy\\.sh|npm run deploy)|Deploying is human-only.'" >> ai-sdlc/sdlc.config.sh
+bash_is allow "grep -n -i \"OAUTH|PUBLIC_API_URL\" bitbucket-pipelines.yml deploy.sh"
+bash_is allow "cat deploy.sh 2>/dev/null | grep -v -i -E \"password|secret\""
+bash_is allow "git log --oneline -3 -- deploy.sh"
+bash_is deny  "bash deploy.sh staging"
+bash_is deny  "./deploy.sh"
+bash_is deny  "cat deploy.sh | bash"
+bash_is deny  "npm run deploy"
+
 # unchanged rules still hold
 bash_is deny  "git push --force origin feat/x"
 bash_is ask   "npm install lodash"
@@ -194,6 +229,16 @@ stop_json "ai-sdlc:gatekeeper" "Findings: none
 VERDICT: BLOCK" | bash "$H/review-verdict.sh"
 st="$(bash "$CORE/bin/sdlc" review status 2>&1)"
 case "$st" in *"unchanged since the last review (BLOCK)"*) echo "PASS  verdict hook records the gatekeeper's BLOCK" ;; *) echo "FAIL  verdict hook did not record: $st"; rc=1 ;; esac
+# a newer Claude Code hands the report back through a tool call and ends with a plain summary: the verdict is read from the transcript
+python3 - "$T/gk.jsonl" <<'PY'
+import json, sys
+rows = [{"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "SubagentHandback", "input": {"message": "VERDICT: PASS\nMachine gate: cached"}}]}},
+        {"type": "assistant", "message": {"content": [{"type": "text", "text": "The change passes; one note for later."}]}}]
+open(sys.argv[1], "w").write("\n".join(json.dumps(r) for r in rows) + "\n")
+PY
+python3 -c 'import json,sys; print(json.dumps({"cwd": sys.argv[1], "hook_event_name": "SubagentStop", "agent_type": "ai-sdlc:gatekeeper", "last_assistant_message": "The change passes; one note for later.", "agent_transcript_path": sys.argv[2]}))' "$T" "$T/gk.jsonl" | bash "$H/review-verdict.sh"
+st="$(bash "$CORE/bin/sdlc" review status 2>&1)"
+case "$st" in *"unchanged since the last review (PASS)"*) echo "PASS  verdict hook reads a verdict handed back through a tool call" ;; *) echo "FAIL  verdict hook missed the handed-back verdict: $st"; rc=1 ;; esac
 
 # load tests: k6 only against allowed hosts, never k6 cloud
 bash_is deny  "k6 run -e BASE_URL=https://api.example.com ai-sdlc/perf/orders/list.js"
@@ -261,6 +306,18 @@ has "inside a repo: Stop asks for the review, commands as before" "$out" '"decis
 rm -f "$P/ios/ai-sdlc/.state/stop-nag-review"
 out="$(ev "$P" Stop '{"stop_hook_active": false}' | bash "$H/stop-gate.sh")"
 has "parent folder: Stop checks each repo and names the one with unfinished work" "$out" '"decision": "block"' "ios: source files changed" "cd ios && bash ai-sdlc/bin/sdlc review tier" "with the project folder ios"
+# a conversation that changed no code is not asked to finish what it found (a question about something else)
+rm -f "$P"/ios/ai-sdlc/.state/stop-nag*
+ev "$P/ios" SessionStart '{"source": "startup", "session_id": "s-ask"}' | bash "$H/session-start.sh" >/dev/null
+out="$(ev "$P/ios" Stop '{"stop_hook_active": false, "session_id": "s-ask"}' | bash "$H/stop-gate.sh")"
+if [ -z "$out" ]; then echo "PASS  Stop stays quiet for a conversation that changed no code"; else echo "FAIL  Stop nagged a conversation that changed nothing: $out"; rc=1; fi
+ev "$P/ios" SessionStart '{"source": "compact", "session_id": "s-ask"}' | bash "$H/session-start.sh" >/dev/null
+sleep 1; echo "class C" >> "$P/ios/src/B.swift"
+out="$(ev "$P/ios" Stop '{"stop_hook_active": false, "session_id": "s-ask"}' | bash "$H/stop-gate.sh")"
+has "once it changes code, the same conversation is asked for the review (a compaction keeps its start)" "$out" '"decision": "block"' "source files changed"
+rm -f "$P"/ios/ai-sdlc/.state/stop-nag*
+out="$(ev "$P" Stop '{"stop_hook_active": false, "session_id": "s-unknown"}' | bash "$H/stop-gate.sh")"
+has "a conversation with no start mark is judged as before" "$out" '"decision": "block"' "ios: source files changed"
 ev "$P" PreCompact '{}' | bash "$H/pre-compact.sh"
 if [ -f "$P/android/ai-sdlc/.state/precompact.md" ] && grep -q 'B.swift' "$P/ios/ai-sdlc/.state/precompact.md"; then echo "PASS  parent folder: PreCompact snapshots each repo"
 else echo "FAIL  parent folder: PreCompact did not snapshot each repo"; rc=1; fi

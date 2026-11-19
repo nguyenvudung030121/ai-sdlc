@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.21.1 — 2026-11-19
+- **The Bash guard no longer denies a read-only command for a `|` inside quotes, nor a commit message or PR body that mentions `.env`.**
+  Found in three projects' transcripts (0.14–0.21): `grep -nE "ERROR|PrismaClient" ai-sdlc/.state/e2e-up-backend.log` was denied — the
+  splitter cut the line at the quoted `|` and judged `PrismaClient` as a command; commit messages and PR bodies passed as heredocs were judged
+  line by line, so a body mentioning `.env` or `--no-verify` was denied. A line is now split only at separators outside quotes (`$(` and `` ` ``
+  still start a command inside `"…"`; a newline always ends one and closes an open quote). A heredoc body is text for its command unless
+  something that runs code reads it — `python3 - <<EOF`, `cat <<EOF | sh`, `psql`, `ssh` … (quoted words, such as a PR title saying "bash", do
+  not count) — so secret and state reads inside scripts are still denied. Every rule (gate bypass, dependencies, k6 hosts, project denies)
+  reads the same text.
+- **Project denies (`SDLC_DENY_BASH`) skip a command line that only shows text.** A pattern names what must not run: `deploy\.sh` denied
+  `grep … deploy.sh` and `cat deploy.sh | grep …` 7 times in one project. A line whose every command is `cat`, `grep`, `git log/show/diff`,
+  `sed` without `-i` … is allowed; `bash deploy.sh`, `./deploy.sh` and `cat deploy.sh | bash` are still denied. The config template says so.
+- **The gatekeeper's verdict is read from the report it hands back.** Claude Code 2.1.28x returns a subagent's report through a tool call
+  (`SubagentHandback`) and the subagent then ends with a plain summary: in 125 of 125 gatekeeper verdicts in the transcripts the final text had
+  no `VERDICT:` line, so the SubagentStop hook recorded nothing and only the gatekeeper's own `review mark` kept the record. The hook now falls
+  back to the transcript and takes the last text or tool input holding a `VERDICT:` line.
+- **The Stop reminders skip a conversation that changed no code.** They fired when the user asked about something else while unreviewed work
+  from an earlier session sat in the tree ("I didn't edit any files in this session; the diff the hook sees is the T-0042 work that was already
+  uncommitted"). SessionStart (`startup`, `/clear`) remembers a fingerprint of HEAD and the uncommitted changes outside docs and `ai-sdlc/`
+  (`ai-sdlc/.state/session-<id>`, kept 7 days); Stop stays quiet while it is unchanged. A resumed or compacted conversation keeps its first
+  mark; no mark (an older Claude Code, the SessionStart hook off) ⇒ the reminders work as before. README describes all four.
+- Checks: `test-hooks` +22 (quoted separators, heredoc bodies with and without something that runs code, project denies on read-only and
+  running lines, the handed-back verdict, a conversation with no code change, a compacted one that then changes code, one with no mark) —
+  9 fail on 0.21.0, the other 13 guard behavior that held.
+
 ## 0.21.0 — 2026-11-18
 - **Every e2e run can start on a fresh copy of the test DB: `SDLC_TESTDB_RESET=run` (PostgreSQL).** Until now the test DB kept whatever earlier
   runs left — a spec without a teardown, a run that died midway, a perf seed — and that data broke later runs (seen in a project: 2 000 perf-seeded

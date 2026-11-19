@@ -3,9 +3,39 @@
 . "$(dirname "$0")/lib.sh"
 hook_off BASH && exit 0
 c="$(jget tool_input.command)"; [ -z "$c" ] && exit 0
-m()  { printf '%s' "$c" | grep -qE -- "$1"; }
-mi() { printf '%s' "$c" | grep -qiE -- "$1"; }
 S='[[:space:]]'; E='([[:space:]]|$)'
+
+strip_heredocs() { # stdin → the command line without its heredoc bodies (one heredoc per line)
+  awk -v q="'" '
+    d != "" { t = $0; gsub(/^[ \t]+|[ \t]+$/, "", t); if (t == d) d = ""; next }
+    { print; if (match($0, "<<-?[ \t]*[\"" q "]?[A-Za-z_][A-Za-z0-9_]*")) { d = substr($0, RSTART, RLENGTH); sub("^<<-?[ \t]*[\"" q "]?", "", d) } }'
+}
+split_cmds() { # stdin → one simple command per line: split at ; | & && || $( and ` outside quotes ("a|b" in a grep pattern is text;
+  # $( and ` start a command inside "…" too). A newline always ends one and closes an open quote, so an unbalanced quote cannot hide what follows.
+  awk -v q="'" '{
+    seg = ""; inq = ""; n = length($0)
+    for (i = 1; i <= n; i++) {
+      ch = substr($0, i, 1); two = substr($0, i, 2)
+      if (inq == q) { seg = seg ch; if (ch == q) inq = ""; continue }
+      if (ch == "\\") { seg = seg two; i++; continue }
+      if (two == "$(" || ch == "`") { print seg; seg = ""; if (two == "$(") i++; continue }
+      if (inq == "\"") { seg = seg ch; if (ch == "\"") inq = ""; continue }
+      if (ch == q || ch == "\"") { inq = ch; seg = seg ch; continue }
+      if (two == "&&" || two == "||") { print seg; seg = ""; i++; continue }
+      if (ch == ";" || ch == "|" || ch == "&") { print seg; seg = ""; continue }
+      seg = seg ch
+    }
+    print seg
+  }'
+}
+# What the rules read: a heredoc body is text for its command (a commit message, a PR body, a file's content) unless something that runs code
+# reads it (python3 - <<EOF, cat <<EOF | sh) — then it stays, as before. Quoted words (a PR title saying "bash") do not count as such a reader.
+INTERP_RE='(^|[^A-Za-z0-9_.-])(python[0-9.]*|node|nodejs|bash|sh|zsh|dash|ksh|fish|ruby|perl|php|deno|bun|osascript|awk|gawk|mawk|psql|mysql|sqlite3|ssh|source|eval|exec|xargs)([^A-Za-z0-9_.-]|$)'
+SCAN="$c"
+CP_="$(printf '%s\n' "$c" | strip_heredocs)"
+[ "$CP_" != "$c" ] && ! printf '%s\n' "$CP_" | sed -E "s/'[^']*'//g; s/\"[^\"]*\"//g" | grep -qE "$INTERP_RE" && SCAN="$CP_"
+m()  { printf '%s' "$SCAN" | grep -qE -- "$1"; }
+mi() { printf '%s' "$SCAN" | grep -qiE -- "$1"; }
 
 # Which repo does this command actually run in?
 tdir="$(printf '%s' "$c" | sed -nE 's/^[[:space:]]*cd[[:space:]]+("([^"]+)"|\x27([^\x27]+)\x27|([^[:space:];&|]+))[[:space:]]*(&&|;).*/\2\3\4/p' | head -1)"
@@ -53,7 +83,7 @@ m "sed[^;&|]*status:[[:space:]]*confirmed" && m "ai-sdlc/(rules|specs)" && deny 
 if m "(^|[;&|(]$S*|$S)k6$S+(run|cloud)$S"; then
   m "(^|[;&|(]$S*|$S)k6$S+cloud$S" && deny "k6 cloud generates load from the internet. Ask the user; local measurements go through: bash ai-sdlc/bin/sdlc perf run <module> <scenario>."
   ph_="${SDLC_PERF_HOSTS:-localhost 127.0.0.1 ::1}"
-  for h_ in $(printf '%s' "$c" | grep -oE "https?://[^/\"' \`$]+" | sed -E 's#^https?://##; s#^\[([^]]+)\].*#\1#; s#:.*$##' | sort -u); do
+  for h_ in $(printf '%s' "$SCAN" | grep -oE "https?://[^/\"' \`$]+" | sed -E 's#^https?://##; s#^\[([^]]+)\].*#\1#; s#:.*$##' | sort -u); do
     case " $ph_ " in *" $h_ "*) ;; *) deny "k6 against $h_: not in SDLC_PERF_HOSTS ($ph_) — load tests never target production. Use: bash ai-sdlc/bin/sdlc perf run <module> <scenario>." ;; esac
   done
 fi
@@ -67,7 +97,7 @@ mi "(drop$S+(table|database|schema)|truncate$S+(table$S+)?[a-z_\"]+)" && want_as
 # ── secrets (.env*) and workflow state (ai-sdlc/.state, baseline) in shell commands ──
 # Best effort on the command text: each simple command is judged by its name. A segment naming a secret file may only
 # list/test it; one naming workflow state may only read it. Interpreters, copies and redirects into either are denied.
-SEGS="$(printf '%s\n' "$c" | sed -E 's/[0-9]*>&[0-9-]+//g; s/&?[0-9]*>[[:space:]]*\/dev\/null//g' | awk '{ gsub(/\$\(|`|\|\||&&|[;|&]/, "\n"); print }')"
+SEGS="$(printf '%s\n' "$SCAN" | sed -E 's/[0-9]*>&[0-9-]+//g; s/&?[0-9]*>[[:space:]]*\/dev\/null//g' | split_cmds)"
 BLN="$(basename "${SDLC_BASELINE_FILE:-ai-sdlc/baseline.env}")"
 here() { case "$1" in "~"*) printf '%s' "$HOME${1#\~}" ;; /*) printf '%s' "$1" ;; *) printf '%s' "${tdir:-$CWD}/$1" ;; esac; }
 is_secret() { # <word> → 0 when it names an env/secret file (examples and templates are fine; <name>.env only if it exists — not process.env)
@@ -122,10 +152,7 @@ if printf '%s' "$cw_" | grep -qE ">|(^|[;&|(]|$S)(tee|touch|cp|mv|install|sed|pe
   m "git$S+(checkout$S+-[bB]|switch$S+-[cC])$S" && EDIT_SKIP_BRANCH=1
   m "sdlc[^;&|]*[[:space:]]rules($S|$)" && EDIT_SKIP_RULES=1
   args_after() { printf '%s\n' "$1" | tr -s '[:space:]' '\n' | awk -v w="$2" 'f && !/^-/ && $0 != "" {print} $0 == w {f=1}'; }
-  WSEGS="$(printf '%s\n' "$cw_" | awk -v q="'" '
-      d != "" { t = $0; gsub(/^[ \t]+|[ \t]+$/, "", t); if (t == d) d = ""; next }
-      { print; if (match($0, "<<-?[ \t]*[\"" q "]?[A-Za-z_][A-Za-z0-9_]*")) { d = substr($0, RSTART, RLENGTH); sub("^<<-?[ \t]*[\"" q "]?", "", d) } }' \
-    | sed -E "s/'[^']*'//g; s/\"[^\"]*\"//g" | awk '{ gsub(/\$\(|`|\|\||&&|[;|&]/, "\n"); print }')"
+  WSEGS="$(printf '%s\n' "$cw_" | strip_heredocs | sed -E "s/'[^']*'//g; s/\"[^\"]*\"//g" | awk '{ gsub(/\$\(|`|\|\||&&|[;|&]/, "\n"); print }')"
   while IFS= read -r seg; do
     [ -z "${seg//[[:space:]]/}" ] && continue
     read -r h1 _ <<< "$(head2 "$seg")"
@@ -149,7 +176,7 @@ fi
 
 # ── dependencies: adding a package needs the user's OK (asks, does not forbid) ──
 if ! hook_off DEPS; then
-  cd_="$(printf '%s' "$c" | sed -E 's/[0-9]*>&[0-9-]+//g; s/&?[0-9]*>>?[[:space:]]*[^[:space:];&|]+//g')"   # redirections are not package names
+  cd_="$(printf '%s' "$SCAN" | sed -E 's/[0-9]*>&[0-9-]+//g; s/&?[0-9]*>>?[[:space:]]*[^[:space:];&|]+//g')"   # redirections are not package names
   md() { printf '%s' "$cd_" | grep -qE -- "$1"; }
   if md "(^|[;&|(]$S*|$S)(npm|pnpm|bun)$S+(i|install|add)$S+(-[^[:space:]]+$S+)*[@A-Za-z0-9_.]" \
      || md "(^|[;&|(]$S*|$S)yarn$S+add$S" \
@@ -161,6 +188,21 @@ if ! hook_off DEPS; then
 fi
 
 # ── project-specific denies: lines "dir|regex|reason" (dir '*' = anywhere; regex may contain '|') ───
+# A pattern names what must not run (deploy.sh, npm run deploy); a line that only shows text — cat, grep, git log … — runs nothing it names.
+viewer_only() {
+  local seg h1 h2
+  while IFS= read -r seg; do
+    [ -z "${seg//[[:space:]]/}" ] && continue
+    read -r h1 h2 <<< "$(head2 "$seg")"
+    case "$h1" in
+      cat|less|more|head|tail|grep|egrep|fgrep|rg|ag|wc|ls|stat|file|diff|cmp|nl|sort|uniq|cut|tr|column|jq|echo|printf|cd|true|test|"["|"[[") ;;
+      sed) printf '%s' "$seg" | grep -qE "(^|$S)-[a-zA-Z]*i" && return 1 ;;
+      git) case "$h2" in log|show|diff|blame|grep|status|ls-files) ;; *) return 1 ;; esac ;;
+      *) return 1 ;;
+    esac
+  done <<< "$SEGS"
+  return 0
+}
 if [ "$SDLC_ACTIVE" = 1 ] && [ -n "${SDLC_DENY_BASH:-}" ]; then
   REL_CWD="${CWD#"$ROOT"}"; REL_CWD="${REL_CWD#/}"
   while IFS= read -r line; do
@@ -172,7 +214,7 @@ if [ "$SDLC_ACTIVE" = 1 ] && [ -n "${SDLC_DENY_BASH:-}" ]; then
     if [ "$dir" = "*" ]; then in_dir=1
     elif m "cd$S+(\./)?$dir([/[:space:];&]|$)"; then in_dir=1
     else case "$REL_CWD" in "$dir"|"$dir"/*) in_dir=1 ;; esac; fi
-    [ "$in_dir" = 1 ] && m "$re" && deny "$reason"
+    [ "$in_dir" = 1 ] && m "$re" && ! viewer_only && deny "$reason"
   done <<< "$SDLC_DENY_BASH"
 fi
 finish

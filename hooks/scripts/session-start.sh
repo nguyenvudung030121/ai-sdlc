@@ -11,6 +11,7 @@ if [ "$SDLC_ACTIVE" != 1 ]; then
   n=0; list=""; snaps=""; src="$(jget source)"
   while IFS= read -r r; do
     n=$((n + 1))
+    ( retarget "$r"; session_mark )
     list="$list${list:+ · }$(retarget "$r"; pr="$(proj_rel)"
       if [ -n "$BRANCH" ] && is_protected "$BRANCH"; then printf '%s (branch %s, protected: edits blocked until %s<slug>)' "$pr" "$BRANCH" "${SDLC_BRANCH_PREFIX:-feat/}"
       else printf '%s (branch %s)' "$pr" "${BRANCH:-?}"; fi)"
@@ -27,6 +28,7 @@ $(head -8 "$r/ai-sdlc/.state/precompact.md")"
   exit 0
 fi
 mkdir -p "$STATE_DIR" 2>/dev/null
+session_mark
 
 add "[ai-sdlc] Code changes go through the ai-sdlc:run skill. Project rules: ai-sdlc/project.md. Tools: bash ai-sdlc/bin/sdlc <gate|rules|specs|e2e|status|doctor>."
 if [ -n "$BRANCH" ] && is_protected "$BRANCH"; then

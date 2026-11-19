@@ -58,6 +58,29 @@ finish() { [ -n "$ASK_R" ] && ask_user "$ASK_R"; exit 0; }   # end of a guard: a
 mtime() { stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null || echo 0; }   # GNU first: GNU `stat -f` prints file-system info
 hhmm() { date -r "$1" '+%H:%M' 2>/dev/null || date -d "@$1" '+%H:%M' 2>/dev/null; }   # epoch → HH:MM (BSD date -r, GNU date -d)
 
+# ── did this conversation change any code? The Stop nags are for work it did, not for unfinished work it found (a question about something else) ──
+work_sig() { # → fingerprint of ROOT's HEAD and its uncommitted changes outside docs and ai-sdlc/ (path, mtime, size)
+  local f
+  { git -C "$ROOT" rev-parse HEAD 2>/dev/null
+    git -C "$ROOT" status --porcelain --untracked-files=all 2>/dev/null | sed 's/^...//; s/.* -> //' | grep -vE '(\.md$|^ai-sdlc/)' \
+      | while IFS= read -r f; do printf '%s %s %s\n' "$f" "$(mtime "$ROOT/$f")" "$(wc -c < "$ROOT/$f" 2>/dev/null | tr -d ' ')"; done
+  } | shasum | cut -c1-16
+}
+session_id_() { jget session_id | tr -cd 'A-Za-z0-9_-'; }
+session_mark() { # SessionStart of a new conversation (startup, /clear): remember the code it starts from; resume and compact keep the first mark
+  local sid; sid="$(session_id_)"
+  [ -n "$sid" ] && [ -n "$STATE_DIR" ] || return 0
+  case "$(jget source)" in startup|clear|"") ;; *) return 0 ;; esac
+  mkdir -p "$STATE_DIR" 2>/dev/null || return 0
+  [ -f "$STATE_DIR/session-$sid" ] || work_sig > "$STATE_DIR/session-$sid"
+  find "$STATE_DIR" -name 'session-*' -mtime +7 -exec rm -f {} + 2>/dev/null
+  return 0
+}
+session_untouched() { # → 0 when this conversation has changed no code in ROOT since it started (no mark: unknown ⇒ 1)
+  local sid; sid="$(session_id_)"
+  [ -n "$sid" ] && [ -f "$STATE_DIR/session-$sid" ] && [ "$(cat "$STATE_DIR/session-$sid")" = "$(work_sig)" ]
+}
+
 # Path rules for writing a file — used by guard-edit (Edit/Write) and guard-bash (redirects, tee, sed -i, cp/mv/touch targets).
 # <path relative to ROOT>. Denies (and exits) on a violation. EDIT_SKIP_BRANCH=1 / EDIT_SKIP_RULES=1 when the same shell command
 # first creates the feature branch or runs `sdlc rules` (the hook sees the state before the command runs).

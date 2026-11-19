@@ -225,6 +225,11 @@ the legitimate ways past a red line are the user's one-click waive / reset-basel
 What the guards hold for agents: a shell command that names a secret file (`.env*`, examples excepted) may only list or test it; workflow state (`ai-sdlc/.state/`,
 `baseline.env`) is written only by the `sdlc` tools; `sdlc review mark` works only inside the gatekeeper (hooks get `agent_type` from Claude Code). The project template
 also denies `Read(.env…)` natively. The Bash guard reads the command text, so it is best effort — OS-level enforcement is the Claude Code sandbox (see `BACKLOG.md`).
+It judges each simple command: `;`, `|`, `&` inside quotes are text (`grep -E "a|b" ai-sdlc/.state/x.log` only reads), and a heredoc body is text for its command
+(a commit message, a PR body, a file's content) unless something that runs code reads it (`python3 - <<EOF`, `cat <<EOF | sh`). Project denies
+(`SDLC_DENY_BASH`) name what must not run: a line that only shows text (`cat`, `grep`, `git log` …) is never denied by them.
+The Stop reminders are for work the conversation did: one that changed no code since it started (a question, a look around) is not asked to finish
+the unfinished work it found. The gatekeeper's verdict is read from its last message or, when that is only a summary, from the report it handed back.
 
 ## Gates
 G0 env · G1 trace tag · G2 secrets · G3 lint (changed files) · G4 typecheck (new errors only) · G5 tests (whole suite within `SDLC_SUITE_BUDGET`, else related to the change; new failures only) ·

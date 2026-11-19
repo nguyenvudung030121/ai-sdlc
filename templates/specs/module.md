@@ -2,6 +2,7 @@
 status: draft
 source: recorded
 paths: __PATHS__
+docs: __DOCS__
 updated: __DATE__
 ---
 # __MODULE__ — behavior spec
@@ -10,8 +11,9 @@ updated: __DATE__
 Record only facts you can source. Each line ends with one tag:
   [user YYYY-MM-DD]  the user said it (request or answer)   ·  [code path]  read from the code, path as evidence
   [task T-xxxx]      decided/changed by a task              ·  none of these ⇒ it goes under Open questions
-Keep it under ~2 KB; one line per fact; WHEN/THEN for behavior, RULE for always-true constraints.
-If you edit this file while it is `confirmed`, set `status: draft` — the user re-confirms.
+`docs:` lists repo documents (requirements, user stories) to read where the code is unclear — context, never the truth: the running code is.
+Keep it focused: recorded while working ~2 KB; researched by /ai-sdlc:survey up to ~6 KB, a bigger module split by feature.
+WHEN/THEN for behavior, RULE for always-true constraints. If you edit this file while it is `confirmed`, set `status: draft` — the user re-confirms.
 -->
 
 ## Purpose

@@ -37,7 +37,7 @@ every step below run inside it (`cd <repo> && …`) — each gets its own `ai-sd
 6. **Rules (architecture / conventions per app):** follow `${CLAUDE_SKILL_DIR}/references/rules-scan.md` — scaffold
    `ai-sdlc/rules/` with `bash ai-sdlc/bin/sdlc rules scaffold`, scan the code, write drafts, ask the user about conflicts.
    Never mark anything `confirmed`.
-   Also `bash ai-sdlc/bin/sdlc specs scaffold` (an empty specs index only — specs are recorded lazily while working, never scanned up front).
+   Also `bash ai-sdlc/bin/sdlc specs scaffold` (an empty specs index only — specs are recorded while working, or researched for the whole system when the user runs `/ai-sdlc:survey`).
    **E2E:** if any app has or needs an e2e suite, follow `${CLAUDE_SKILL_DIR}/references/e2e-setup.md` — including asking the user whether e2e runs on the local dev DB or on a test database that init creates now (`sdlc testdb`).
    **Integration:** for every server app with a database, follow `${CLAUDE_SKILL_DIR}/references/integration-setup.md` — a framework's sample spec is not an integration layer; no layer ⇒ an honest gap in `testing.md` and the user decides now or later.
 7. **Baseline:** `bash ai-sdlc/bin/sdlc doctor`, then on a clean tree `bash ai-sdlc/bin/sdlc baseline init` — it runs each app's TYPECHECK and whole TEST suite

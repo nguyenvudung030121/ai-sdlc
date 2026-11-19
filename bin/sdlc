@@ -16,8 +16,8 @@
 #   rules confirm <file|app|all>   mark rule files as confirmed (the user approves it in a prompt; logged)
 #   specs [path ...]          behavior specs covering the given paths (default: current diff), with status
 #   e2e plan|check|run|status       end-to-end tests: what applies, environment ready?, run, last result · up|down: start/stop the dev servers · waive "<why>": the user approves it in a prompt
-#   specs new <module> <path-prefix>...   create a draft spec for a module from the template
-#   specs status | scaffold | confirm <file|all>   (confirm: the user approves it in a prompt)
+#   specs new <module> <path-prefix>... [--survey] [--docs <repo path>...]   create a draft spec for a module from the template (--survey: a placeholder /ai-sdlc:survey fills)
+#   specs status | survey | scaffold | confirm <file|all>   (survey: what /ai-sdlc:survey has researched · confirm: the user approves it in a prompt)
 #   install-git-hooks         pre-commit (gate --fast) + pre-push (ready --push)
 #   doctor                    sanity-check config, commands, hooks and versions (core vs installed plugin)
 #   status                    where this branch stands: task, last gate, review, e2e, rules/specs (read-only)
@@ -393,21 +393,39 @@ ${f#"$ROOT"/}  [$st]"
     esac ;;
   specs)
     SDIR="$ROOT/ai-sdlc/specs"; sub="${1:-}"
-    fm_paths() { awk 'NR==1&&$0!="---"{exit} NR>1&&$0=="---"{exit} /^paths:/{sub(/^paths:[ \t]*/,""); print; exit}' "$1"; }
+    fm_field() { awk -v k="$2" 'NR==1&&$0!="---"{exit} NR>1&&$0=="---"{exit} index($0, k":")==1{sub("^" k ":[ \t]*",""); print; exit}' "$1"; }   # <file> <key> → front-matter value
+    fm_paths() { fm_field "$1" paths; }
     case "$sub" in
       scaffold)
         mkdir -p "$SDIR"
         if [ -f "$SDIR/index.md" ]; then echo "keep    ai-sdlc/specs/index.md"
         else sed -e "s/__PROJECT_NAME__/$(basename "$ROOT")/g" "$CORE/templates/specs/index.md" > "$SDIR/index.md"; echo "created ai-sdlc/specs/index.md"; fi ;;
-      new)
+      new)   # [--survey] [--docs <repo path>...]: a placeholder /ai-sdlc:survey fills (status empty until researched; docs = context, never the truth)
         name="${2:?module name}"; shift 2
-        [ "$#" -ge 1 ] || { echo "usage: specs new <module> <path-prefix> [<path-prefix>...]"; exit 1; }
+        survey=0; docs=""; pre=""; ind=0
+        for a in "$@"; do
+          case "$a" in --survey) survey=1; ind=0 ;; --docs) ind=1 ;; *) if [ "$ind" = 1 ]; then docs="$docs ${a%/}"; else pre="$pre ${a%/}"; fi ;; esac
+        done
+        [ -n "$pre" ] || { echo "usage: specs new <module> <path-prefix> [<path-prefix>...] [--survey] [--docs <repo path>...]"; exit 1; }
         case "$name" in */*|*..*|"") echo "bad module name"; exit 1 ;; esac
         mkdir -p "$SDIR"; f="$SDIR/$name.md"
         [ -f "$f" ] && { echo "exists: ai-sdlc/specs/$name.md (extend it)"; exit 0; }
-        pre=""; for p in "$@"; do pre="$pre ${p%/}"; done
-        sed -e "s|__MODULE__|$name|g" -e "s|__PATHS__|${pre# }|" -e "s|__DATE__|$(date +%Y-%m-%d)|" "$CORE/templates/specs/module.md" > "$f"
-        echo "created ai-sdlc/specs/$name.md  (draft; covers:${pre})" ;;
+        sed -e "s|__MODULE__|$name|g" -e "s|__PATHS__|${pre# }|" -e "s|__DOCS__|${docs# }|" -e "s|^docs: $|docs:|" -e "s|__DATE__|$(date +%Y-%m-%d)|" "$CORE/templates/specs/module.md" > "$f"
+        if [ "$survey" = 1 ]; then
+          awk 'NR > 1 && !d && $0 == "---" { print "surveyed:"; d = 1 } !d && /^status:/ { $0 = "status: empty" } !d && /^source:/ { $0 = "source: survey" } { print }' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
+          echo "created ai-sdlc/specs/$name.md  (survey placeholder; covers:${pre}${docs:+ · docs:$docs})"
+        else echo "created ai-sdlc/specs/$name.md  (draft; covers:${pre})"; fi ;;
+      survey)   # what /ai-sdlc:survey has researched: a placeholder is todo until the surveyor writes it (status draft, surveyed: <date>)
+        [ -d "$SDIR" ] || { echo "no ai-sdlc/specs/ — run: bash ai-sdlc/bin/sdlc specs scaffold"; exit 0; }
+        todo=0; done_=0
+        for f in $(find "$SDIR" -name '*.md' ! -name index.md | sort); do
+          [ "$(fm_field "$f" source)" = survey ] || continue
+          d="$(fm_field "$f" surveyed)"; st="$(rule_status "$f")"; dc="$(fm_field "$f" docs)"
+          if [ -n "$d" ]; then done_=$((done_ + 1)); printf 'done %-10s %-9s %s  covers: %s%s\n' "$d" "$st" "${f#"$ROOT"/}" "$(fm_paths "$f")" "${dc:+ · docs: $dc}"
+          else todo=$((todo + 1)); printf 'todo %-10s %-9s %s  covers: %s%s\n' "-" "$st" "${f#"$ROOT"/}" "$(fm_paths "$f")" "${dc:+ · docs: $dc}"; fi
+        done
+        if [ $((todo + done_)) = 0 ]; then echo "no survey yet — /ai-sdlc:survey maps the modules and researches them"
+        else echo "survey: $done_ done · $todo todo"; fi ;;
       status)
         [ -d "$SDIR" ] || { echo "no ai-sdlc/specs/"; exit 0; }
         find "$SDIR" -name '*.md' | sort | while IFS= read -r f; do printf '%-9s %s\n' "$(rule_status "$f")" "${f#"$ROOT"/}"; done ;;
@@ -436,7 +454,10 @@ ${f#"$ROOT"/}  [$st]"
             p="${p%/}"
             printf '%s\n' "$paths" | sed 's|^\./||' | awk -v p="$p" '($0==p || index($0,p"/")==1){f=1} END{exit !f}' && { hit=1; break; }
           done
-          [ "$hit" = 1 ] && { echo "${f#"$ROOT"/}  [$st]  covers: $(fm_paths "$f")"; found=1; }
+          if [ "$hit" = 1 ]; then
+            echo "${f#"$ROOT"/}  [$st]  covers: $(fm_paths "$f")"; found=1
+            dc="$(fm_field "$f" docs)"; [ -n "$dc" ] && echo "    docs (more context where the code is unclear — not the truth): $dc"
+          fi
         done
         if [ "$found" = 0 ]; then echo "(no spec covers these paths yet — read the code, and record what you learn: bash ai-sdlc/bin/sdlc specs new <module> <path-prefix>)"
         else echo "confirmed = binding · draft = hint, verify against the code · user's current instruction always wins"; fi ;;

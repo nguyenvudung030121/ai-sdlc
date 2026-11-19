@@ -15,7 +15,7 @@ plan (intake) → test (RED) → implement (GREEN/EDGE) → verify (gate) → re
    watched for changes instead.
 3. **Ceremony scales with risk.** MICRO / LIGHT / FULL levels; only FULL creates task folders and per-subtask agents.
 4. **Measured baselines, ratchet only.** Gates compare with real numbers and can only tighten.
-5. **Model-agnostic agents.** `dev`, `gatekeeper` and `fixer` set no `model`: they run on `CLAUDE_CODE_SUBAGENT_MODEL` when set, else the session model (`/model`).
+5. **Model-agnostic agents.** `dev`, `gatekeeper`, `fixer` and `surveyor` set no `model`: they run on `CLAUDE_CODE_SUBAGENT_MODEL` when set, else the session model (`/model`).
    Only `scout` is pinned (Haiku). (`model: inherit` would win over the environment variable.)
 
 ## Layout
@@ -23,8 +23,8 @@ plan (intake) → test (RED) → implement (GREEN/EDGE) → verify (gate) → re
 |---|---|
 | `skills/run/` | `ai-sdlc:run` — router + `references/` (one per step) + `checklists/` (review checklists) |
 | `skills/init/` | `ai-sdlc:init` — bootstrap a project (`scripts/detect.sh` fingerprints the stack) |
-| `skills/{status,review,pr-fix,learn,perf,testdb}/` | commands you call by hand (`/ai-sdlc:<name>`) — see *Commands* |
-| `agents/` | `dev` (test-first implementer) · `gatekeeper` (read-only verdict) · `fixer` (back to green) · `scout` (Haiku, read-only digests) |
+| `skills/{status,review,pr-fix,learn,perf,testdb,survey}/` | commands you call by hand (`/ai-sdlc:<name>`) — see *Commands* |
+| `agents/` | `dev` (test-first implementer) · `gatekeeper` (read-only verdict) · `fixer` (back to green) · `scout` (Haiku, read-only digests) · `surveyor` (researches one module for `/ai-sdlc:survey`, writes its spec only) |
 | `hooks/` | SessionStart state · Bash/Edit guards · lint after an edit or a shell write · PreCompact snapshot · Stop gate reminder and /clear note — each judged by the project holding the file or command, so a session may sit above several repos |
 | `gate/` | `sdlc-gate.sh` G0–G12 engine, `e2e.sh` + `packs/` (node, prisma, flutter, android, ios), `perf.sh` (`sdlc perf`, k6 runs), `testdb.sh` (`sdlc testdb`, e2e and integration test databases) |
 | `bin/sdlc` | dispatcher called through each project's `ai-sdlc/bin/sdlc` shim |
@@ -65,6 +65,7 @@ They are `disable-model-invocation: true`: their descriptions are not in the con
 | `/ai-sdlc:review [focus]` | only the gatekeeper on the current branch (code written outside the pipeline, a check before hand-off) |
 | `/ai-sdlc:pr-fix <PR>` | one round over a PR's review comments: scout digest → fixer → delta review → reply |
 | `/ai-sdlc:learn [focus]` | after a task: lessons into `project.md` Known traps / rules / specs, overlap-checked, written only with your OK |
+| `/ai-sdlc:survey [<module> \| resume \| map]` | learn the whole system once: map every app's modules (you approve), one `surveyor` per module writes its spec from the code, empty rule files filled, conflicts asked — writes only inside `ai-sdlc/` — see *Behavior specs* |
 | `/ai-sdlc:testdb [app]` | give e2e its own database: create it (migrated, seeded) from the app's Prisma setup and point the e2e step at it — see *Test database* |
 | `/ai-sdlc:perf <module or feature> [scenario] [--check]` | measure one module/feature: baseline → findings report → fixes you pick (through `ai-sdlc:run`) → before/after — see *Performance* |
 
@@ -80,6 +81,15 @@ Decisions, guardrails and traps stay in `ai-sdlc/project.md`.
 what the user said, what the code does, what a task decided. One line per fact with a source tag; unsure items go under *Open questions*.
 Agents find the relevant specs by touched path (`sdlc specs <paths>`), record at step 5 (RECORD), and the user approves
 `sdlc specs confirm <module|all>` in a yes/no prompt. Rules (`ai-sdlc/rules/`) say how the code is built; specs say what it should do.
+**The whole system at once: `/ai-sdlc:survey`.** It maps the modules of every app (a backend module, a frontend feature, a mobile feature — the same
+feature in two apps is two specs), you approve the map, and one `surveyor` agent per module (up to 5 at a time) reads its code from the entry points to the
+data — validation, permissions, states, calculations, side effects, errors — and writes `ai-sdlc/specs/<app>-<feature>.md` (draft, `source: survey`, every line
+`[code path:line]`). The running code is the truth: repo documents (requirements, user stories) are read only where the code is unclear and linked as
+`docs:` — `sdlc specs <paths>` shows them as context, never as facts. Conflicts (code vs document, backend vs client, unclear intent) are asked in rounds of
+up to 4; your answers become `[user]` lines, a "the code is wrong" answer a bug row in `queue.md`. Empty rule files get init's rules scan. It writes only
+inside `ai-sdlc/` and checks at the end that the project's git status is unchanged. Progress is the specs themselves (`sdlc specs survey`: placeholders
+`todo`, researched `done`), so `/ai-sdlc:survey resume` continues after a break; `/ai-sdlc:survey <module>` researches one module again.
+How-to in Vietnamese: [docs/survey.vi.md](docs/survey.vi.md).
 
 ## End-to-end tests (web + mobile)
 Configured per app (`APP_<id>_E2E…`), run automatically at VERIFY with `bash ai-sdlc/bin/sdlc gate --full --e2e` after all other gates are green.

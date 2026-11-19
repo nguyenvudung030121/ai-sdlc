@@ -8,7 +8,8 @@ A question here is cheaper than a rework after review.
    nothing listed ⇒ imitate the code around you. Before writing a new file of some kind, open its golden file and mirror its structure.
    Code around you contradicts a confirmed rule ⇒ your new code follows the rule; the old code is a follow-up; say so and `sdlc log agent` it.
    Ask only when following the rule would mean changing that old code inside this task.
-   Also `bash ai-sdlc/bin/sdlc specs <paths>`: what the product is already known to do there (`confirmed` binding · `draft` verify in code). The user's current
+   Also `bash ai-sdlc/bin/sdlc specs <paths>`: what the product is already known to do there (`confirmed` binding · `draft` verify in code; a `docs:` line
+   names repo documents to read only where the code is unclear — never the truth). The user's current
    instruction beats any spec. Nothing covers the area ⇒ you learn it from the user and the code, and record it at step 5.
    Then `bash ai-sdlc/bin/sdlc e2e plan`: which end-to-end suites run for this change and which specs cover it. A user flow changes but no spec covers it ⇒ at FULL
    add an e2e subtask; at LIGHT add or extend a spec yourself. e2e runs automatically at VERIFY — plan its needs now (data/seed, servers) and tell the user if something must be started.

@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.23.0 — 2026-11-19
+The two checks agreed on 2026-11-12 from the same measurements (gate and review data of the plugin's projects), plus a test-hygiene line.
+- **G5 proves RED: the branch's new and changed unit tests run against the merge-base code.** The gatekeeper caught 5 `[weak-test]` must-fix items by
+  reading — tests that could not fail when the behavior broke, one of them a regression test that passed on the pre-fix code. At `--full`, after G5 is
+  green for an app, the unit-test files the branch adds or changes with a test or an assertion among the added lines run in a throw-away merge-base
+  worktree (the `run_at_base` G4/G5 already use) with the branch's own versions copied in. A file whose tests all pass there ⇒ `WARN G5 (<app>): … pass
+  on <base> too — they cannot fail for this change` (a refactor or a test-only change says so; for a fix or a feature the gatekeeper makes it a
+  `[weak-test]`); otherwise an OK line that is the machine's RED evidence. jest and vitest (`node_modules` linked); flutter once `APP_<id>_BASE_LINKS`
+  links `.dart_tool` (a fresh worktree would run `pub get` otherwise); integration, e2e and `src/androidTest` files never. Remembered per merge base and
+  test-file content; `APP_<id>_TEST_PROOF=off` skips an app.
+- **G1 checks the lines a branch adds to its test files.** A focused test (`.only`, `fit`, `fdescribe`; unit, integration and e2e files) runs alone
+  and silently drops every other test ⇒ FAIL with `file:line`. A skip put on a declared test (`it.skip('…'`, `test.todo('…'`, `xit`, `skip: true`,
+  `@Ignore`/`@Disabled`, `XCTSkip`) ⇒ WARN for the reviewer (a known bug stays as `test.failing` with its id); a runtime skip with a condition
+  (`test.skip(browserName === …)`) is fine. The trace tag stays behind `SDLC_TRACE_TAG`.
+- **e2e tests already red on the base branch are recorded once, not waived on every branch: `sdlc e2e known-red "<why>"`.** In madison-workspace-tool
+  e2e tests red on dev were waived or re-investigated on six branches in ten days (the board-filter spec on T-0024, T-0030 and crud-success-toasts;
+  users.e2e on e2e-test-isolation and T-0034; the Backlog stall on crud-success-toasts and fe-unit-test-speed). After a run, the tests that failed again
+  alone (Playwright: `spec › title`, position and duration left out) are kept in `ai-sdlc/.state/e2e-failed-<app>`; the user's yes to `known-red` (the
+  Bash hook asks, `decisions.log` keeps it) moves them to `ai-sdlc/.state/e2e-known-red` with the base commit, the branch and the reason. A later run on
+  any branch whose only failures are among them is `KNOWNRED`: G10 WARNs with the reason, the date and who last changed the spec, and the gate stays
+  green; any other failing test fails as before. A known-red test seen passing (a ✓ line, or a passing run of its spec) is dropped. The run skill,
+  verify, the gatekeeper and README describe it; `waive` stays for environment problems.
+- Checks: `test-gate` +15 (G5 proof: a test failing on the base, one passing there, only those files run, the remembered result, `TEST_PROOF=off`; G1:
+  `.only`, a static skip, a runtime skip left alone; known red: recorded, logged, status at once, a WARN and a green gate, still red in a later run,
+  dropped once it passes, the list empty again) · `test-hooks` +1 (`e2e known-red` asks the user).
+
 ## 0.22.0 — 2026-11-19
 Measured first, on the transcripts of three projects that use the plugin (madison-workspace-tool, toppen_flutter, ipc: 19 conversations of 20+ turns, 0.14–0.21).
 - **A finished task in a long conversation leaves the user a `/clear` note.** About three quarters of a session's cost were cache reads, and 90 %

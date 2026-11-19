@@ -40,7 +40,7 @@ and finish one project's pipeline — branch, gate, review, hand-off, its own PR
 <✅ DONE | ⏸ NEEDS YOU | ⛔ BLOCKED>  <branch>
 Tests:     <whole suite | related tests> — <why, from the G5 line> · <passed / failing>
 Review:    <gatekeeper | self> <PASS | BLOCK> · round <n>/3 · <n> must-fix · <n> should-fix (<n> fixed) · <n> note
-E2E:       <PASS | WAIVED | NOSPEC | NA | …>
+E2E:       <PASS | KNOWNRED | WAIVED | NOSPEC | NA | …>
 Decisions: <this branch's `sdlc log` lines, or none>
 Open:      <label> file:line — problem        (must-fix and should-fix left; omit when empty)
 Needs you: <the one question, with the options>   (only when stopped for the user)
@@ -64,14 +64,15 @@ the test tag when `SDLC_TRACE_TAG` is on (SessionStart says so) · relevant chec
 - Type errors and failing tests that already fail on the base branch are WARN lines naming their owner — not this change's work, not a red gate.
 - Each piece of code is reviewed once: a small, low-risk diff by you (`sdlc review tier` → `self`), the rest by the gatekeeper; after BLOCK → fix, its re-review covers only the delta (`sdlc diff --since-review`). Pass it the earlier BLOCK items.
   After the gatekeeper's PASS a small follow-up (a tweak the user asked for, a bot's nit) is yours to review: the tier measures only the change since that PASS.
-- e2e that already passed on the current code is not run again. Long output (PR threads, logs) goes through `ai-sdlc:scout`.
+- e2e that already passed on the current code is not run again. e2e tests the user recorded as red on the base branch (`KNOWNRED`) are not investigated again on
+  each branch. RED is proven by the gate (`G5 … fail on <base>`): no need to paste failing output when that line is there. Long output (PR threads, logs) goes through `ai-sdlc:scout`.
 
 ## Who decides (never tell the user to type a command)
 
 | Who | What | How |
 |---|---|---|
 | **User, in chat** | an ambiguous business rule · a PENDING decision · an implied architecture choice · the FULL plan · won't-fix of a must-fix finding · going on after the review limit | ask in one message (AskUserQuestion when there are options); `sdlc log user "<what>" "<their answer>"` when it shapes the task |
-| **User, one click** | a new dependency · `sdlc e2e waive "<why>"` · `sdlc rules/specs confirm` · `gate … --reset-baseline` · `sdlc testdb refresh` · discarding work or data (`git reset --hard`, `clean -f`, `prisma migrate reset`, DROP) | say in one line what and why, then run it: the hook shows the user a yes/no prompt; the `sdlc` ones log themselves |
+| **User, one click** | a new dependency · `sdlc e2e waive "<why>"` · `sdlc e2e known-red "<why>"` (failing e2e tests that fail on the base branch too: recorded once, a WARN on every branch until they pass) · `sdlc rules/specs confirm` · `gate … --reset-baseline` · `sdlc testdb refresh` · discarding work or data (`git reset --hard`, `clean -f`, `prisma migrate reset`, DROP) | say in one line what and why, then run it: the hook shows the user a yes/no prompt; the `sdlc` ones log themselves |
 | **You, then tell** | reviewing a small, low-risk diff yourself (`sdlc review self`, logged) · the level when unsure · code vs docs (code wins) · new code follows a confirmed rule that old code breaks (old code ⇒ follow-up) · `--all-tests` when the related run may miss something · starting the e2e servers (`sdlc e2e up`) · should-fix/note findings left for later after a PASS | decide, say it in one line, `sdlc log agent "<what>" "<why>"` (e2e up logs itself) |
 | **Nobody** | reading or editing `.env*` · `--no-verify`, `SKIP_SDLC_GATE`, `core.hooksPath` · pushing or merging protected branches · editing `ai-sdlc/.state/` or `baseline.env` by hand | the hooks deny these; use the `sdlc` command that does the job |
 

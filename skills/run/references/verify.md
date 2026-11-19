@@ -9,11 +9,11 @@ bash ai-sdlc/bin/sdlc gate --full --e2e --all-tests --quiet   # VERIFY at FULL l
 | Gate | Checks |
 |---|---|
 | G0 ENV | dependencies installed, generated code fresh (packs: node, prisma, flutter, android, ios). **Red ⇒ the gate stops there** (errors measured on a broken environment are not the code's). Fix the environment, re-run. |
-| G1 TRACE | changed test files carry the trace tag — only with `SDLC_TRACE_TAG=warn` / `fail` (off by default: git log already names the change behind a test) |
+| G1 TESTS | in the lines the branch adds to test files: a focused test (`.only`, `fit`, `fdescribe`) ⇒ FAIL (it silently drops every other test); a skip put on a declared test (`it.skip('…'`, `xit`, `skip: true`, `@Disabled`, `XCTSkip`) ⇒ WARN for the reviewer — a known bug stays as `test.failing` with its id. The trace tag only with `SDLC_TRACE_TAG=warn` / `fail` (off by default: git log already names the change behind a test) |
 | G2 SECRET | no keys/tokens/.env in the diff (markdown included) |
 | G3 LINT | no lint error added: each changed file vs its merge-base version (old errors WARN; a file new to the branch must be clean) |
 | G4 TYPECHECK | error count ≤ baseline; above it, only errors not at the merge base fail (old ones WARN with their owner) |
-| G5 TEST | no failing test added: tests that fail are run again on the merge base — failing there too ⇒ WARN naming the owner, otherwise FAIL. Scope, decided by the gate: the app's **whole suite** while it fits `SDLC_SUITE_BUDGET` (seconds, default 300 — the gate times every whole run; never timed ⇒ whole once), with `--all-tests`, when a `TEST_ALL_RE` file changes, a source file is deleted, or a confirmed spec covers the change; otherwise the **tests related to the change** (`APP_<id>_TEST_SCOPED`). The G5 line says which and why. Whole suites also keep the passed-test floor. |
+| G5 TEST | no failing test added: tests that fail are run again on the merge base — failing there too ⇒ WARN naming the owner, otherwise FAIL. Scope, decided by the gate: the app's **whole suite** while it fits `SDLC_SUITE_BUDGET` (seconds, default 300 — the gate times every whole run; never timed ⇒ whole once), with `--all-tests`, when a `TEST_ALL_RE` file changes, a source file is deleted, or a confirmed spec covers the change; otherwise the **tests related to the change** (`APP_<id>_TEST_SCOPED`). The G5 line says which and why. Whole suites also keep the passed-test floor. **Proof** (`--full`, jest/vitest, flutter with `.dart_tool` in `BASE_LINKS`): the branch's new and changed unit-test files that add a test or an assertion run against the merge-base code — a file whose tests all pass there too ⇒ WARN (they cannot fail for this change: expected for a refactor or a test-only change — say so; for a fix or a feature the test misses the change). `APP_<id>_TEST_PROOF=off` skips it |
 | G6 BRANCH | no code changes on protected branches |
 | G7 DATA-STATE | touching an UNKNOWN area ⇒ warn to audit |
 | G8 MIGRATION | schema change ships a new migration; committed migrations untouched |
@@ -37,7 +37,11 @@ bash ai-sdlc/bin/sdlc gate --full --e2e --all-tests --quiet   # VERIFY at FULL l
   `NOTREADY` servers/emulator/simulator down ⇒ with `SDLC_E2E_START=agent` the gate already ran `sdlc e2e up` (it starts each app's `APP_<id>_START`, test-DB apps on the
   test DB, and logs it); still NOTREADY, or no start command ⇒ tell the user what to start (or stop: a dev server holding a test-DB app's port) and offer the waiver ·
   `NOSPEC` nothing covers the change (warn) · `WAIVED` the user said yes to `sdlc e2e waive "<why>"` (the hook asks them; it is logged). Never waive without that yes ·
-  `FLAKY` a spec failed in the full run and passed alone (warn): it shares data or depends on order — fix it if this change wrote it, else a follow-up naming it.
+  `FLAKY` a spec failed in the full run and passed alone (warn): it shares data or depends on order — fix it if this change wrote it, else a follow-up naming it ·
+  `KNOWNRED` every test that failed is one the user recorded as red on the base branch too (warn, names the reason and who last changed the spec).
+  A FAIL in tests this change cannot have caused: check that they fail on the base code as well (the user knows, or the same failure on an untouched area), then
+  offer `sdlc e2e known-red "<why>"` — the user's one click, kept for every branch until those tests pass again (any other failing test still fails) — instead of
+  a waiver per branch. Keep `waive` for an environment problem on this branch.
   A FAIL on code that cannot have caused it (unit tests only, docs) usually means shared test data: `sdlc testdb rows <app>` shows whether the test DB grew.
 - Servers started by `sdlc e2e up` keep running for the next VERIFY; say so in the hand-off (`sdlc e2e down` stops them). One whose app code changed since
   is restarted by `e2e run` (unless it reloads by itself). With `SDLC_TESTDB_RESET=run` every run starts on a fresh copy of the test DB; a WARN "the test DB was not

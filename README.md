@@ -83,7 +83,7 @@ Agents find the relevant specs by touched path (`sdlc specs <paths>`), record at
 
 ## End-to-end tests (web + mobile)
 Configured per app (`APP_<id>_E2E…`), run automatically at VERIFY with `bash ai-sdlc/bin/sdlc gate --full --e2e` after all other gates are green.
-`sdlc e2e plan` shows which suites/specs a change needs · `check` tells whether servers/emulator are up · `status` shows PASS/FLAKY/STALE/FAIL/NOTREADY/NOSPEC/WAIVED/NA.
+`sdlc e2e plan` shows which suites/specs a change needs · `check` tells whether servers/emulator are up · `status` shows PASS/FLAKY/KNOWNRED/STALE/FAIL/NOTREADY/NOSPEC/WAIVED/NA.
 A change of an app's unit-test files only (its `TEST_RE`, not `E2E_RE`) needs no e2e: the app under test is the base's. A change to shared e2e setup —
 `APP_<id>_E2E_ALL_RE`, by default Playwright's config file and the folder of its `globalSetup` — runs the whole suite. When a run fails and the runner names
 the failing spec files (Playwright), they run once more alone: one that passes then is `FLAKY` — G10 WARNs that it shares data or depends on order, never a
@@ -93,6 +93,10 @@ A server `e2e up` started keeps running between runs; once the app's code (its f
 restart it, so e2e never tests an old build — unless it reloads by itself: `APP_<id>_START_RELOADS=yes|no`, by default read from the command or the npm
 script it runs (`--watch`, `nodemon`, `next dev`, `vite` …).
 Skipping e2e on a branch is the user's yes to `sdlc e2e waive "<why>"`. `init` asks whether e2e uses the local DB or a test DB it creates.
+Tests that fail on the base branch too are recorded once, not waived on every branch: after a run whose failing tests are known to be red on the base, the
+user's yes to `sdlc e2e known-red "<why>"` keeps exactly those tests (Playwright: spec › title) in `ai-sdlc/.state/e2e-known-red`; a later run on any branch
+whose only failures are among them is `KNOWNRED` — G10 WARNs with the reason and who last changed the spec — while any other failing test still fails. A
+known-red test seen passing again is dropped. (In one project e2e tests already red on dev were waived or re-investigated on six branches in ten days.)
 
 ## Test database (e2e)
 e2e runs on whatever database the running backend uses. `SDLC_E2E_DB="local"` means the dev DB; a dedicated one is set up by `sdlc testdb` (Prisma apps:
@@ -220,7 +224,7 @@ Nothing in the flow asks the user to type a command. Three kinds of decisions, a
 | Who | What | How |
 |---|---|---|
 | User, in chat | ambiguous business rule · PENDING decision · implied architecture choice · the FULL plan · won't-fix of a must-fix finding · going on after the review limit | the agent asks; `sdlc log user …` when it shapes the task |
-| User, one click | new dependency · `sdlc e2e waive "<why>"` · `sdlc rules/specs confirm` · `gate --reset-baseline` · `sdlc baseline init --accept` · `sdlc testdb refresh` · `git reset --hard`, `clean -f`, `prisma migrate reset`, DROP/TRUNCATE | the agent runs it; the Bash hook answers `ask`, so Claude Code shows a yes/no prompt; the `sdlc` ones log themselves |
+| User, one click | new dependency · `sdlc e2e waive "<why>"` · `sdlc e2e known-red "<why>"` · `sdlc rules/specs confirm` · `gate --reset-baseline` · `sdlc baseline init --accept` · `sdlc testdb refresh` · `git reset --hard`, `clean -f`, `prisma migrate reset`, DROP/TRUNCATE | the agent runs it; the Bash hook answers `ask`, so Claude Code shows a yes/no prompt; the `sdlc` ones log themselves |
 | Agent, then tells | level when unsure · code vs stale docs · new code follows a confirmed rule old code breaks · `--all-tests` · starting e2e servers (`sdlc e2e up`) · optional findings | decides, says it in one line, `sdlc log agent "<what>" "<why>"` |
 | Nobody | reading/editing `.env*` · gate bypass flags · pushing/merging protected branches · hand-editing `ai-sdlc/.state/`, `baseline.env` | denied; the `sdlc` command for the job exists |
 
@@ -242,8 +246,8 @@ The Stop reminders are for work the conversation did: one that changed no code s
 the unfinished work it found. The gatekeeper's verdict is read from its last message or, when that is only a summary, from the report it handed back.
 
 ## Gates
-G0 env (red ⇒ the gate stops: errors on a broken environment are not the code's) · G1 trace tag (off by default; `SDLC_TRACE_TAG=warn|fail`) · G2 secrets · G3 lint (changed files) · G4 typecheck (new errors only) · G5 tests (whole suite within `SDLC_SUITE_BUDGET`, else related to the change; new failures only) ·
-G6 protected branch · G7 data-state drift · G8 migrations · G9 golden files/spec paths still exist · G10 e2e fresh (FLAKY WARNs) · G11 integration (boundary change without a spec WARNs; suite runs at `--full`, new failures only) · G12 test speed (changed test files within `APP_<id>_TEST_SLOW_MS` per test). Modes: `--fast` (pre-commit) · `--prepush` · `--full` (`--all-tests` for whole suites).
+G0 env (red ⇒ the gate stops: errors on a broken environment are not the code's) · G1 tests (a focused `.only` fails, a skip added to a declared test WARNs; the trace tag only with `SDLC_TRACE_TAG=warn|fail`) · G2 secrets · G3 lint (changed files) · G4 typecheck (new errors only) · G5 tests (whole suite within `SDLC_SUITE_BUDGET`, else related to the change; new failures only; the branch's new and changed tests run against the merge-base code too — passing there WARNs: they cannot catch the change) ·
+G6 protected branch · G7 data-state drift · G8 migrations · G9 golden files/spec paths still exist · G10 e2e fresh (FLAKY and KNOWNRED WARN) · G11 integration (boundary change without a spec WARNs; suite runs at `--full`, new failures only) · G12 test speed (changed test files within `APP_<id>_TEST_SLOW_MS` per test). Modes: `--fast` (pre-commit) · `--prepush` · `--full` (`--all-tests` for whole suites).
 Exit 2 = blind gate (nothing verified).
 
 ## Adding a stack

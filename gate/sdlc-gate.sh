@@ -14,6 +14,7 @@
 #   --e2e      (with --full) run the applicable e2e suites after every other gate is green, then judge G10
 #   --update-baseline  ratchet baseline.env toward measured values (never loosens it)
 # G4, G5 and G11 judge errors and failing tests against the merge base: what already fails there is a WARN naming its owner, only what the branch adds fails.
+# G5 proof (--full, after G5 is green for the app): the branch's new and changed unit-test files run against the merge-base code — passing there WARNs.
 # G12 (--full, after G5 is green for the app): a changed test file over the budget WARNs; a file new on the branch over twice the budget fails.
 # Exit: 0 pass · 1 failed gate · 2 blind gate (nothing was measured) or config error
 # Bash 3.2 compatible (macOS default shell).
@@ -210,24 +211,50 @@ else
   ok "G6: branch '$BRANCH'"
 fi
 
-# ── G1 TRACE ───────────────────────────────────────────────────────────────────
-# Off by default (0.22): the tag repeated what git log already says about a test file, and a missing one caused one red gate run in four
-# on real projects. SDLC_TRACE_TAG=warn|fail turns it on: changed test files carry @<branch without prefix> (or, off a prefixed branch, some @tag-like).
+# ── G1 TESTS ───────────────────────────────────────────────────────────────────
+# The lines the branch adds to its test files (unit, integration, e2e): a focused test (.only, fit, fdescribe) runs alone and silently drops every
+# other test ⇒ FAIL; a skip put on a declared test (it.skip('…'), xit, skip: true, @Disabled, XCTSkip …) hides a behavior ⇒ WARN, the reviewer decides
+# (a known bug stays as test.failing with its id). A runtime skip with a condition (test.skip(browserName === …)) is fine.
+# The trace tag is off by default (0.22: it repeated what git log already says, and a missing one caused one red gate run in four on real projects);
+# SDLC_TRACE_TAG=warn|fail turns it on: changed test files carry @<branch without prefix> (or, off a prefixed branch, some @tag-like).
 TRACE="${SDLC_TRACE_TAG:-off}"
-hdr "G1 TRACE — new/changed tests carry the trace tag (SDLC_TRACE_TAG=$TRACE)"
-TESTS=""
+hdr "G1 TESTS — no focused test, skips named$([ "$TRACE" = off ] || printf ', the trace tag (SDLC_TRACE_TAG=%s)' "$TRACE")"
+added_lines() { # <repo path> → the lines the branch adds to it (every line of a file new to the branch)
+  if [ -n "$MERGE_BASE" ] && git cat-file -e "$MERGE_BASE:$1" 2>/dev/null; then git diff "$MERGE_BASE" -- "$1" 2>/dev/null | grep '^+' | grep -v '^+++' | cut -c2-
+  else cat "$1" 2>/dev/null; fi
+}
+Q="'"
+FOCUS_RE='(^|[^A-Za-z0-9_$.])((it|test|describe|context|suite)(\.(describe|serial|parallel|concurrent))*\.only|fit|fdescribe)[[:space:]]*\('
+SKIP_RE='(^|[^A-Za-z0-9_$.])((it|test|describe|context|suite)(\.(describe|serial|parallel|concurrent))*\.(skip|todo)[[:space:]]*\([[:space:]]*["`'"$Q"']|(xit|xtest|xdescribe|xcontext)[[:space:]]*\(|skip:[[:space:]]*(true|["'"$Q"']))|@(Ignore|Disabled)([^A-Za-z0-9_]|$)|XCTSkip'
+TESTS=""; TTAG=""
 for app in ${SDLC_APPS:-}; do
-  for k in TEST_RE INT_RE; do
-    re="$(appvar "$app" "$k")"; [ -n "$re" ] && TESTS="$TESTS
-$(files_in "$app" "$re")"
+  for k in TEST_RE INT_RE E2E_RE; do
+    re="$(appvar "$app" "$k")"; [ -n "$re" ] || continue
+    TESTS="$TESTS"$'\n'"$(files_in "$app" "$re")"
+    [ "$k" = E2E_RE ] || TTAG="$TTAG"$'\n'"$(files_in "$app" "$re")"
   done
 done
 TESTS="$(printf '%s\n' "$TESTS" | grep -v '^$' | sort -u || true)"
-if [ "$TRACE" = off ]; then
-  skip "G1: trace tags off (SDLC_TRACE_TAG=off)"
-elif [ -z "$TESTS" ]; then
-  skip "G1: no test files in the diff"
+TTAG="$(printf '%s\n' "$TTAG" | grep -v '^$' | sort -u || true)"
+if [ -z "$TESTS" ]; then skip "G1: no test files in the diff"
 else
+  FOC=""; SKP=""
+  while IFS= read -r f; do
+    [ -f "$f" ] || continue
+    while IFS= read -r l; do
+      [ -n "$l" ] || continue
+      n="$(grep -nF -- "$l" "$f" | head -1 | cut -d: -f1)"; t="$(printf '%s' "$l" | sed 's/^[[:space:]]*//' | cut -c1-90)"
+      if printf '%s\n' "$l" | grep -qE "$FOCUS_RE"; then FOC="$FOC"$'\n'"        ↳ $f:$n  $t"; else SKP="$SKP"$'\n'"        ↳ $f:$n  $t"; fi
+    done <<< "$(added_lines "$f" | grep -E "$FOCUS_RE|$SKIP_RE")"
+  done <<< "$TESTS"
+  [ -n "$FOC" ] && bad "G1: a focused test runs alone and silently drops every other test — remove the .only/fit:$FOC"
+  [ -n "$SKP" ] && warn "G1: test(s) skipped by this change — a skip hides a behavior (a known bug stays as test.failing with its id); the reviewer decides:$SKP"
+  [ -z "$FOC$SKP" ] && ok "G1: no focused or newly skipped test in $(printf '%s\n' "$TESTS" | grep -c .) test file(s)"
+fi
+if [ "$TRACE" = off ]; then :
+elif [ -z "$TTAG" ]; then skip "G1: no unit or integration test file in the diff (trace tag)"
+else
+  TESTS="$TTAG"
   PREFIX="${SDLC_BRANCH_PREFIX:-feat/}"; EXPECT=""
   case "$BRANCH" in "$PREFIX"*) EXPECT="@${BRANCH#"$PREFIX"}" ;; esac
   BADF=""
@@ -565,6 +592,60 @@ fi
 
 fi   # end of the cached block (G3/G4/G5)
 
+# ── G5 PROOF: the new and changed unit tests fail on the merge base ───────────────
+# Test-first, checked by the machine: the branch's own versions of the unit-test files it adds or changes (a test or an assertion among the added
+# lines) run against the merge-base code in a throw-away worktree. A file whose tests all pass there cannot fail for this change — expected for a
+# refactor or a test-only change (say so), a missed behavior for a fix or a feature: a WARN for the reviewer, never a FAIL. Runners: jest and vitest
+# (node_modules linked), flutter when APP_<id>_BASE_LINKS links .dart_tool; APP_<id>_TEST_PROOF=off skips an app. Once per merge base and test-file content.
+PROOF_LINE_RE='(^|[^A-Za-z0-9_$.])(it|test|testWidgets|expect|assert[A-Za-z]*)[[:space:]]*[(.]'
+proof_files() { # <app> → app-relative unit-test files the branch adds or changes with a test or an assertion among the added lines
+  local app="$1" ire ere f
+  ire="$(appvar "$app" INT_RE)"; ere="$(appvar "$app" E2E_RE)"
+  files_in "$app" "$(appvar "$app" TEST_RE)" | while IFS= read -r f; do
+    [ -f "$f" ] || continue
+    [ -n "$ire" ] && printf '%s\n' "$f" | grep -qE "$ire" && continue
+    [ -n "$ere" ] && printf '%s\n' "$f" | grep -qE "$ere" && continue
+    case "$f" in */src/androidTest/*|src/androidTest/*) continue ;; esac
+    added_lines "$f" | grep -qE "$PROOF_LINE_RE" && printf '%s\n' "$f"
+  done | rel_to_app "$app"
+}
+if [ "$MODE" != "--full" ]; then skip "G5 proof: runs in --full only"
+else
+  hdr "G5 PROOF — the new and changed unit tests fail on the merge base (written first, they catch the change)"
+  PROOF_ANY=0
+  for app in ${SDLC_APPS:-}; do
+    parser="$(appvar "$app" TEST_PARSER)"
+    case "$parser" in jest|vitest) ;; flutter) case " $(base_links "$app") " in *" .dart_tool "*) ;; *) continue ;; esac ;; *) continue ;; esac
+    [ "$(appvar "$app" TEST_PROOF)" = off ] && continue
+    case " $G5_RED " in *" $app "*) continue ;; esac
+    PF="$(proof_files "$app")"; [ -n "$PF" ] || continue
+    PROOF_ANY=1; list="$(printf '%s\n' "$PF" | tr '\n' ' ' | sed 's/ *$//')"; n="$(printf '%s\n' "$PF" | grep -c .)"
+    cmd="$(test_files_cmd "$app")"; [ -n "$cmd" ] || { skip "G5 proof ($app): no command runs given test files (APP_${app}_TEST_FILES)"; continue; }
+    d="$(app_dir "$app")"; how=""
+    # shellcheck disable=SC2086
+    key="$(printf 'proof1|%s|%s|%s|%s|%s' "$MERGE_BASE" "$cmd" "$parser" "$(base_links "$app")" "$(cd "$d" && git hash-object $list 2>/dev/null | tr '\n' ' ')" | shasum | cut -c1-16)"
+    cf="$STATE_DIR/g5-proof-$app-$key"
+    if [ "$NO_CACHE" = 0 ] && [ -f "$cf" ]; then pass="$(tail -n +2 "$cf")"; how=" — cached: measured at $(hhmm "$(head -1 "$cf")") on these test files"
+    else
+      cpy=""; for f in $list; do cpy="${cpy}mkdir -p $(printf '%q' "$(dirname "$f")") && cp $(printf '%q' "$ROOT/$d/$f") $(printf '%q' "$f") && "; done
+      LOG="/tmp/sdlc-g5-proof-$app.log"; pass="?"
+      if run_at_base "$app" "$cpy${cmd//\{tests\}/$list}" "$LOG"; then
+        read -r PF_F PF_P <<< "$(parse_tests "$parser" "$LOG")"
+        if [ "$PF_F" != 0 ] || [ "$PF_P" != "-" ]; then
+          one=""; [ "$n" = 1 ] && one="$list"
+          failing="$(test_sigs "$parser" "" "$one" < "$LOG" | sed 's/ > .*$//' | sort -u)"
+          pass="$(for f in $list; do printf '%s\n' "$failing" | grep -qxF -- "$f" || printf ' %s' "$f"; done)"
+        fi
+      fi
+      [ "$pass" = "?" ] || { mkdir -p "$STATE_DIR" && { date +%s; printf '%s\n' "$pass"; } > "$cf"; }
+    fi
+    if [ "$pass" = "?" ]; then skip "G5 proof ($app): the changed tests could not run on $BASE_BRANCH — not proven either way ($LOG)"
+    elif [ -n "$pass" ]; then warn "G5 ($app): new or changed test file(s) pass on $BASE_BRANCH too — they cannot fail for this change:$pass (a refactor or a test-only change: say so in the hand-off; a fix or a feature: the test misses the change)$how"
+    else ok "G5 ($app): $n new or changed test file(s) fail on $BASE_BRANCH — they catch this change$how"; fi
+  done
+  [ "$PROOF_ANY" = 0 ] && skip "G5 proof: no unit-test file adds a test or an assertion"
+fi
+
 # ── G12 TEST SPEED ─────────────────────────────────────────────────────────────
 # The unit-test files the branch adds or changes (TEST_RE without INT_RE, E2E_RE and src/androidTest files) run once more, one file at a time, with
 # a duration report. A file whose average per test is above APP_<id>_TEST_SLOW_MS (ms, default 300; off disables) WARNs; a file new on the branch
@@ -779,7 +860,7 @@ else
         # SDLC_TESTDB_RESET=run, but a test DB could not be reset: the run used it as earlier runs left it
         while IFS= read -r e_nr; do [ -n "$e_nr" ] && warn "G10 $e_nr"
         done <<< "$(grep -F ': WARN the test DB was not reset' /tmp/sdlc-e2e-run.log 2>/dev/null | sort -u | sed -E 's/^([^:]*): WARN /(\1): /')"
-      elif printf '%s\n' "$e_now" | awk -F'|' '$2=="PASS"||$2=="FLAKY"{f=1} END{exit !f}'; then skip "G10: e2e already ran on the current code — not run again"; fi
+      elif printf '%s\n' "$e_now" | awk -F'|' '$2=="PASS"||$2=="FLAKY"||$2=="KNOWNRED"{f=1} END{exit !f}'; then skip "G10: e2e already ran on the current code — not run again"; fi
     else warn "G10: e2e not run — fix the red gates above first (e2e writes to the test database)"; fi
   fi
   G10_ANY=0
@@ -788,6 +869,7 @@ else
     case "$e_st" in
       PASS)     ok "G10 ($e_app): e2e passed on the current code — $e_det" ;;
       FLAKY)    warn "G10 ($e_app): $e_det" ;;   # never a plain pass: a spec failed in the full run and passed when run alone
+      KNOWNRED) warn "G10 ($e_app): $e_det" ;;   # every test that failed is one the user recorded as red on the base branch too
       WAIVED)   warn "G10 ($e_app): e2e waived by the user — $e_det" ;;
       NOSPEC)   warn "G10 ($e_app): $e_det — add an e2e spec if this changes a user flow" ;;
       NA)       skip "G10 ($e_app): $e_det" ;;

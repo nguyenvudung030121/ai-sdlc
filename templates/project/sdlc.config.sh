@@ -32,6 +32,8 @@ SDLC_APPS="app"                           # space-separated app ids; each needs 
 #              (set it when TEST is an npm script: 'npm test -- {tests}')
 # TEST_RE      regex of test files (repo-relative); G1 checks their trace tag when SDLC_TRACE_TAG is on
 # TEST_NOTE    optional reminder printed after G5 (e.g. "e2e not in gate — run manually")
+# TEST_PROOF   off skips G5's proof: the branch's new and changed unit-test files run against the merge-base code, and a file whose tests all pass there
+#              WARNs (they cannot catch the change). Runs for jest and vitest; for flutter once BASE_LINKS links .dart_tool (e.g. '.dart_tool')
 # TEST_SLOW_MS optional: G12's budget, average ms per test in a changed test file (default 300; off disables) — above it WARN, a file new on the branch
 #              above twice it FAIL. Measured locally, one file at a time (CI is usually several times slower). Flutter: the first testWidgets of a file
 #              also pays the test binding's warm-up (~0.2–0.4 s locally), so a file with one or two widget tests averages higher than its later tests

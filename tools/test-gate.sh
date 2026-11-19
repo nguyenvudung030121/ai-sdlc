@@ -407,6 +407,47 @@ printf 'export const w1 = 1\n' > src/big.js
 out="$(bash "$CORE/bin/sdlc" review tier 2>&1)"; ec=$?
 check "review tier: after a BLOCK the gatekeeper checks the fix, however small" 3 "^gatekeeper — the gatekeeper's last verdict on this branch is BLOCK" "$ec" "$out"
 
+# ── G5 proof: the branch's new and changed unit tests run on the merge-base code; passing there too ⇒ WARN · G1: .only FAILs, a skip WARNs ──
+PR_="$T/proof"; mkdir -p "$PR_/web/src" "$PR_/ai-sdlc" && cd "$PR_" && git init -q -b main . && git config user.email t@t && git config user.name t
+cat > ai-sdlc/sdlc.config.sh <<'CFG'
+SDLC_APPS="web"
+SDLC_BASE_BRANCH=main
+SDLC_PROTECTED_BRANCHES="main"
+SDLC_E2E=off
+SDLC_SUITE_BUDGET=off
+APP_web_DIR=web
+APP_web_SRC_RE='\.ts$'
+APP_web_TEST='bash fakejest.sh'
+APP_web_TEST_PARSER='jest'
+APP_web_TEST_RE='\.spec\.ts$'
+CFG
+printf 'ai-sdlc/.state/\n' > .gitignore
+cp "$R/web/fakejest.sh" web/
+echo "export const a = 1" > web/src/a.ts; echo "it('a', () => {})" > web/src/a.spec.ts
+echo "src/fix.spec.ts|fix › rounds down" > web/failing.txt   # on main the behavior is missing: the branch's test for it fails there
+git add -A && git commit -qm base && git checkout -qb feat/proof
+: > web/failing.txt; echo "export const fix = 1" > web/src/fix.ts
+printf "it('rounds down', () => { expect(fix).toBe(1) })\n" > web/src/fix.spec.ts
+gate --full --no-cache
+check "G5 proof: a new test that fails on the merge base catches the change" 0 'OK \]   G5 \(web\): 1 new or changed test file\(s\) fail on main — they catch this change' "$ec" "$out"
+printf "it('adds', () => { expect(1).toBe(1) })\n" > web/src/weak.spec.ts; printf "// a note, no test\n" >> web/src/a.spec.ts
+gate --full --no-cache
+check "G5 proof: a new test that passes on the merge base too WARNs, naming only that file" 0 'WARN \] G5 \(web\): new or changed test file\(s\) pass on main too — they cannot fail for this change: src/weak\.spec\.ts \(a refactor' "$ec" "$out"
+check "G5 proof: the base ran the branch's test files that add a test or an assertion" 0 '^src/fix\.spec\.ts src/weak\.spec\.ts$' 0 "$(tail -1 "$RAN_LOG")"
+gate --full
+check "G5 proof: the same test files are not run on the base again" 0 'pass on main too .* — cached: measured at [0-9:]+ on these test files' "$ec" "$out"
+printf "APP_web_TEST_PROOF=off\n" >> ai-sdlc/sdlc.config.sh
+gate --full --no-cache
+if printf '%s\n' "$out" | grep -q 'G5 (web): .*on main'; then echo "FAIL  APP_<id>_TEST_PROOF=off still ran the proof"; rc=1; else echo "PASS  APP_<id>_TEST_PROOF=off skips the proof"; fi
+printf "it.only('focus', () => {})\n" >> web/src/weak.spec.ts
+gate --fast --quiet
+check "G1 a focused test FAILs, naming file and line" 1 "FAIL \] G1: a focused test runs alone and silently drops every other test .*↳ web/src/weak\.spec\.ts:2  it\.only\('focus'" "$ec" "$(printf '%s' "$out" | tr '\n' ' ')"
+printf "it('adds', () => { expect(1).toBe(1) })\n" > web/src/weak.spec.ts
+printf "it.skip('later', () => {})\ntest.skip(process.env.CI === 'true', 'local only')\n" > web/src/skip.spec.ts
+gate --fast --quiet
+check "G1 a skip put on a declared test WARNs, naming file and line" 0 "WARN \] G1: test\(s\) skipped by this change .*↳ web/src/skip\.spec\.ts:1  it\.skip\('later'" "$ec" "$(printf '%s' "$out" | tr '\n' ' ')"
+if printf '%s\n' "$out" | grep -q 'skip.spec.ts:2'; then echo "FAIL  G1 listed a runtime skip with a condition"; rc=1; else echo "PASS  G1 leaves a runtime skip with a condition alone"; fi
+
 # ── G5 suite budget: the gate measures each whole suite and runs it whole while it fits SDLC_SUITE_BUDGET ──────────
 B="$T/budget"; mkdir -p "$B/src" "$B/ai-sdlc" && cd "$B" && git init -q -b main . && git config user.email t@t && git config user.name t
 printf 'ai-sdlc/\n' > .git/info/exclude
@@ -1001,6 +1042,14 @@ echo "src/b/b.e2e.spec.ts" > web/fail-always.txt
 egate --full --e2e --no-cache --quiet
 check "G10 a spec that fails again alone FAILs" 1 'FAIL \] G10 \(web\): e2e failed — failed again alone: src/b/b\.e2e\.spec\.ts' "$ec" "$out"
 if printf '%s\n' "$out" | grep -q 'passed alone'; then echo "FAIL  G10 a spec failing alone was called isolated"; rc=1; else echo "PASS  G10 a spec failing alone gets no isolation WARN"; fi
+# known red: the user records once that these tests fail on the base too; every branch then WARNs for exactly them until they pass
+out="$(bash "$CORE/bin/sdlc" e2e known-red "red on main since the toolbar change" 2>&1)"; ec=$?
+check "e2e known-red records the tests that failed again alone, for every branch" 0 'web: recorded as known red on main \([0-9a-f]+\), for every branch until they pass: src/b/b\.e2e\.spec\.ts › b/b\.e2e\.spec\.ts works' "$ec" "$out"
+check "e2e known-red is the user's decision, logged" 0 '\|user\|e2e tests known red on main' 0 "$(cat ai-sdlc/decisions.log)"
+out="$(bash "$CORE/bin/sdlc" e2e status --machine 2>&1)"; ec=$?
+check "e2e status: KNOWNRED at once, no second run" 0 '^web\|KNOWNRED\|1 test\(s\) failed that are already red on main: src/b/b\.e2e\.spec\.ts › b/b\.e2e\.spec\.ts works — red on main since the toolbar change' "$ec" "$out"
+egate --full --e2e --no-cache --quiet
+check "G10 a run failing only in known-red tests WARNs; the gate stays green" 0 'WARN \] G10 \(web\): 1 test\(s\) failed that are already red on main: src/b/b\.e2e\.spec\.ts › b/b\.e2e\.spec\.ts works — red on main since the toolbar change \(recorded [0-9-]+ on feat/e2e; spec last changed by ' "$ec" "$out"
 echo "src/a/a.e2e.spec.ts" > web/fail-always.txt
 egate --full --e2e --no-cache --quiet
 check "G10 mixed: the spec failing alone FAILs" 1 'FAIL \] G10 \(web\): e2e failed — failed again alone: src/a/a\.e2e\.spec\.ts — ' "$ec" "$out"
@@ -1013,6 +1062,11 @@ rm -f web/fail-always.txt web/fail-in-full.txt; grep -v -e E2E_PARSER -e E2E_ALL
 git checkout -q -- web/e2e/fixture.ts; echo "export const b = 2" > web/src/b/b.ts; echo "src/b/b.e2e.spec.ts" > web/fail-once.txt; rm -f "$E2E_LOG.once"
 egate --full --e2e --no-cache --quiet
 check "G10 the only spec of a run fails, then passes alone: a flake WARN, not an order one" 0 'WARN \] G10 \(web\): src/b/b\.e2e\.spec\.ts failed, then passed alone on a second run — flaky \(timing, or data an earlier run left behind\)' "$ec" "$out"
+check "a known-red test that fails in a run stays known red" 0 'b/b\.e2e\.spec\.ts works' 0 "$(cat ai-sdlc/.state/e2e-known-red)"
+rm -f web/fail-once.txt; echo "export const b = 3" > web/src/b/b.ts
+egate --full --e2e --no-cache --quiet
+check "a known-red test that passes again is dropped" 0 'passes again — no longer known red on main: src/b/b\.e2e\.spec\.ts › b/b\.e2e\.spec\.ts works' 0 "$(cat /tmp/sdlc-e2e-run.log)"
+check "the known-red list is empty again" 0 '^$' 0 "$(cat ai-sdlc/.state/e2e-known-red)"
 git checkout -q -- web/src/b/b.ts; rm -f web/fail-once.txt
 git checkout -q -- web/e2e/fixture.ts
 echo "export const seeded = 1 // @e2e" > web/e2e/login.setup.spec.ts; rm -f ai-sdlc/.state/last-e2e

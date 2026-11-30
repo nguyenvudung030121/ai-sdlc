@@ -169,6 +169,24 @@ bash_is deny  "sed -i 's/status: draft/status: confirmed/' ai-sdlc/rules/app/con
 got="$(SDLC_ASK_MODE=deny decision guard-bash.sh "$(json Bash command "bash ai-sdlc/bin/sdlc e2e waive x" "")")"
 if [ "$got" = deny ]; then echo "PASS  SDLC_ASK_MODE=deny turns an ask into a deny"; else echo "FAIL  SDLC_ASK_MODE=deny gave $got"; rc=1; fi
 
+# night run: the user approves the plan in one click; during the night nothing leaves the machine and the run is not the agent's to restart
+bash_is ask   "bash ai-sdlc/bin/sdlc night approve"
+bash_is allow "bash ai-sdlc/bin/sdlc night start"
+bash_is allow "bash ai-sdlc/bin/sdlc log ask \"add left-pad?\" \"wrote the helper by hand\""
+bash_is allow "git push -u origin feat/x"
+night_is() { # <want> <command> — as the agent of a night run sees it
+  local got; got="$(SDLC_NIGHT=1 SDLC_ASK_MODE=deny decision guard-bash.sh "$(json Bash command "$2" "")")"
+  if [ "$got" = "$1" ]; then echo "PASS  night $1  $2"; else echo "FAIL  night want $1, got $got:  $2"; rc=1; fi
+}
+night_is deny  "git push -u origin feat/x"
+night_is deny  "git -C . push"
+night_is deny  "bash ai-sdlc/bin/sdlc bb create-pr"
+night_is deny  "bash ai-sdlc/bin/sdlc night approve"
+night_is deny  "bash ai-sdlc/bin/sdlc night start"
+night_is allow "git commit -am 'night N1: the form'"
+night_is allow "bash ai-sdlc/bin/sdlc log agent \"chose a modal over a page\" \"matches the other forms\""
+night_is allow "git log --oneline | grep push"
+
 # file tools
 edit_is deny  "ai-sdlc/.state/e2e-waiver"
 edit_is deny  "ai-sdlc/.state/reviewed-tree"

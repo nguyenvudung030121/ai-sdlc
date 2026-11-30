@@ -79,6 +79,14 @@ m "sdlc[^;&|]*[[:space:]]e2e[[:space:]]+waive" && want_ask "Skip e2e on this bra
 m "sdlc[^;&|]*[[:space:]]e2e[[:space:]]+known-red" && want_ask "Record the e2e tests that failed again alone in the last run as already red on the base branch? Every branch then gets a WARN for exactly those tests instead of a FAIL, until they pass again; any other failing test still fails. Recorded in ai-sdlc/decisions.log."
 m "sdlc[^;&|]*[[:space:]](rules|specs)[[:space:]]+confirm" && want_ask "Mark these rule/spec files confirmed? Confirmed files bind the agents, and the gatekeeper can block on them. Recorded in ai-sdlc/decisions.log."
 m "sed[^;&|]*status:[[:space:]]*confirmed" && m "ai-sdlc/(rules|specs)" && deny "Do not edit status by shell: run  bash ai-sdlc/bin/sdlc <rules|specs> confirm <name>  — the user approves it in one click."
+m "sdlc[^;&|]*[[:space:]]night[[:space:]]+approve" && want_ask "Approve the night plan as it is now (ai-sdlc/night/plan.md)? Its tasks then run unattended with  sdlc night start, and every choice the plan leaves open is the agent's, logged for the morning. Recorded in ai-sdlc/decisions.log."
+
+# ── a night run (SDLC_NIGHT=1, set by sdlc night): nobody checks what leaves this machine, and the run is the user's to start ──
+if [ "${SDLC_NIGHT:-0}" = 1 ]; then
+  m "git($S+-[Cc]$S+[^[:space:]]+)*$S+push$E" && deny "Night run: nothing is pushed. Commit on the task branch; the user pushes in the morning."
+  m "sdlc[^;&|]*[[:space:]]bb[[:space:]]+(create-pr|merge|comment)" && deny "Night run: no PR, merge or PR comment; the user does that in the morning."
+  m "sdlc[^;&|]*[[:space:]]night[[:space:]]+(start|run|approve)" && deny "Night run: starting or approving a night run is the user's call."
+fi
 
 # ── load tests never target production: k6 only against SDLC_PERF_HOSTS (sdlc perf run checks the same) ──
 if m "(^|[;&|(]$S*|$S)k6$S+(run|cloud)$S"; then

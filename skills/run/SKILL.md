@@ -34,6 +34,14 @@ The session opened above them (SessionStart lists the projects and their branche
 run git and its tools from inside it (`cd <project> && bash ai-sdlc/bin/sdlc …`), name the project folder in every agent prompt (the gatekeeper writes it under its VERDICT),
 and finish one project's pipeline — branch, gate, review, hand-off, its own PR — before starting the next. A change both sides need = one run per project with the same ACs; say so in the status cards.
 
+## Night run (the prompt says "Night run, task <ID>"; `SDLC_NIGHT=1`)
+
+The user approved this task's section of `ai-sdlc/night/plan.md` before going to sleep; nobody answers until the morning. It replaces
+"ask the user" everywhere above: the approved plan is the FULL plan gate · a choice the plan leaves open ⇒ take the option you would
+recommend and `sdlc log agent "<chose X over Y>" "<why>"` · what is the user's to decide (a hook denies it as their call, a business rule the
+plan does not settle) ⇒ leave that part out, `sdlc log ask "<what they must decide>" "<what you did instead>"`, finish the rest. No push,
+PR or merge (the hooks deny them); commit when `sdlc ready` says yes. The runner judges the task from `sdlc ready` itself.
+
 ## Status card (every time you stop or finish — the user reads this, not the log)
 
 ```

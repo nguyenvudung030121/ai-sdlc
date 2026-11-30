@@ -23,8 +23,9 @@
 #   status                    where this branch stands: task, last gate, review, e2e, rules/specs (read-only)
 #   testdb plan|create <app>|run <app> [--server] -- <cmd>|migrate <app>|check|rows <app>|reset <app>   test database for e2e (rows: has it grown since create/refresh/reset?; reset: a fresh copy of its template, before each e2e run with SDLC_TESTDB_RESET=run); --int: the integration-test DB (Prisma apps; refresh, reset: the user approves it in a prompt)
 #   upgrade [--apply]         settings newer versions added that this project's config lacks (written only with --apply)
-#   log [--all] | log <user|agent> "<what>" ["<why>"]   decisions on this branch: what the user approved, what the agent decided alone
+#   log [--all] | log <user|agent|ask> "<what>" ["<why>"]   decisions on this branch: what the user approved, what the agent decided alone, what it left for the user
 #   perf detect|check|new|run|summary   on-demand performance measurement with k6 (/ai-sdlc:perf; never part of the gate)
+#   night new|approve|start|status|stop [--now]|report   a night run: an approved plan of tasks worked through unattended, a report for the morning (/ai-sdlc:night)
 set -uo pipefail
 CORE="$(cd "$(dirname "$0")/.." && pwd)"
 # shellcheck source=/dev/null
@@ -212,13 +213,14 @@ case "$cmd" in
   perf) exec bash "$CORE/gate/perf.sh" "$@" ;;
   testdb) exec bash "$CORE/gate/testdb.sh" "$@" ;;
   upgrade) exec bash "$CORE/gate/upgrade.sh" "$@" ;;
+  night) exec bash "$CORE/gate/night.sh" "$@" ;;
   log)
     case "${1:-}" in
-      user|agent) [ -n "${2:-}" ] || { echo 'usage: sdlc log <user|agent> "<what>" ["<why>"]'; exit 2; }
+      user|agent|ask) [ -n "${2:-}" ] || { echo 'usage: sdlc log <user|agent|ask> "<what>" ["<why>"]'; exit 2; }
                   decision_log "$1" "$2" "${3:-}"; echo "logged ($1): $2" ;;
       --all) decision_show all ;;
       "") decision_show ;;
-      *) echo 'usage: sdlc log [--all] | sdlc log <user|agent> "<what>" ["<why>"]'; exit 2 ;;
+      *) echo 'usage: sdlc log [--all] | sdlc log <user|agent|ask> "<what>" ["<why>"]   (ask: a decision left for the user)'; exit 2 ;;
     esac ;;
   ready)   # may this code be pushed / go to a PR? Reads state only, runs nothing: a green gate --full (G10 e2e included) and a review must have measured exactly this code
     push=0; head=""

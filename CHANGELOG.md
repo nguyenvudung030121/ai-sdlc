@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.25.0 — 2026-11-30
+- **Night run: tasks planned and approved in the evening, worked through unattended, a report in the morning (`/ai-sdlc:night`, `sdlc night`).**
+  Asked for on 2026-11-30: the user lists the tasks and approves them, plans included, before going to sleep; during the night the agent takes
+  the choices the plan leaves open and logs them, leaves out what only the user may decide and logs that too, and the user corrects course from
+  the log. `/ai-sdlc:night` does INTAKE for every task with the user — every question the night agent would have to ask is asked then and written
+  into `ai-sdlc/night/plan.md` (one `## <ID> <title>` section per task: branch, level, goal, acceptance, plan, decisions, what not to touch) — and
+  `sdlc night approve` records the user's yes (a hook prompt, logged; the plan's hash, so any later edit needs a new approve). `sdlc night start`
+  runs in the background, outliving the chat (`caffeinate -i` on macOS): per task a branch from an up-to-date base and one fresh `claude -p`
+  (`--output-format json`, `--permission-mode acceptEdits`, the evals' tools, `SDLC_ASK_MODE=deny SDLC_NIGHT=1`, the launching session's
+  `CLAUDECODE`/`CLAUDE_CODE_*` variables removed) running `ai-sdlc:run` on its section, under a wall-clock limit that ends claude's whole process
+  group, `--max-turns` and `--max-budget-usd`. The runner, not the agent, judges each task from `sdlc ready` and claude's result JSON (not its exit
+  code: denied tool calls still exit 0): `done` (committed) · `not-ready` (kept as a WIP commit, with what `ready` misses) · `stopped` · `no-change` ·
+  `failed` · `skipped`. The night ends early when claude cannot work at all (`terminal_reason` `api_error` in its first turn: not logged in, usage
+  limit), the working tree changes under it, the agent leaves its branch, the plan changes, on `sdlc night stop [--now]`, past `SDLC_NIGHT_UNTIL` or
+  at `SDLC_NIGHT_TOTAL_USD`; the user's branch is checked out again. `ai-sdlc/night/report.md` starts with **Needs you** (tasks not done, the
+  questions left), then per task the agent's own choices, the branch and its diff, and `claude --resume <session>`. Limits: `SDLC_NIGHT_TASK_MINUTES`
+  (120), `_TASK_TURNS` (400), `_TASK_USD` (15), `_TOTAL_USD` (60), `_UNTIL`, `_MODEL`, `_TOOLS`. In Vietnamese: `docs/night.vi.md`.
+  Cost: no step is added to a task; a night costs what its tasks cost — the report sums claude's estimates so the first nights measure it.
+- **`sdlc log ask "<what>" "<what I did instead>"`: a decision left for the user**, next to `user` and `agent` lines in `ai-sdlc/decisions.log`.
+  The run skill's new *Night run* section turns every "ask the user" into it (or into `sdlc log agent` for an open choice).
+- **During a night run the Bash hook denies `git push`, `sdlc bb create-pr|merge|comment` and `sdlc night start|run|approve`**; `sdlc night approve`
+  is the user's one click (an `ask`) in the daytime.
+- Checks: new `tools/test-night.sh` (35 checks on a throw-away repo with a fake `claude`: approval and the edited plan, clean tree, lock,
+  protected branch, done / not-ready / WIP commit, the agent's environment and flags, the report and the log, claude unable to work, the time
+  limit ending what claude started, no-change, stop, the night's cost cap, start in the background), in CI and the release checks ·
+  `test-hooks` +12 (night approve asks; push, PR and night commands denied at night; commits and logs allowed).
+
 ## 0.24.0 — 2026-11-19
 - **`/ai-sdlc:survey`: learn the whole system once, from its source code.** Specs were recorded only while working, so a project like
   gll_app_madison (13 apps) had none, and a task started from guesses about modules nobody had touched yet. The new command (called by hand) maps the

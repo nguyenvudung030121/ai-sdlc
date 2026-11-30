@@ -36,6 +36,8 @@ jobs:
         run: bash tools/test-perf.sh
       - name: Test database helper (fake prisma, no database)
         run: bash tools/test-testdb.sh
+      - name: Night run (fake claude, no model calls)
+        run: bash tools/test-night.sh
       - name: Eval fixtures (dry run, no model calls)
         run: python3 evals/run.py dry-run all
       - name: Release rule checker (tools/check-version.sh)

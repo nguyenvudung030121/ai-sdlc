@@ -68,6 +68,7 @@ They are `disable-model-invocation: true`: their descriptions are not in the con
 | `/ai-sdlc:survey [<module> \| resume \| map]` | learn the whole system once: map every app's modules (you approve), one `surveyor` per module writes its spec from the code, empty rule files filled, conflicts asked — writes only inside `ai-sdlc/` — see *Behavior specs* |
 | `/ai-sdlc:testdb [app]` | give e2e its own database: create it (migrated, seeded) from the app's Prisma setup and point the e2e step at it — see *Test database* |
 | `/ai-sdlc:perf <module or feature> [scenario] [--check]` | measure one module/feature: baseline → findings report → fixes you pick (through `ai-sdlc:run`) → before/after — see *Performance* |
+| `/ai-sdlc:night [plan \| start \| status \| stop \| morning]` | a night run: plan the tasks with you (each with its plan, every decision settled now), you approve, they run unattended one fresh session each, a report in the morning — see *Night run* |
 
 ## Project rules (architecture, conventions, golden files)
 Each project gets `ai-sdlc/rules/` (scaffolded and filled by `/ai-sdlc:init`, or by hand): `index.md`, `shared.md` (when 2+ apps),
@@ -152,6 +153,23 @@ through `ai-sdlc:run` with a measurable AC → re-run and before/after. Results 
 and `ai-sdlc/perf/<module>/*.js`. The agent never installs k6, never starts servers, and never sends load outside `SDLC_PERF_HOSTS` (default `localhost 127.0.0.1 ::1`;
 the Bash guard denies `k6 cloud` and other hosts); the base URL is `APP_<id>_PERF_URL` or the app's e2e URL.
 
+## Night run (unattended, on your Mac)
+`/ai-sdlc:night` plans a list of tasks with you: INTAKE for each, every question the agent would ask asked now and written into `ai-sdlc/night/plan.md`.
+You approve it (`sdlc night approve`, a yes/no prompt; any later edit needs a new approve). `sdlc night start` then runs in the background — it outlives
+the chat; `caffeinate -i` keeps the Mac from idle sleep, not from lid-close sleep. Each task gets its own branch from an up-to-date base and one fresh
+`claude -p` (`SDLC_ASK_MODE=deny SDLC_NIGHT=1`, `--permission-mode acceptEdits`, the tools of the evals) that runs the `ai-sdlc:run` workflow on its plan
+section. A choice the plan leaves open is the agent's: `sdlc log agent`. What only you may decide (anything a hook would ask you) is left out —
+`sdlc log ask "<what>" "<what I did instead>"` — and the rest is finished. During the night the hooks also deny `git push`, `sdlc bb create-pr|merge|comment`
+and starting or approving a night run.
+The runner, not the agent, judges each task: `done` (`sdlc ready` says yes; committed) · `not-ready` (kept as a WIP commit, with what `ready` misses) ·
+`stopped` (time, turn or budget limit) · `no-change` · `failed` · `skipped`. The night ends early when claude cannot work at all (not logged in, usage
+limit), the working tree changes under it, the agent leaves its branch, the plan changes, on `sdlc night stop`, past `SDLC_NIGHT_UNTIL` or at
+`SDLC_NIGHT_TOTAL_USD`. Your branch is checked out again at the end; nothing is pushed or merged.
+The morning report `ai-sdlc/night/report.md` (`sdlc night report`) starts with **Needs you** — tasks not done, questions left for you — then per task: the
+result, what the agent decided alone, the branch and its diff, and `claude --resume <session>` to reopen that conversation; `/ai-sdlc:night morning` walks you through it.
+Limits (`ai-sdlc/sdlc.config.sh`): `SDLC_NIGHT_TASK_MINUTES` (120) · `SDLC_NIGHT_TASK_TURNS` (400) · `SDLC_NIGHT_TASK_USD` (15, claude's own estimate at list
+price) · `SDLC_NIGHT_TOTAL_USD` (60) · `SDLC_NIGHT_UNTIL` (HH:MM) · `SDLC_NIGHT_MODEL` · `SDLC_NIGHT_TOOLS`. Logs: `ai-sdlc/.state/night/`. In Vietnamese: `docs/night.vi.md`.
+
 ## Evals (does the agent really follow the workflow?)
 `python3 evals/run.py list` · `python3 evals/run.py run basic --budget 1.5` · `run all`. Each scenario builds a throw-away git project, loads this checkout as the
 plugin, runs `claude -p` headless and asserts on the recorded tool calls and resulting files. Run it after changing a skill, agent or hook; compare cost/turns over time.
@@ -226,7 +244,7 @@ cannot be measured. They are measured, never typed: `bash ai-sdlc/bin/sdlc basel
 the gate's counters and writes the keys the file lacks — clean numbers at once, existing debt only with `--accept`; `gate --update-baseline` only tightens; a baseline is
 raised only by the user with `bash ai-sdlc/bin/sdlc gate --full --all-tests --reset-baseline` (agents are blocked from both).
 G3 compares each changed file's lint errors with its merge-base version for eslint and SwiftLint (stdin command derived) or any linter with `APP_<id>_LINT_STDIN`;
-it counts eslint, `path:line:col: error:` (SwiftLint, swiftc, clang) and `error •` (dart/flutter analyze) output, and a failing linter whose output it cannot count fails. Before committing a change to the core's scripts run `bash tools/lint-shell.sh`, `bash tools/test-gate.sh`, `bash tools/test-hooks.sh`, `bash tools/test-perf.sh`, `bash tools/test-testdb.sh` and `bash tools/test-release.sh` (the full release steps: [CLAUDE.md](CLAUDE.md)).
+it counts eslint, `path:line:col: error:` (SwiftLint, swiftc, clang) and `error •` (dart/flutter analyze) output, and a failing linter whose output it cannot count fails. Before committing a change to the core's scripts run `bash tools/lint-shell.sh`, `bash tools/test-gate.sh`, `bash tools/test-hooks.sh`, `bash tools/test-perf.sh`, `bash tools/test-testdb.sh`, `bash tools/test-night.sh` and `bash tools/test-release.sh` (the full release steps: [CLAUDE.md](CLAUDE.md)).
 
 ## Who decides
 Nothing in the flow asks the user to type a command. Three kinds of decisions, all visible afterwards in `sdlc log` (`ai-sdlc/decisions.log`, per branch) and in the hand-off:
@@ -239,6 +257,8 @@ Nothing in the flow asks the user to type a command. Three kinds of decisions, a
 | Nobody | reading/editing `.env*` · gate bypass flags · pushing/merging protected branches · hand-editing `ai-sdlc/.state/`, `baseline.env` | denied; the `sdlc` command for the job exists |
 
 Every hook rule that asks is decided after all deny rules, so one command line cannot hide a denied part behind an asked one.
+In a night run nobody is in the chat: the two "User" rows become `sdlc log ask "<what>" "<what I did instead>"` lines for the morning report, the
+approved plan stands for the FULL plan, and the agent row stays as it is.
 
 ## Hook switches
 In non-interactive runs (scheduled agents, evals, CI) set `SDLC_ASK_MODE=deny` (the older `SDLC_DEPS_MODE=deny` works too) — every hook question then becomes a denial, because nobody can answer a prompt there.

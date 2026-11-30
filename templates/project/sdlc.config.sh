@@ -127,6 +127,14 @@ SDLC_CHECKLIST_MAP='
 \.(ts|tsx|js|dart|kt|swift)$|silent-failure
 '
 
+# ── night run (/ai-sdlc:night): limits for the tasks that run unattended; the defaults apply without these lines ──
+# SDLC_NIGHT_TASK_MINUTES=120      # wall clock per task: claude and everything it started are ended, the work kept as a WIP commit
+# SDLC_NIGHT_TASK_TURNS=400        # claude -p --max-turns per task
+# SDLC_NIGHT_TASK_USD=15           # claude -p --max-budget-usd per task (claude's estimate at list price)
+# SDLC_NIGHT_TOTAL_USD=60          # no new task once the night's estimated cost reaches this (off: no cap)
+# SDLC_NIGHT_UNTIL=06:30           # no new task after this time
+# SDLC_NIGHT_MODEL=                # claude -p --model (empty: Claude Code's default)
+
 # ── extra protections ───────────────────────────────────────────────────────
 SDLC_IMMUTABLE_GLOBS=""          # repo-relative globs; committed files matching them cannot be edited
 SDLC_SECRET_EXTRA_RE=""          # extra regex alternatives for G2

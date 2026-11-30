@@ -7,7 +7,7 @@ This repo is the plugin itself (core scripts + skills, agents, hooks). Projects 
 2. **Bump the version** in `.claude-plugin/plugin.json` and `.claude-plugin/marketplace.json` (same value):
    patch for fixes, docs, CI and checks · minor for a change in how skills, agents, the gate or hooks behave.
    `CHANGELOG.md` starts with `## <x.y.z> — <yyyy-mm-dd>` describing the change; never leave an `## Unreleased` section.
-3. **Run every check locally** before pushing: `tools/lint-shell.sh`, `test-gate.sh`, `test-hooks.sh`, `test-perf.sh`, `test-testdb.sh`,
+3. **Run every check locally** before pushing: `tools/lint-shell.sh`, `test-gate.sh`, `test-hooks.sh`, `test-perf.sh`, `test-testdb.sh`, `test-night.sh`,
    `test-release.sh`, `python3 tools/test-report.py`, `bash tools/check-version.sh`, `python3 evals/run.py dry-run all`.
 4. **Open a PR** with `gh pr create --base main` (summary + test plan).
 5. **Wait for CI**: `core (ubuntu-latest)`, `core (macos-latest)` and `version` must all pass, on the push run and the pull_request run.

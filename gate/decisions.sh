@@ -1,7 +1,8 @@
-# Decision log — what the user approved and what the agent decided on its own, per branch. Sourced by bin/sdlc, the gate, e2e.sh, testdb.sh.
-# ai-sdlc/decisions.log (local, next to the config), one line each:  <YYYY-MM-DD HH:MM>|<branch>|<user|agent>|<what>|<why>
-# `sdlc log` shows this branch's lines; the hand-off lists them, so nothing decided along the way is silent.
-decision_log() { # <user|agent> <what> [why — default $SDLC_REASON]
+# Decision log — what the user approved, what the agent decided on its own, and what it left for the user (ask), per branch.
+# Sourced by bin/sdlc, the gate, e2e.sh, testdb.sh, night.sh.
+# ai-sdlc/decisions.log (local, next to the config), one line each:  <YYYY-MM-DD HH:MM>|<branch>|<user|agent|ask>|<what>|<why>
+# `sdlc log` shows this branch's lines; the hand-off and the night report list them, so nothing decided along the way is silent.
+decision_log() { # <user|agent|ask> <what> [why — default $SDLC_REASON]
   local root br; root="$(git rev-parse --show-toplevel 2>/dev/null)" || return 0
   [ -d "$root/ai-sdlc" ] || return 0
   br="$(git -C "$root" rev-parse --abbrev-ref HEAD 2>/dev/null)"

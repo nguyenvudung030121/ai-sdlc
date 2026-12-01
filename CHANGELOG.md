@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.28.0 — 2026-12-01
+- **The agent offers an audit at the start of a task — only when it can matter.** Asked for on 2026-12-01: when a task starts, ask the user
+  whether to run `/ai-sdlc:audit` first. At INTAKE of a **FULL task or a bug fix** (never a LIGHT feature or MICRO), after rules and specs and
+  before the AC → test mapping, the agent runs the new **`sdlc audit offer <paths>`**, a mechanical rule like `review tier` (read-only):
+  `skip` (exit 1) when `SDLC_AUDIT_OFFER=off`, when the user already answered on this branch (a `audit offer:` line in `sdlc log`, so a resumed
+  task is not asked twice) or when nobody can answer (`SDLC_ASK_MODE=deny`, `SDLC_NIGHT=1`: night runs, `claude -p`, evals) · `report <file>`
+  (exit 3) when an audit report younger than `SDLC_AUDIT_FRESH_DAYS` (30, by file time) has a scope (its `# Audit <scope>` heading) holding every
+  path — its findings in those files are read instead of a new audit · `offer <scope>` (exit 0) otherwise, the deepest folder holding the paths
+  (`project` when they share none). The new `skills/run/references/audit-offer.md` handles each case: one question with three options — audit
+  the scope first · skip this time · don't offer it in this project (writes `SDLC_AUDIT_OFFER=off`) — logged before anything else; an audit is
+  done by reading the audit skill (it is not model-invocable); findings in the files the task touches are listed and the user picks which join
+  the task (must-fix recommended), each one an AC whose concrete case is the RED test, which may lift the level; findings elsewhere stay in the
+  report, never fixed in this task. With nobody to answer, a recent report is context only and folds nothing (a must-fix in the changed code
+  becomes a `sdlc log ask`). `/ai-sdlc:night` planning asks once for all its tasks (logged as `night plan audit:` so the next evening asks again).
+  Router INTAKE row, *Who decides*, `intake.md` step 2, the night skill, the config template (two commented settings: the defaults apply
+  without them), `docs/commands.vi.md`, `docs/audit.vi.md` and the README describe it.
+- Checks: `test-gate.sh` +14 for `sdlc audit offer` (scope from files, from paths with no common folder, from a folder · non-interactive,
+  night, off · a recent covering report, with nobody to answer, one missing a path, an old one, `SDLC_AUDIT_FRESH_DAYS` · answered on this
+  branch, on another branch · usage). The docs check's negative case now renames two commands instead of deleting lines. Manual scenario E31
+  (asking cannot be run headless: nobody answers there).
+
 ## 0.27.1 — 2026-12-01
 - **`docs/commands.vi.md`: every command in one place, in Vietnamese.** Each `/ai-sdlc:` command and each `sdlc` command (with its subcommands and
   flags): what it does, when to use it, who runs it — the agent in the workflow, you, or you with a yes in the hook's prompt — and what it writes

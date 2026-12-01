@@ -18,7 +18,8 @@ the night: a plan good enough that the agent never needs the user.
    `ai-sdlc/audit/*.md` (or the file named): each is one task — Goal: what goes wrong, fixed · Acceptance: its concrete case as a failing
    test · Plan: starts from its smallest fix. INTAKE then treats it like any other task.
 2. For each task do **INTAKE now** (`${CLAUDE_SKILL_DIR}/../run/references/intake.md`, `…/levels.md`): `sdlc rules` and `sdlc specs` for the paths,
-   read the real code, pick the level, map every acceptance criterion to a test and its layer, write the plan. FULL: the branch is
+   read the real code, pick the level, map every acceptance criterion to a test and its layer, write the plan. Before the tasks' INTAKE,
+   `sdlc audit offer` once with every task's paths (`${CLAUDE_SKILL_DIR}/../run/references/audit-offer.md`, *Night planning*): one question for the whole plan. FULL: the branch is
    `<prefix><TASK-ID>-<shortname>` (next free `T-NNNN`, `${CLAUDE_SKILL_DIR}/../run/references/task-folder.md`) so the night agent's task folder matches it.
 3. **Ask now everything the night agent would have to ask**: every blocking INTAKE question, every ambiguous business rule, every choice
    with no clear best option. Ask them together (AskUserQuestion, up to 4 per round) and write each answer under "Decided before the night".

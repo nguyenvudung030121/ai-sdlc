@@ -14,6 +14,8 @@ A question here is cheaper than a rework after review.
    Then `bash ai-sdlc/bin/sdlc e2e plan`: which end-to-end suites run for this change and which specs cover it. A user flow changes but no spec covers it ⇒ at FULL
    add an e2e subtask; at LIGHT add or extend a spec yourself. e2e runs automatically at VERIFY — plan its needs now (data/seed, servers) and tell the user if something must be started.
 2. Read the **real code** of the area: entry points, the service/data layer, the schema, the client API wrapper. Do not conclude from README/CLAUDE.md.
+   FULL level or a bug fix: then `bash ai-sdlc/bin/sdlc audit offer <paths>` and follow `references/audit-offer.md` (an audit of the area first, a recent
+   report's findings, or nothing) — before mapping ACs, so findings the user folds in become ACs too.
 3. Label each component you will touch:
    - **Source-state:** NEW · UPDATE (exists, incomplete) · FIX (exists, wrong) · ENHANCE (non-functional) · REFACTOR · REMOVE · SKIP (already right). Every label except NEW needs `file:line`.
    - **Data-state** (if `SDLC_DATA_STATE=on`, see `ai-sdlc/data-state.md`): MOCK · REAL · PARTIAL (say which part is which) · UNKNOWN (audit first, update data-state.md in the same change).

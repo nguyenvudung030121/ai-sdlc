@@ -182,6 +182,12 @@ failing case and >80% certainty; a confirmed spec line is the expected behavior 
 happens if skipped, then `Verdict`, `Shortcuts`, `Not read` and `Left out` lines. It runs no tests, builds or servers, writes only
 `ai-sdlc/audit/<date>-<scope>.md` and checks that the project's git status is unchanged. A finding becomes work through the normal workflow ("fix finding 2
 of `ai-sdlc/audit/<file>`"), or several at once in a night run ("audit findings 2, 5" in `/ai-sdlc:night`). Several apps and no folder named: one app first.
+**Offered at the start of a task.** At INTAKE of a FULL task or a bug fix the agent runs `sdlc audit offer <paths>`, a mechanical rule like
+`review tier`: `skip` when `SDLC_AUDIT_OFFER=off`, when the user already answered on this branch (`sdlc log`), or when nobody can answer (a night run,
+`claude -p`); `report <file>` when an audit younger than `SDLC_AUDIT_FRESH_DAYS` (30) covers the paths — its findings in those files are read, no new
+audit; otherwise `offer <folder>` (the deepest folder holding the paths) and one question: audit it first · skip this time · don't offer it in this project.
+Findings in the files the task touches can join the task with the user's yes — each one an AC whose concrete case is the RED test; the rest stay in the
+report. A night plan asks once for all its tasks; in the night a report is context only. `skills/run/references/audit-offer.md` has the cases.
 **Shortcut debt.** A deliberate shortcut with a known limit gets one comment, `shortcut: <the limit>, <when to upgrade>` (the project's comment rule in
 `project.md` wins). `sdlc debt [path…]` lists them, one line each, `no-trigger` when nothing says when to upgrade (`git grep` over tracked and untracked files;
 ignored files, `ai-sdlc/` and Markdown skipped; read-only). The gatekeeper and the audit take a shortcut that names its limit as a decision, not a finding,

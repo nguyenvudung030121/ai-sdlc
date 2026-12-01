@@ -18,6 +18,8 @@ That list is the scope; features nobody asked for are not. Then stop at the firs
 5. One line a reader gets at a glance.
 6. Otherwise the least code that works: no abstraction, wrapper, option or config nobody asked for.
 Small never cuts validation at a trust boundary, error handling that prevents data loss, security, accessibility, or anything an AC asks for.
+A deliberate shortcut with a known limit (a map in memory instead of a shared store, a fixed page size, one instance only) gets one comment:
+`shortcut: <the limit>, <when to upgrade>` — `sdlc debt` lists them. The project's comment rule in `ai-sdlc/project.md` wins over this.
 A bug: `references/bug.md` step 4. Put it in the right layer, shaped like the golden file for that kind of code (`sdlc rules`). Change code, not tests; if a test must
 change, intake was wrong — go back, note why. After schema/codegen changes, regenerate before typechecking
 (stale generated code produces fake type errors).

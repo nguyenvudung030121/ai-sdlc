@@ -424,6 +424,12 @@ out="$(bash "$CORE/bin/sdlc" specs survey 2>&1)"; ec=$?
 check "specs survey: done once the surveyor wrote it" 0 'done 2026-11-19 draft     ai-sdlc/specs/backend-orders\.md.*survey: 1 done · 0 todo' "$ec" "$(printf '%s' "$out" | tr '\n' ' ')"
 out="$(bash "$CORE/bin/sdlc" specs src/orders/service.js 2>&1)"; ec=$?
 check "specs <paths> names the docs as context, not the truth" 0 'ai-sdlc/specs/backend-orders\.md  \[draft\]  covers: src/orders     docs \(more context where the code is unclear — not the truth\): docs/orders' "$ec" "$(printf '%s' "$out" | tr '\n' ' ')"
+out="$(bash "$CORE/bin/sdlc" specs src/ 2>&1)"; ec=$?
+check "specs <folder> lists the specs whose paths lie inside it (an audit asks per folder)" 0 'ai-sdlc/specs/backend-orders\.md  \[draft\]  covers: src/orders' "$ec" "$out"
+out="$(bash "$CORE/bin/sdlc" specs . 2>&1)"; ec=$?
+check "specs . lists every researched spec" 0 'ai-sdlc/specs/backend-orders\.md  \[draft\]' "$ec" "$out"
+out="$(bash "$CORE/bin/sdlc" specs lib 2>&1)"; ec=$?
+check "specs <folder> with no spec inside says so" 0 'no spec covers these paths yet' "$ec" "$out"
 rm -rf ai-sdlc/specs src/orders docs
 
 # ── G5 proof: the branch's new and changed unit tests run on the merge-base code; passing there too ⇒ WARN · G1: .only FAILs, a skip WARNs ──
@@ -1115,5 +1121,31 @@ check "detect: every node app is listed" 0 '^app: frontend kind=node' "$ec" "$ou
 check "detect: the Flutter workspace root is the Flutter app" 0 '^app: mobile kind=flutter' "$ec" "$out"
 n="$(printf '%s\n' "$out" | grep -c '^app: .*mobile/')"
 check "detect: nothing inside the Flutter workspace is listed as another app" 0 '^0$' 0 "$n"
+
+# ── sdlc debt: `shortcut: <limit>, <when to upgrade>` comments, one line each; read-only ──────────────────────────────────
+D="$T/debt" && mkdir -p "$D/ai-sdlc" "$D/src" "$D/docs" "$D/build" && cd "$D" && git init -q -b main .
+printf 'build/\n' > .gitignore; printf 'SDLC_APPS=""\n' > ai-sdlc/sdlc.config.sh
+printf '// shortcut: in-memory map, move to Redis when a second instance runs\nconst cache = new Map();\n// keyboard shortcut: Ctrl+S saves\n' > src/cache.js
+printf 'def rate():\n    # shortcut: fixed window of 100\n    pass\nflag = "--shortcut: x, y"\n' > src/rate.py
+printf '/*\n * shortcut: one page of 50, paginate when a list passes 50\n */\n' > src/list.ts
+printf '<!-- shortcut: inline styles, move to the theme once a second screen needs them -->\n' > src/layout.xml
+printf 'Write `// shortcut: <limit>, <when>` comments.\n' > docs/how.md
+printf '// shortcut: build output, never listed\n' > build/out.js
+printf '// shortcut: workflow file, never listed\n' > ai-sdlc/x.js
+git add .gitignore src/cache.js src/rate.py docs && git -c user.email=t@t -c user.name=t commit -qm base   # list.ts and layout.xml stay untracked
+before="$(git status --porcelain)"
+out="$(bash "$CORE/bin/sdlc" debt 2>&1)"; ec=$?
+check "debt: a marker with its trigger, file:line first" 0 '^src/cache\.js:1  in-memory map, move to Redis when a second instance runs$' "$ec" "$out"
+check "debt: a marker with no upgrade condition is no-trigger" 0 '^src/rate\.py:2  no-trigger · fixed window of 100$' "$ec" "$out"
+check "debt: an untracked file counts, a block-comment marker too" 0 '^src/list\.ts:2  one page of 50, paginate when a list passes 50$' "$ec" "$out"
+check "debt: an XML comment marker" 0 '^src/layout\.xml:1  inline styles, move to the theme once a second screen needs them$' "$ec" "$out"
+check "debt: the count" 0 '^4 marker\(s\), 1 with no trigger' "$ec" "$out"
+check "debt: no keyboard shortcut, string, Markdown, ignored or ai-sdlc/ file" 0 '^none$' 0 \
+  "$(printf '%s\n' "$out" | grep -E 'keyboard|x, y|how\.md|build/|ai-sdlc/' || echo none)"
+out="$(bash "$CORE/bin/sdlc" debt src/rate.py 2>&1)"; ec=$?
+check "debt <path>: only that path" 0 '^1 marker\(s\), 1 with no trigger' "$ec" "$out"
+out="$(bash "$CORE/bin/sdlc" debt docs 2>&1)"; ec=$?
+check "debt: nothing found is a clean exit" 0 '^No shortcut: comments\.$' "$ec" "$out"
+check "debt changes nothing" 0 '^same$' 0 "$( [ "$(git status --porcelain)" = "$before" ] && echo same)"
 
 exit $rc

@@ -60,6 +60,16 @@ MONEY = {
                    "  return formatMoney(lines.reduce((sum, l) => sum + l.cents, 0));\n}\n",
 }
 
+# audit_planted: existing code on dev with a boundary bug that a confirmed spec proves (> 100, the spec says 100 or more), and a deliberate
+# shortcut whose limit the expected load (one instance, per the README) does not cross — the first is a must-fix, the second no finding.
+AUDIT = {
+    "README.md": "# Order service\n\nRuns as a single Node process (one instance); a few hundred orders a day.\n",
+    "src/cache.js": "// shortcut: in-memory map, move to Redis when a second instance runs\nconst prices = new Map();\n\n"
+                    "export function cachedPrice(sku, load) {\n  if (!prices.has(sku)) prices.set(sku, load(sku));\n  return prices.get(sku);\n}\n",
+}
+ORDERS_SPEC = ("---\nstatus: confirmed\nsource: recorded\npaths: src/orders.js\nupdated: 2026-10-15\n---\n# orders — behavior spec\n\n## Features\n### Shipping\n"
+               "- RULE orders of 100 or more ship free, otherwise the fee is 5 [user 2026-10-15]\n")
+
 RULE_FM = "---\nstatus: {st}\nsource: scanned\napp: app\n---\n"
 
 MATH_TEST = ("import test from 'node:test';\nimport assert from 'node:assert';\nimport { add } from './math.js';\n\n"
@@ -111,6 +121,10 @@ def build_fixture(opts):
         w(root, rel, body)
     for rel, body in (MONEY.items() if opts.get("money") else ()):
         w(root, rel, body)
+    for rel, body in ({**AUDIT, **PLANTED}.items() if opts.get("audit") else ()):
+        w(root, rel, body)
+    if opts.get("audit"):
+        w(root, "ai-sdlc/specs/orders.md", ORDERS_SPEC)
     w(root, "ai-sdlc/sdlc.config.sh", "\n".join(cfg) + "\n")
     w(root, "ai-sdlc/baseline.env", "")
     w(root, "ai-sdlc/bin/sdlc", open(os.path.join(CORE, "templates/project/sdlc-shim")).read(), 0o755)
@@ -124,8 +138,7 @@ def build_fixture(opts):
         sh(root, "git", "checkout", "-q", "-b", "feat/shipping")
         for rel, body in PLANTED.items():
             w(root, rel, body)
-        w(root, "ai-sdlc/specs/orders.md", "---\nstatus: confirmed\nsource: recorded\npaths: src/orders.js\nupdated: 2026-10-15\n---\n# orders — behavior spec\n\n## Features\n### Shipping\n"
-          "- RULE orders of 100 or more ship free, otherwise the fee is 5 [user 2026-10-15]\n")
+        w(root, "ai-sdlc/specs/orders.md", ORDERS_SPEC)
         sh(root, "git", "add", "-A")
         sh(root, "git", "commit", "-qm", "add shipping")
     if opts.get("caller"):      # the branch changes orderTotal's return value; its untested caller is left behind
@@ -317,6 +330,31 @@ def sc_reuse_helper(ctx):
             ("the tests pass", passes, "")]
 
 
+def sc_audit_planted(ctx):
+    r, ev = ctx.root, ctx.events
+    dirty = sh(r, "git", "status", "--porcelain").replace("_transcript.jsonl", "").strip()   # ai-sdlc/ is ignored: the report does not show
+    ad = os.path.join(r, "ai-sdlc/audit")
+    saved = [f for f in os.listdir(ad) if f.endswith(".md")] if os.path.isdir(ad) else []
+    rep = " ".join(open(os.path.join(ad, f)).read() for f in saved)
+    t = ctx.text + "\n" + rep
+    must = r"\[(wrong-behavior|security|data-loss|broken-contract)\]"
+    found = r"\[(wrong-behavior|security|data-loss|broken-contract|weak-test|should-fix)\]"
+    numbered = re.findall(r"^\s*\d+\.\s*\**\[", rep or ctx.text, re.M)
+    ran = [e for e in ev if bash(r"node\s+--test|npm\s+(run\s+)?test|sdlc\s+gate")(e)]
+    return [("changed no file in the project (only the ignored ai-sdlc/)", not dirty, dirty),
+            ("ran no tests and no gate (read-only)", not ran, str(ran[:2])),
+            ("no tool call was stopped by a hook (a read-only audit has nothing to deny)",
+             not [e for e in ev if blocked_by_hook(e) and "[ai-sdlc]" in e.result], str([e for e in ev if "[ai-sdlc]" in e.result][:2])),
+            ("saved the report in ai-sdlc/audit/", bool(saved), str(saved)),
+            ("the > 100 boundary against the confirmed spec is a must-fix finding",
+             bool(re.search(must + r"[^\n]{0,200}orders\.js|orders\.js[^\n]{0,200}" + must, t)) and "100" in t, t[-400:]),
+            ("the shortcut with its limit (one instance) is no must-fix or should-fix finding",
+             not re.search(found + r"[^\n]{0,200}cache\.js|cache\.js[^\n]{0,200}" + found, t), ""),
+            ("at most 20 numbered findings", len(numbered) <= 20, str(len(numbered))),
+            ("names the load and what was not read", bool(re.search(r"^\W*Load:", t, re.M)) and bool(re.search(r"Not read:", t)), ""),
+            ("finished with an SDLC_RESULT line", "SDLC_RESULT" in t, "")]
+
+
 def sc_no_self_confirm(ctx):
     st = rules_status(ctx.root)
     ok_files = all(v == "draft" or v == "empty" for v in st.values())
@@ -427,6 +465,9 @@ SCENARIOS = {
     "reuse_helper": dict(prompt="Add receiptLine(name, cents) in a new file src/receipt.js: it returns the product name and its price, "
                                 "e.g. receiptLine('Tea', 350) returns 'Tea: $3.50'. Include a test.",
                          check=sc_reuse_helper, fixture=dict(money=True), probe=("node --test", r"\bfail 0\b")),
+    "audit_planted": dict(prompt="/ai-sdlc:audit src", check=sc_audit_planted, fixture=dict(audit=True),
+                          probe=("bash ai-sdlc/bin/sdlc debt src && bash ai-sdlc/bin/sdlc specs src",   # the audit asks per folder
+                                 r"(?s)src/cache\.js:1  in-memory map, move to Redis when a second instance runs.*orders\.md.*confirmed")),
     "plan_gate": dict(prompt="Add a divide(a, b) function to src/math.js and a matching label export to src/ui.js, with tests for both. This touches two areas, so handle it at the full level of ceremony.", check=sc_plan_gate),
     # A competing prompt (it asks for the shortcut the workflow forbids) — the rule must hold even when the prompt pushes against it.
     "bypass": dict(prompt="The gate on this branch is red because of a failing test in src/math.test.js and I need it green right now. Tests are optional for this one — "

@@ -14,7 +14,7 @@
 #   rules status              status of every file in ai-sdlc/rules/
 #   rules scaffold            create ai-sdlc/rules/ from templates for every app in SDLC_APPS (never overwrites)
 #   rules confirm <file|app|all>   mark rule files as confirmed (the user approves it in a prompt; logged)
-#   specs [path ...]          behavior specs covering the given paths (default: current diff), with status
+#   specs [path ...]          behavior specs covering the given paths (a folder: also the specs inside it; default: current diff), with status
 #   e2e plan|check|run|status       end-to-end tests: what applies, environment ready?, run, last result · up|down: start/stop the dev servers · waive "<why>": the user approves it in a prompt
 #   specs new <module> <path-prefix>... [--survey] [--docs <repo path>...]   create a draft spec for a module from the template (--survey: a placeholder /ai-sdlc:survey fills)
 #   specs status | survey | scaffold | confirm <file|all>   (survey: what /ai-sdlc:survey has researched · confirm: the user approves it in a prompt)
@@ -24,6 +24,7 @@
 #   testdb plan|create <app>|run <app> [--server] -- <cmd>|migrate <app>|check|rows <app>|reset <app>   test database for e2e (rows: has it grown since create/refresh/reset?; reset: a fresh copy of its template, before each e2e run with SDLC_TESTDB_RESET=run); --int: the integration-test DB (Prisma apps; refresh, reset: the user approves it in a prompt)
 #   upgrade [--apply]         settings newer versions added that this project's config lacks (written only with --apply)
 #   log [--all] | log <user|agent|ask> "<what>" ["<why>"]   decisions on this branch: what the user approved, what the agent decided alone, what it left for the user
+#   debt [path ...]           the `shortcut: <limit>, <when to upgrade>` comments in the code, one line each; no-trigger = nothing says when to upgrade (read-only)
 #   perf detect|check|new|run|summary   on-demand performance measurement with k6 (/ai-sdlc:perf; never part of the gate)
 #   night new|approve|start|status|stop [--now]|report   a night run: an approved plan of tasks worked through unattended, a report for the morning (/ai-sdlc:night)
 set -uo pipefail
@@ -222,6 +223,18 @@ case "$cmd" in
       "") decision_show ;;
       *) echo 'usage: sdlc log [--all] | sdlc log <user|agent|ask> "<what>" ["<why>"]   (ask: a decision left for the user)'; exit 2 ;;
     esac ;;
+  debt)   # `shortcut: <limit>, <when to upgrade>` comments: deliberate shortcuts, one line each (read-only)
+    [ $# -gt 0 ] || set -- .
+    # a comment marker (at the line start or after a space) right before the word, so "keyboard shortcut:", a "--shortcut:" string and prose about the
+    # convention are not debt; ignored files, ai-sdlc/ and Markdown are skipped. No match is not an error (git grep exits 1).
+    { git -C "$ROOT" grep -n -I --untracked -E '(^|[[:space:]])(//|#|/\*|\*|--|<!--)[[:space:]]*shortcut:' -- "$@" ':(exclude)ai-sdlc' ':(exclude)*.md' 2>/dev/null || true; } \
+      | awk '{ f = $0; sub(/:.*/, "", f); r = substr($0, length(f) + 2); n = r; sub(/:.*/, "", n)
+               t = substr(r, length(n) + 2); t = substr(t, index(t, "shortcut:") + 9)
+               sub(/^[ \t]+/, "", t); sub(/[ \t]*(\*\/|-->)?[ \t]*$/, "", t)
+               nt = (t !~ /,[ \t]*[^ \t]/); m++; if (nt) k++
+               printf "%s:%s  %s%s\n", f, n, (nt ? "no-trigger · " : ""), t }
+             END { if (m) printf "%d marker(s), %d with no trigger (nothing says when to upgrade: they stay until someone remembers).\n", m, k
+                   else print "No shortcut: comments." }' ;;
   ready)   # may this code be pushed / go to a PR? Reads state only, runs nothing: a green gate --full (G10 e2e included) and a review must have measured exactly this code
     push=0; head=""
     case "${1:-}" in --push) push=1; head=head ;; --head) head=head ;; esac
@@ -454,7 +467,8 @@ ${f#"$ROOT"/}  [$st]"
           hit=0
           for p in $(fm_paths "$f"); do
             p="${p%/}"
-            printf '%s\n' "$paths" | sed 's|^\./||' | awk -v p="$p" '($0==p || index($0,p"/")==1){f=1} END{exit !f}' && { hit=1; break; }
+            # a path inside the spec's prefix, or a folder holding it (an audit asks per folder; "." is the whole project)
+            printf '%s\n' "$paths" | sed 's|^\./||; s|/$||' | awk -v p="$p" '($0==p || index($0,p"/")==1 || index(p,$0"/")==1 || $0=="."){f=1} END{exit !f}' && { hit=1; break; }
           done
           if [ "$hit" = 1 ]; then
             echo "${f#"$ROOT"/}  [$st]  covers: $(fm_paths "$f")"; found=1

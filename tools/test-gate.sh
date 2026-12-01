@@ -1148,6 +1148,46 @@ out="$(bash "$CORE/bin/sdlc" debt docs 2>&1)"; ec=$?
 check "debt: nothing found is a clean exit" 0 '^No shortcut: comments\.$' "$ec" "$out"
 check "debt changes nothing" 0 '^same$' 0 "$( [ "$(git status --porcelain)" = "$before" ] && echo same)"
 
+# ── sdlc audit offer: at INTAKE of a FULL task or a bug fix — offer an audit, use a recent report, or skip ──────────────────
+D="$T/offer" && mkdir -p "$D/ai-sdlc/audit" "$D/backend/src/orders" "$D/web/src" && cd "$D" && git init -q -b main . && git config user.email t@t && git config user.name t
+printf 'SDLC_APPS=""\n' > ai-sdlc/sdlc.config.sh; printf 'ai-sdlc/\n' > .gitignore
+echo "export const s = 1" > backend/src/orders/service.ts; echo "export const d = 1" > backend/src/orders/dto.ts; echo "export const w = 1" > web/src/w.ts
+git add -A && git commit -qm base && git checkout -qb feat/orders
+offer() { out="$(env -u SDLC_ASK_MODE -u SDLC_DEPS_MODE -u SDLC_NIGHT "$@" 2>&1)"; ec=$?; }
+offer bash "$CORE/bin/sdlc" audit offer backend/src/orders/service.ts backend/src/orders/dto.ts
+check "audit offer: the deepest folder holding every path" 0 '^offer backend/src/orders — ask the user' "$ec" "$out"
+offer bash "$CORE/bin/sdlc" audit offer backend/src/orders/service.ts web/src/w.ts
+check "audit offer: paths with no common folder ⇒ the project" 0 '^offer project ' "$ec" "$out"
+offer bash "$CORE/bin/sdlc" audit offer backend/src/orders
+check "audit offer: a folder given is the scope itself" 0 '^offer backend/src/orders ' "$ec" "$out"
+offer env SDLC_ASK_MODE=deny bash "$CORE/bin/sdlc" audit offer backend/src/orders/service.ts
+check "audit offer: non-interactive ⇒ skip (nobody to answer)" 1 '^skip — nobody to answer' "$ec" "$out"
+offer env SDLC_NIGHT=1 bash "$CORE/bin/sdlc" audit offer backend/src/orders/service.ts
+check "audit offer: a night run ⇒ skip" 1 '^skip — nobody to answer' "$ec" "$out"
+offer env SDLC_AUDIT_OFFER=off bash "$CORE/bin/sdlc" audit offer backend/src/orders/service.ts
+check "audit offer: SDLC_AUDIT_OFFER=off ⇒ skip" 1 '^skip — SDLC_AUDIT_OFFER=off' "$ec" "$out"
+printf '# Audit web — 2026-12-01\n' > ai-sdlc/audit/2026-12-01-web.md
+printf '# Audit backend — 2026-12-01\n' > ai-sdlc/audit/2026-12-01-backend.md
+offer bash "$CORE/bin/sdlc" audit offer backend/src/orders/service.ts
+check "audit offer: a recent report whose scope holds the paths ⇒ report (exit 3)" 3 '^report ai-sdlc/audit/2026-12-01-backend\.md — read its findings' "$ec" "$out"
+offer env SDLC_ASK_MODE=deny bash "$CORE/bin/sdlc" audit offer backend/src/orders/service.ts
+check "audit offer: a recent report with nobody to answer ⇒ context only" 3 '^report ai-sdlc/audit/2026-12-01-backend\.md — nobody to answer: .*context only, fold nothing' "$ec" "$out"
+offer bash "$CORE/bin/sdlc" audit offer backend/src/orders/service.ts web/src/w.ts
+check "audit offer: a report that misses one of the paths does not count" 0 '^offer project ' "$ec" "$out"
+touch -t 202001010000 ai-sdlc/audit/2026-12-01-backend.md
+offer bash "$CORE/bin/sdlc" audit offer backend/src/orders/service.ts
+check "audit offer: a report older than SDLC_AUDIT_FRESH_DAYS does not count" 0 '^offer backend/src/orders ' "$ec" "$out"
+offer env SDLC_AUDIT_FRESH_DAYS=10000 bash "$CORE/bin/sdlc" audit offer backend/src/orders/service.ts
+check "audit offer: SDLC_AUDIT_FRESH_DAYS sets how old a report may be" 3 '^report ai-sdlc/audit/2026-12-01-backend\.md' "$ec" "$out"
+bash "$CORE/bin/sdlc" log user "audit offer: skip backend/src/orders" "not now" >/dev/null
+offer bash "$CORE/bin/sdlc" audit offer backend/src/orders/service.ts
+check "audit offer: answered once on this branch ⇒ skip (a resumed task is not asked again)" 1 '^skip — already answered on feat/orders' "$ec" "$out"
+git checkout -qb feat/other
+offer bash "$CORE/bin/sdlc" audit offer backend/src/orders/service.ts
+check "audit offer: an answer on another branch does not count" 0 '^offer backend/src/orders ' "$ec" "$out"
+offer bash "$CORE/bin/sdlc" audit offer
+check "audit offer: no path is a usage error" 2 '^usage: sdlc audit offer' "$ec" "$out"
+
 # ── docs/commands.vi.md names every sdlc command and every /ai-sdlc command: a new one fails here until it is documented ──
 docs_missing() { # <doc> → the commands of bin/sdlc's dispatcher and the skills the doc does not name
   local c s miss=""
@@ -1158,7 +1198,7 @@ docs_missing() { # <doc> → the commands of bin/sdlc's dispatcher and the skill
   printf '%s\n' "${miss:-none}"
 }
 check "docs/commands.vi.md names every sdlc command and every /ai-sdlc command" 0 '^none$' 0 "$(docs_missing "$CORE/docs/commands.vi.md")"
-grep -vE '`debt |/ai-sdlc:audit' "$CORE/docs/commands.vi.md" > "$T/commands-missing.md"
+sed -E 's/`(sdlc )?debt([ `])/`XXXX\2/g; s#/ai-sdlc:audit#/ai-sdlc:XXXX#g' "$CORE/docs/commands.vi.md" > "$T/commands-missing.md"   # names two away
 check "the docs check names what a doc leaves out" 0 '^ debt /ai-sdlc:audit$' 0 "$(docs_missing "$T/commands-missing.md")"
 
 exit $rc

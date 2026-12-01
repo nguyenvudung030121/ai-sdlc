@@ -25,6 +25,7 @@
 #   upgrade [--apply]         settings newer versions added that this project's config lacks (written only with --apply)
 #   log [--all] | log <user|agent|ask> "<what>" ["<why>"]   decisions on this branch: what the user approved, what the agent decided alone, what it left for the user
 #   debt [path ...]           the `shortcut: <limit>, <when to upgrade>` comments in the code, one line each; no-trigger = nothing says when to upgrade (read-only)
+#   audit offer <path ...>    at INTAKE of a FULL task or a bug fix: offer <scope> (ask the user about /ai-sdlc:audit) · report <file> (a recent one covers these paths) · skip (read-only)
 #   perf detect|check|new|run|summary   on-demand performance measurement with k6 (/ai-sdlc:perf; never part of the gate)
 #   night new|approve|start|status|stop [--now]|report   a night run: an approved plan of tasks worked through unattended, a report for the morning (/ai-sdlc:night)
 set -uo pipefail
@@ -235,6 +236,37 @@ case "$cmd" in
                printf "%s:%s  %s%s\n", f, n, (nt ? "no-trigger · " : ""), t }
              END { if (m) printf "%d marker(s), %d with no trigger (nothing says when to upgrade: they stay until someone remembers).\n", m, k
                    else print "No shortcut: comments." }' ;;
+  audit)   # audit offer <path you will touch>...: at INTAKE of a FULL task or a bug fix — offer /ai-sdlc:audit first, use a recent report, or skip
+    [ "${1:-}" = offer ] && [ $# -gt 1 ] || { echo 'usage: sdlc audit offer <path you will touch>...   (offer: exit 0 · report: exit 3 · skip: exit 1)'; exit 2; }
+    shift
+    [ "${SDLC_AUDIT_OFFER:-on}" = off ] && { echo "skip — SDLC_AUDIT_OFFER=off (ai-sdlc/sdlc.config.sh)"; exit 1; }
+    if awk -F'|' -v b="$br" '$2 == b && $3 == "user" && index($4, "audit offer:") == 1 { f = 1 } END { exit !f }' "$ROOT/ai-sdlc/decisions.log" 2>/dev/null; then
+      echo "skip — already answered on $br (sdlc log)"; exit 1
+    fi
+    nobody=0; [ "${SDLC_ASK_MODE:-${SDLC_DEPS_MODE:-ask}}" = deny ] || [ "${SDLC_NIGHT:-0}" = 1 ] && nobody=1
+    # a report younger than SDLC_AUDIT_FRESH_DAYS whose scope (its heading: "# Audit <scope> — <date>") holds every path; newest first
+    rep=""
+    for f in $(find "$ROOT/ai-sdlc/audit" -name '*.md' -mtime -"${SDLC_AUDIT_FRESH_DAYS:-30}" 2>/dev/null | sort -r); do
+      sc="$(sed -n '1s/^# Audit \([^ ]*\) .*/\1/p' "$f")"; sc="${sc%/}"; [ -n "$sc" ] || continue
+      ok=1
+      for p in "$@"; do
+        p="${p#./}"; p="${p%/}"
+        case "$sc" in project|.) ;; *) [ "$p" = "$sc" ] || case "$p" in "$sc"/*) ;; *) ok=0 ;; esac ;; esac
+      done
+      [ "$ok" = 1 ] && { rep="${f#"$ROOT"/}"; break; }
+    done
+    if [ -n "$rep" ]; then
+      if [ "$nobody" = 1 ]; then echo "report $rep — nobody to answer: its findings in the files you will touch are context only, fold nothing"
+      else echo "report $rep — read its findings in the files you will touch; fold any only with the user's yes"; fi
+      exit 3
+    fi
+    [ "$nobody" = 1 ] && { echo "skip — nobody to answer (night run or non-interactive)"; exit 1; }
+    # the scope to offer: the deepest folder that holds every path ("project" when they share none)
+    scope="$(for p in "$@"; do p="${p#./}"; p="${p%/}"; if [ -d "$ROOT/$p" ]; then printf '%s\n' "$p"; else dirname "$p"; fi; done \
+      | awk -F/ 'NR == 1 { n = NF; for (i = 1; i <= NF; i++) c[i] = $i; next }
+                 { m = 0; for (i = 1; i <= n && i <= NF; i++) { if ($i != c[i]) break; m = i } n = m }
+                 END { s = ""; for (i = 1; i <= n; i++) s = s (i > 1 ? "/" : "") c[i]; print (s == "" || s == ".") ? "project" : s }')"
+    echo "offer $scope — ask the user whether to audit it first (references/audit-offer.md)"; exit 0 ;;
   ready)   # may this code be pushed / go to a PR? Reads state only, runs nothing: a green gate --full (G10 e2e included) and a review must have measured exactly this code
     push=0; head=""
     case "${1:-}" in --push) push=1; head=head ;; --head) head=head ;; esac

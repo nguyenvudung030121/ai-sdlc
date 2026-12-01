@@ -37,6 +37,25 @@ Cuối báo cáo có các dòng:
 - `Not read:` phần chưa đọc tới.
 - `Left out:` số finding nhỏ bị bỏ ra ngoài danh sách 20.
 
+## Agent tự hỏi trước task (từ 0.28.0)
+Khi bắt đầu một task **FULL** hoặc **sửa bug**, agent chạy `sdlc audit offer <các file sẽ chạm>` ở bước INTAKE. Lệnh này quyết định bằng luật cố định:
+
+| Lệnh trả về | Khi nào | Agent làm gì |
+|---|---|---|
+| `skip` | Bạn đã tắt (`SDLC_AUDIT_OFFER=off`), đã trả lời trên nhánh này, hoặc không có ai để hỏi (night run, `claude -p`) | Không hỏi, làm tiếp |
+| `report <file>` | Đã có báo cáo audit dưới 30 ngày (`SDLC_AUDIT_FRESH_DAYS`) phủ các file này | Không audit lại. Đọc các finding nằm trong file task sẽ chạm |
+| `offer <thư mục>` | Các trường hợp còn lại | Hỏi bạn một câu |
+
+Câu hỏi có ba lựa chọn: **audit thư mục đó trước** (chỉ đọc, vài phút) · **bỏ qua lần này** · **không hỏi nữa trong project này**
+(agent ghi `SDLC_AUDIT_OFFER=off` vào config). Câu trả lời được ghi vào `sdlc log`, nên khi làm tiếp task bạn không bị hỏi lại.
+
+Sau khi audit (hoặc khi đã có báo cáo mới):
+- Finding nằm **trong file task sẽ chạm**: agent liệt kê và hỏi bạn gộp cái nào vào task. Agent khuyên gộp mọi must-fix, vì task đang xây trên đúng đoạn code đó.
+  Mỗi finding được gộp thành một tiêu chí (AC), và trường hợp lỗi cụ thể của nó thành test RED. Gộp vào có thể nâng level của task.
+- Finding **ở chỗ khác**: giữ trong báo cáo, không sửa trong task này. Dùng sau cho night run hoặc task khác.
+- Task LIGHT thêm tính năng và MICRO: không hỏi. Bạn vẫn tự gọi `/ai-sdlc:audit` được bất cứ lúc nào.
+- Night run: lúc lập plan buổi tối, agent hỏi **một lần cho cả plan**. Trong đêm không hỏi; báo cáo mới (nếu có) chỉ là thông tin tham khảo, agent không tự gộp finding.
+
 ## Biến finding thành việc
 - **Từng cái một, ban ngày:** nói với agent "fix finding 2 of `ai-sdlc/audit/<file>`". Trường hợp cụ thể của finding trở thành test RED, rồi agent chạy workflow như mọi task.
 - **Nhiều cái, ban đêm:** gõ `/ai-sdlc:night`, rồi nói "audit findings 2, 5". Night lấy các finding đó từ báo cáo mới nhất và nháp mỗi finding thành một task.

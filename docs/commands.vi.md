@@ -22,7 +22,7 @@ Chỉ `run` được agent tự dùng. Các lệnh còn lại chỉ chạy khi b
 
 | Lệnh | Làm gì | Khi nào dùng | Ghi gì |
 |---|---|---|---|
-| `/ai-sdlc:run` | Quy trình của mọi thay đổi code: chọn level (MICRO/LIGHT/FULL), tạo nhánh, INTAKE, test trước (RED → GREEN → EDGE), gate, review, giao | Agent tự dùng khi bạn nhờ sửa code. Bạn gõ `/ai-sdlc:run resume` để làm tiếp task dở | Code, test, specs, commit trên nhánh feature |
+| `/ai-sdlc:run` | Quy trình của mọi thay đổi code: chọn level (MICRO/LIGHT/FULL), tạo nhánh, INTAKE, test trước (RED → GREEN → EDGE), gate, review, giao. Task FULL hoặc sửa bug: có thể hỏi bạn có muốn audit vùng code đó trước không | Agent tự dùng khi bạn nhờ sửa code. Bạn gõ `/ai-sdlc:run resume` để làm tiếp task dở | Code, test, specs, commit trên nhánh feature |
 | `/ai-sdlc:init` | Cài workflow vào một project: nhận diện stack, tạo `ai-sdlc/` (config, rules, shim), đo baseline | Một lần cho mỗi project. `re-init` để cấu hình lại | `ai-sdlc/`, `CLAUDE.local.md` |
 | `/ai-sdlc:status` | Nhánh đang ở đâu: task, gate gần nhất, review, e2e, rules/specs, và bước tiếp theo | Khi muốn biết nhanh tình trạng | chỉ đọc |
 | `/ai-sdlc:review [trọng tâm]` | Chỉ chạy gatekeeper trên nhánh hiện tại và báo verdict | Với code viết ngoài quy trình, hoặc muốn kiểm tra trước khi giao | state (verdict) |
@@ -109,6 +109,7 @@ Chỉ `run` được agent tự dùng. Các lệnh còn lại chỉ chạy khi b
 | `status` | Nhánh đang ở đâu (lệnh `/ai-sdlc:status` gọi lệnh này) | Bạn | chỉ đọc |
 | `log` / `log --all` | Các quyết định trên nhánh này / trên mọi nhánh: bạn đã duyệt gì, agent tự quyết gì, gì để lại cho bạn | Bạn | chỉ đọc |
 | `log user\|agent\|ask "<gì>" "<vì sao>"` | Ghi một quyết định | Agent | `decisions.log` |
+| `audit offer <đường dẫn…>` | Có nên hỏi bạn về audit trước task này không. Trả về `offer <phạm vi>` (hỏi bạn), `report <file>` (đã có báo cáo mới phủ vùng này, dùng luôn), hoặc `skip` (đã tắt, đã trả lời trên nhánh này, hoặc không có ai để hỏi) ([audit.vi.md](audit.vi.md)) | Agent (INTAKE, task FULL hoặc sửa bug) | chỉ đọc |
 | `debt [đường dẫn…]` | Liệt kê các comment `shortcut: <giới hạn>, <khi nào nâng cấp>`, đánh dấu `no-trigger` cái không ghi khi nào nâng cấp ([audit.vi.md](audit.vi.md)) | Bạn, hoặc audit | chỉ đọc |
 | `doctor` | Kiểm tra config, lệnh, hooks, version của core và plugin | Bạn (sau khi cài hoặc cập nhật) | chỉ đọc |
 | `report [--list \| --compare A B]` | Đo một phiên Claude Code thật: thời gian, token, số lần chạy lại thừa | Bạn | chỉ đọc |

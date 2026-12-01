@@ -138,7 +138,18 @@ Chỉ `run` được agent tự dùng. Các lệnh còn lại chỉ chạy khi b
 | `night status` / `night stop [--now]` | Đang chạy task nào / dừng sau task hiện tại (`--now`: dừng luôn) | Bạn |
 | `night report` | Báo cáo của lần chạy gần nhất | Bạn, hoặc `/ai-sdlc:night morning` |
 
-## 3. Việc bạn phải bấm yes, và việc không ai làm được
+## 3. Công cụ ngoài sdlc: `ai-sdlc-sync` (hai tài khoản Claude)
+
+`tools/ai-sdlc-sync.sh`, cài thành lệnh `ai-sdlc-sync` ([two-accounts.vi.md](two-accounts.vi.md)). Bạn chạy trong Terminal, ngoài Claude Code.
+
+| Lệnh | Làm gì | Ghi gì |
+|---|---|---|
+| `ai-sdlc-sync switch` | Trong thư mục project: copy hội thoại mới nhất sang tài khoản kia, in lệnh `--resume`. Dùng khi hết token giữa task | Hội thoại trong thư mục của tài khoản đích |
+| `ai-sdlc-sync switch --to claude2` | Như trên, chọn hẳn tài khoản đích | như trên |
+| `ai-sdlc-sync` | Cập nhật core, marketplace và plugin của cả hai tài khoản | Plugin của hai tài khoản, `git pull` core |
+| `ai-sdlc-sync status` | Version của từng tài khoản và từng project | chỉ đọc |
+
+## 4. Việc bạn phải bấm yes, và việc không ai làm được
 
 **Bạn bấm yes** (hook hỏi, rồi ghi vào `decisions.log` nếu là lệnh `sdlc`):
 - `gate --reset-baseline`, `baseline init --accept`;

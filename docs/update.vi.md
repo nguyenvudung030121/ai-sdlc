@@ -1,5 +1,7 @@
 # Cập nhật plugin cho project đang dùng
 
+Dùng hai tài khoản Claude trên một máy (đổi tài khoản giữa task khi hết token): [two-accounts.vi.md](two-accounts.vi.md), một lệnh `ai-sdlc-sync` cập nhật cả hai.
+
 Một project dùng ai-sdlc qua hai đường, và cả hai phải ở cùng một version:
 
 | Thành phần | Chạy từ đâu | Gồm những gì |

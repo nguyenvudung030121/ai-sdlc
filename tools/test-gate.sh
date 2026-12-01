@@ -1188,6 +1188,26 @@ check "audit offer: an answer on another branch does not count" 0 '^offer backen
 offer bash "$CORE/bin/sdlc" audit offer
 check "audit offer: no path is a usage error" 2 '^usage: sdlc audit offer' "$ec" "$out"
 
+# ── tools/ai-sdlc-sync.sh switch: a project's newest conversation into the other account (two fake config dirs, no claude) ──────
+A1="$T/acc1"; A2="$T/acc2"; P="$T/proj-x" && mkdir -p "$P" && P="$(cd "$P" && pwd -P)"
+SL="$(printf '%s' "$P" | sed 's/[^A-Za-z0-9]/-/g')"; mkdir -p "$A1/projects/$SL/s-new/subagents"
+echo old > "$A1/projects/$SL/s-old.jsonl"; echo new > "$A1/projects/$SL/s-new.jsonl"; echo sub > "$A1/projects/$SL/s-new/subagents/a.jsonl"
+touch -t 202601010000 "$A1/projects/$SL/s-old.jsonl"; touch -t 202601020000 "$A1/projects/$SL/s-new.jsonl"
+sync_() { out="$(AI_SDLC_ACC1="$A1" AI_SDLC_ACC2="$A2" bash "$CORE/tools/ai-sdlc-sync.sh" switch "$@" 2>&1)"; ec=$?; }
+sync_ "$P"
+check "switch: the newest conversation goes to the other account, with its folder" 0 'copied conversation s-new: claude -> claude2' "$ec" "$out"
+check "switch: it prints how to resume it there" 0 "resume it:  cd \"$P\" && claude2 --resume s-new" "$ec" "$out"
+check "switch: the subagent folder came along, the older conversation did not" 0 '^ok$' 0 \
+  "$( [ -f "$A2/projects/$SL/s-new/subagents/a.jsonl" ] && [ ! -f "$A2/projects/$SL/s-old.jsonl" ] && echo ok)"
+echo "new + a turn in claude2" > "$A2/projects/$SL/s-new.jsonl"; touch -t 202601030000 "$A2/projects/$SL/s-new.jsonl"
+sync_ --to claude2 "$P"
+check "switch: a newer copy in the target is not overwritten" 1 'claude2 already has a newer copy of s-new: not overwritten' "$ec" "$out"
+sync_ "$P"
+check "switch: by default from the account whose copy is newest" 0 'copied conversation s-new: claude2 -> claude' "$ec" "$out"
+check "switch: the account it came from now has that turn" 0 '^new \+ a turn in claude2$' 0 "$(cat "$A1/projects/$SL/s-new.jsonl")"
+sync_ "$T"
+check "switch: a folder with no conversation says so" 1 '^no conversation of .* in either account' "$ec" "$out"
+
 # ── docs/commands.vi.md names every sdlc command and every /ai-sdlc command: a new one fails here until it is documented ──
 docs_missing() { # <doc> → the commands of bin/sdlc's dispatcher and the skills the doc does not name
   local c s miss=""

@@ -1,0 +1,161 @@
+# Các lệnh của ai-sdlc
+
+ai-sdlc có hai loại lệnh:
+- **Lệnh `/ai-sdlc:…`**: gõ trong Claude Code. Mỗi lệnh là một quy trình (skill) do agent thực hiện.
+- **Lệnh `sdlc …`**: chạy trong terminal, ở thư mục project: `bash ai-sdlc/bin/sdlc <lệnh>`. Phần lớn do agent tự chạy trong quy trình. Bạn chạy khi muốn xem hoặc kiểm tra.
+
+Danh sách ngắn gọn bằng tiếng Anh, luôn khớp với code: `bash ai-sdlc/bin/sdlc help`.
+
+**Cột "Ai chạy":**
+- **Agent**: agent tự chạy trong quy trình, bạn không cần gõ.
+- **Bạn**: bạn tự gõ khi cần.
+- **Bạn bấm yes**: agent đưa ra lệnh, hook hiện hộp thoại yes/no cho bạn, và lựa chọn của bạn được ghi vào `ai-sdlc/decisions.log`.
+
+**Cột "Ghi gì":**
+- *chỉ đọc*: không đổi file nào.
+- *state*: chỉ ghi `ai-sdlc/.state/` (trạng thái máy: kết quả gate, review, e2e).
+- Các trường hợp còn lại ghi rõ file nào.
+
+## 1. Lệnh `/ai-sdlc:…` (gõ trong Claude Code)
+
+Chỉ `run` được agent tự dùng. Các lệnh còn lại chỉ chạy khi bạn gõ, nên không tốn context và không thêm bước nào vào task.
+
+| Lệnh | Làm gì | Khi nào dùng | Ghi gì |
+|---|---|---|---|
+| `/ai-sdlc:run` | Quy trình của mọi thay đổi code: chọn level (MICRO/LIGHT/FULL), tạo nhánh, INTAKE, test trước (RED → GREEN → EDGE), gate, review, giao | Agent tự dùng khi bạn nhờ sửa code. Bạn gõ `/ai-sdlc:run resume` để làm tiếp task dở | Code, test, specs, commit trên nhánh feature |
+| `/ai-sdlc:init` | Cài workflow vào một project: nhận diện stack, tạo `ai-sdlc/` (config, rules, shim), đo baseline | Một lần cho mỗi project. `re-init` để cấu hình lại | `ai-sdlc/`, `CLAUDE.local.md` |
+| `/ai-sdlc:status` | Nhánh đang ở đâu: task, gate gần nhất, review, e2e, rules/specs, và bước tiếp theo | Khi muốn biết nhanh tình trạng | chỉ đọc |
+| `/ai-sdlc:review [trọng tâm]` | Chỉ chạy gatekeeper trên nhánh hiện tại và báo verdict | Với code viết ngoài quy trình, hoặc muốn kiểm tra trước khi giao | state (verdict) |
+| `/ai-sdlc:pr-fix <PR>` | Một vòng xử lý comment review của PR: tóm tắt, fixer sửa, review lại phần thay đổi, trả lời | Khi PR có comment của bot hoặc của người | Code trên nhánh của PR |
+| `/ai-sdlc:learn [trọng tâm]` | Giữ lại bài học của phiên: Known traps, sửa rules, dữ kiện spec. Kiểm tra trùng trước khi ghi | Sau một task có điều đáng nhớ | `project.md`, rules, specs, chỉ ghi khi bạn đồng ý |
+| `/ai-sdlc:survey [module \| resume \| map]` | Đọc toàn bộ code, viết specs cho mọi module | Một lần đầu tiên, hoặc khi cần làm mới một module ([survey.vi.md](survey.vi.md)) | Chỉ trong `ai-sdlc/` |
+| `/ai-sdlc:audit [thư mục]` | Tìm cái sai trong code hiện có: tối đa 20 finding, mỗi finding có cách sửa nhỏ nhất | Trước khi làm module lạ, trước khi lập night plan, định kỳ ([audit.vi.md](audit.vi.md)) | `ai-sdlc/audit/<ngày>-<phạm vi>.md` |
+| `/ai-sdlc:testdb [app]` | Tạo database riêng cho e2e (đã migrate và seed) và trỏ e2e vào đó | Khi e2e đang chạy trên DB dev ([test-db.vi.md](test-db.vi.md)) | Database test, `<app>/.env.e2e`, config |
+| `/ai-sdlc:perf <module> [kịch bản] [--check]` | Đo hiệu năng một module bằng k6: baseline → finding → sửa → đo lại | Khi cần số liệu tốc độ, không bao giờ tự chạy | `ai-sdlc/perf/` |
+| `/ai-sdlc:night [plan \| start \| status \| stop \| morning]` | Lập plan nhiều task với bạn, chạy chúng ban đêm, đọc báo cáo buổi sáng | Giao việc trước khi đi ngủ ([night.vi.md](night.vi.md)) | `ai-sdlc/night/`, mỗi task một nhánh |
+
+## 2. Lệnh `sdlc …` (terminal)
+
+### Đo và quyết định "xong chưa"
+
+**`sdlc gate`**: đo code bằng máy (các bước G0–G12). Kết quả xanh được nhớ cho đúng bản code đó, nên lần gọi sau với code y hệt không phải đo lại.
+
+| Cách gọi | Làm gì | Ai chạy | Ghi gì |
+|---|---|---|---|
+| `gate --fast` | Môi trường, secrets, lint của diff. Chạy trong vài giây | Agent (lúc đang viết), git hook pre-commit | state |
+| `gate --full --e2e` | Thêm typecheck, test, tốc độ test, rồi e2e khi mọi bước khác đã xanh. Đây là bước VERIFY của task LIGHT | Agent | state |
+| `gate --full --e2e --all-tests` | Như trên nhưng chạy toàn bộ test suite. Dùng cho task FULL | Agent | state |
+| `gate --no-cache` | Đo lại dù code không đổi, ví dụ sau khi đổi dependency | Agent hoặc Bạn | state |
+| `gate --update-baseline` | Siết baseline theo số đo tốt hơn. Không bao giờ nới | Agent | `baseline.env` |
+| `gate --reset-baseline` | Chấp nhận nợ hiện có (lỗi type, test đỏ) làm baseline mới | **Bạn bấm yes** | `baseline.env` |
+
+**`sdlc ready [--head|--push]`**: code hiện tại đã có một lần `gate --full` xanh **và** một lần review trên đúng bản code này chưa. Lệnh chỉ đọc state, không chạy gì. Agent hỏi lệnh này trước khi commit. Git hook pre-push và lệnh tạo PR cũng hỏi nó.
+
+**`sdlc baseline show | init [--accept]`**: các con số mà gate so sánh (lỗi type, test đỏ, số test pass tối thiểu).
+- `show` chỉ đọc.
+- `init` tự đo và ghi những key còn thiếu. Nếu có nợ cũ thì phải thêm `--accept`, và bước này **bạn bấm yes**.
+
+### Review
+
+| Lệnh | Làm gì | Ai chạy | Ghi gì |
+|---|---|---|---|
+| `review tier` | Ai review diff này: `self` (diff nhỏ, ít rủi ro) hay `gatekeeper` | Agent | chỉ đọc |
+| `review self "<đã kiểm tra gì>"` | Ghi lại việc agent tự review theo checklist. Bị từ chối nếu tier không phải `self` hoặc gate chưa xanh | Agent | state, `decisions.log` |
+| `review mark PASS\|BLOCK` | Ghi verdict. Hook chặn mọi agent khác ngoài gatekeeper | Chỉ gatekeeper | state |
+| `review status` | Lần review gần nhất, phần đã đổi từ đó, số vòng BLOCK | Agent hoặc Bạn | chỉ đọc |
+| `review needed` | Có code đổi mà chưa được review không (hook Stop dùng nó để nhắc review, qua exit code) | Hook | chỉ đọc |
+| `diff [tham số git]` | Diff của nhánh so với base, ví dụ `diff --stat` | Agent hoặc Bạn | chỉ đọc |
+| `diff --since-review` | Chỉ phần đã đổi kể từ lần review gần nhất | Agent (khi review lại) | chỉ đọc |
+| `checklist <tên>` / `checklists` | In một checklist review / liệt kê tên các checklist | Agent | chỉ đọc |
+| `checklists-for-diff` | Các checklist áp dụng cho diff hiện tại | Gatekeeper | chỉ đọc |
+
+### Kiến thức của project: rules và specs
+
+| Lệnh | Làm gì | Ai chạy | Ghi gì |
+|---|---|---|---|
+| `rules [đường dẫn…]` | File rules (code được viết theo kiểu nào) áp cho các đường dẫn, kèm trạng thái | Agent (INTAKE, bắt buộc trước khi sửa code) | state |
+| `rules status` / `rules scaffold` | Trạng thái mọi file rules / tạo khuôn rules cho mỗi app | Agent (`init`) | `ai-sdlc/rules/` |
+| `rules confirm <file\|app\|all>` | Đánh dấu rules là confirmed (ràng buộc agent và gatekeeper) | **Bạn bấm yes** | `ai-sdlc/rules/` |
+| `specs [đường dẫn…]` | Specs (sản phẩm làm gì) áp cho các đường dẫn. Truyền thư mục thì liệt kê cả spec bên trong; `.` là cả project | Agent | chỉ đọc |
+| `specs new <module> <prefix…> [--survey] [--docs <path>]` | Tạo spec draft cho một module | Agent | `ai-sdlc/specs/` |
+| `specs status` / `specs survey` / `specs scaffold` | Trạng thái specs / tiến độ survey / tạo khuôn | Agent hoặc Bạn | chỉ đọc (scaffold: `ai-sdlc/specs/`) |
+| `specs confirm <file\|module\|all>` | Đánh dấu spec là confirmed | **Bạn bấm yes** | `ai-sdlc/specs/` |
+
+### Môi trường test
+
+**`sdlc e2e`**: test end-to-end (web, mobile).
+
+| Cách gọi | Làm gì | Ai chạy |
+|---|---|---|
+| `e2e plan [đường dẫn…]` | App nào phải chạy e2e cho thay đổi này, spec nào phủ nó | Agent (INTAKE) |
+| `e2e check` | Môi trường đã sẵn sàng chưa (server trả lời, có máy ảo) | Agent |
+| `e2e run` / `e2e status` | Chạy e2e / kết quả gần nhất của từng app (PASS, FAIL, STALE, FLAKY…) | Agent (thường do `gate --e2e` gọi) |
+| `e2e up` / `e2e down` | Bật / tắt dev server cho e2e | Agent (khi `SDLC_E2E_START=agent`) |
+| `e2e waive "<lý do>"` | Miễn e2e cho nhánh này | **Bạn bấm yes** |
+| `e2e known-red "<lý do>"` | Ghi nhận các test e2e đang đỏ cả trên nhánh base, để chúng thành cảnh báo thay vì lỗi | **Bạn bấm yes** |
+
+**`sdlc testdb`**: database riêng cho test (app Prisma). Xem [test-db.vi.md](test-db.vi.md).
+- `plan`, `check`, `rows <app>`: chỉ đọc.
+- `create <app>`, `migrate <app>`, `run <app> -- <lệnh>`: agent chạy qua `/ai-sdlc:testdb` và e2e.
+- `refresh <app>` (xoá và tạo lại) và `reset <app>` khi gõ tay: **bạn bấm yes**.
+- Thêm `--int` để thao tác trên database của integration test.
+
+**`sdlc perf detect | check | new | run | summary`**: đo hiệu năng bằng k6, do `/ai-sdlc:perf` điều khiển. k6 chỉ được bắn vào `SDLC_PERF_HOSTS` (mặc định là localhost). Lệnh này không bao giờ thuộc gate.
+
+### Theo dõi
+
+| Lệnh | Làm gì | Ai chạy | Ghi gì |
+|---|---|---|---|
+| `status` | Nhánh đang ở đâu (lệnh `/ai-sdlc:status` gọi lệnh này) | Bạn | chỉ đọc |
+| `log` / `log --all` | Các quyết định trên nhánh này / trên mọi nhánh: bạn đã duyệt gì, agent tự quyết gì, gì để lại cho bạn | Bạn | chỉ đọc |
+| `log user\|agent\|ask "<gì>" "<vì sao>"` | Ghi một quyết định | Agent | `decisions.log` |
+| `debt [đường dẫn…]` | Liệt kê các comment `shortcut: <giới hạn>, <khi nào nâng cấp>`, đánh dấu `no-trigger` cái không ghi khi nào nâng cấp ([audit.vi.md](audit.vi.md)) | Bạn, hoặc audit | chỉ đọc |
+| `doctor` | Kiểm tra config, lệnh, hooks, version của core và plugin | Bạn (sau khi cài hoặc cập nhật) | chỉ đọc |
+| `report [--list \| --compare A B]` | Đo một phiên Claude Code thật: thời gian, token, số lần chạy lại thừa | Bạn | chỉ đọc |
+| `upgrade [--apply]` | Các setting mà bản mới thêm và config của project còn thiếu. `--apply` để ghi vào | Bạn (sau khi cập nhật, [upgrade.vi.md](upgrade.vi.md)) | `--apply`: `sdlc.config.sh` |
+
+### PR và git
+
+| Lệnh | Làm gì | Ai chạy |
+|---|---|---|
+| `bb check \| get <PR> \| comments <PR>` | Bitbucket: kiểm tra token, xem PR, đọc comment | Agent |
+| `bb create-pr …` | Tạo PR. Bị từ chối nếu `sdlc ready` nói chưa | Agent (khi `SDLC_PR=bitbucket` hoặc bạn yêu cầu) |
+| `bb comment <PR> <file>` | Trả lời trên PR | Agent |
+| `bb merge <PR>` | Merge. Chỉ chạy được khi `SDLC_PR=bitbucket` | Agent |
+| `install-git-hooks` | Cài git hook pre-commit (`gate --fast`) và pre-push (`ready --push`) | Agent (`init`), hoặc Bạn |
+
+### Night run
+
+**`sdlc night`**: xem [night.vi.md](night.vi.md).
+
+| Cách gọi | Làm gì | Ai chạy |
+|---|---|---|
+| `night new` | Tạo `ai-sdlc/night/plan.md` từ khuôn | Agent (`/ai-sdlc:night`) |
+| `night approve` | Duyệt plan đúng như hiện tại. Sửa plan sau đó thì phải duyệt lại | **Bạn bấm yes** |
+| `night start` | Kiểm tra rồi chạy nền. Vẫn chạy sau khi đóng chat | Bạn, hoặc Agent khi bạn bảo |
+| `night run` | Chính lượt chạy, ở foreground (lệnh `start` gọi lệnh này) | — |
+| `night status` / `night stop [--now]` | Đang chạy task nào / dừng sau task hiện tại (`--now`: dừng luôn) | Bạn |
+| `night report` | Báo cáo của lần chạy gần nhất | Bạn, hoặc `/ai-sdlc:night morning` |
+
+## 3. Việc bạn phải bấm yes, và việc không ai làm được
+
+**Bạn bấm yes** (hook hỏi, rồi ghi vào `decisions.log` nếu là lệnh `sdlc`):
+- `gate --reset-baseline`, `baseline init --accept`;
+- `rules confirm`, `specs confirm`;
+- `e2e waive`, `e2e known-red`;
+- `testdb refresh`, `testdb reset`;
+- `night approve`;
+- thêm dependency mới;
+- các thao tác xoá dữ liệu hoặc code chưa lưu: `git reset --hard`, `git checkout .`, `git clean -f`, `git stash drop`, `prisma migrate reset`, `DROP`, `TRUNCATE`.
+
+**Hook chặn hẳn với agent:**
+- đọc `.env*`;
+- `--no-verify`, `SKIP_SDLC_GATE`, đổi `core.hooksPath`;
+- push hoặc merge vào nhánh protected;
+- `git push -f` / `--force` (chỉ `--force-with-lease` trên nhánh feature của chính nó, khi bạn yêu cầu);
+- sửa tay `ai-sdlc/.state/` hoặc `baseline.env`;
+- `review mark` từ agent không phải gatekeeper;
+- k6 bắn vào host ngoài `SDLC_PERF_HOSTS`;
+- trong night run: push, tạo PR, merge, khởi động night khác.
+
+`SKIP_SDLC_GATE=1 git push` là công tắc khẩn cấp của **bạn**: bạn có thể dùng, agent thì không.

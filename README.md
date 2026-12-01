@@ -59,6 +59,7 @@ at the first `main` commit with that version; never moved), so older versions st
 
 ## Commands (called by hand, never by the model)
 They are `disable-model-invocation: true`: their descriptions are not in the context and they add no step to the pipeline — use them when you want them.
+Every `/ai-sdlc:` and `sdlc` command — what it does, when, who runs it (the agent, you, or you with a yes), what it writes — in Vietnamese: [docs/commands.vi.md](docs/commands.vi.md).
 | Command | What |
 |---|---|
 | `/ai-sdlc:status` | where the branch stands (task, last gate, review, e2e, rules/specs) and the one next step — `sdlc status`, read-only |

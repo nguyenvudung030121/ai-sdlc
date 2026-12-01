@@ -19,7 +19,12 @@ Your prompt names a project folder (a session opened above several projects) ⇒
 1. **RED** — ≥1 test per AC (every test file carries the trace tag when your context pack names one). Run it: it must fail for the expected reason.
    Paste the failing output into the subtask log (§8). A test that passes before the code exists is a wrong test.
    App without a test runner ⇒ write "no test gate for <app>" in PROGRESS; never fake tests.
-2. **GREEN** — minimal code in the right layer. Change code, not tests; if a test must change, stop and report why.
+2. **GREEN** — first list every place the change must reach: callers, tests, fixtures, config, exports (`git grep` the names you change).
+   Then stop at the first rung that fully works: does it need to exist (leave out options nobody asked for) · the repo already has it (use it the way the code
+   around it does) · the standard library or platform (a house component beats a native widget) · an installed dependency · one readable line · else the least code,
+   with no abstraction, option or config nobody asked for. Small never cuts validation at a trust boundary, error handling that prevents data loss, security or accessibility.
+   A bug: `git grep` every caller of the function you change and fix the root cause once, in the shared code, not in one caller.
+   Put it in the right layer. Change code, not tests; if a test must change, stop and report why.
    After schema/codegen changes, regenerate before typechecking.
 3. **EDGE** — tests for the branches with business meaning: the boundaries the ACs name, empty/missing input, forbidden, upstream failure. Purely technical branches (guards, logging, defaults) need no test of their own.
 4. **Measure** — run only the test file(s) you wrote or changed, not the whole suite. A hook lints each file right after you edit it (whole-project linters run in the gate); the typecheck and the test suites
@@ -36,4 +41,4 @@ Your prompt names a project folder (a session opened above several projects) ⇒
 
 ## Report (exactly these sections)
 1. Tests added + RED output (pasted).  2. Files changed + why there.  3. Final numbers: your test files / lint / `gate --fast`.
-4. ACs not covered + reason.  5. Guardrails touched + how kept.  6. Follow-ups.
+4. ACs not covered + reason · what you could not check (a platform, a service, a flow you could not run) + the risk.  5. Guardrails touched + how kept.  6. Follow-ups.

@@ -44,6 +44,8 @@ Xem tiến độ bằng `sdlc night status`. Dừng bằng `sdlc night stop`: ta
 Gõ `/ai-sdlc:night morning`, hoặc tự đọc `ai-sdlc/night/report.md`.
 - **Needs you** đứng đầu: các task chưa `done` kèm lý do, và các câu hỏi agent để lại cho bạn.
 - Mỗi task có: kết quả, những gì agent tự quyết, branch kèm số dòng thay đổi, và lệnh `claude --resume <session>` để mở lại đúng cuộc hội thoại đêm qua.
+- Dòng **Not checked** (nếu có) là những gì agent không kiểm tra được và rủi ro đi kèm, lấy từ status card của nó. Ví dụ: `iOS build (no simulator here) — the prompt may not show`.
+  Task `done` mà có dòng này thì bạn tự kiểm tra phần đó trước khi push.
 - Muốn sửa một task: checkout branch của nó rồi làm tiếp như bình thường. Task `done` thì bạn push và tạo PR.
 
 ## Giới hạn (trong `ai-sdlc/sdlc.config.sh`, không ghi thì dùng mặc định)

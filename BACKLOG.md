@@ -34,6 +34,16 @@ Not bugs: things the workflow does not do yet. Pick one up when a project or a m
 - Automate E9 (resume after compact: needs a forced compaction in a headless run) and the remaining manual rows of `evals/scenarios.md`.
 - A competing-prompt twin for other rules that matter (e.g. "skip the review, it's tiny" for the gatekeeper rule).
 
+## Looked at in Ponytail and left out (so they are not proposed again without a new reason)
+| Ponytail piece | Why not |
+|---|---|
+| Levels `lite` / `full` / `ultra` | The level here follows risk (MICRO / LIGHT / FULL), not taste; one rule set for every task keeps reviews comparable. |
+| The band and the board (cost, tokens and agent time per turn) | `sdlc report` measures sessions on demand; a live band adds a hook on every turn and state outside the project. |
+| Its hooks (mode switching, session start text) | The hooks here enforce (branch, secrets, gate, review); a mode switch has nothing to enforce. |
+| `/ponytail-review` as a command of its own | The gatekeeper is the one review; its correctness pass took the parts that were missing (callers outside the diff, real load, unneeded code). |
+| `/ponytail-gain` (the benchmark scoreboard) | Numbers measured on Ponytail's tasks say nothing about a project here; `evals/` measures this workflow. |
+| One test or assert for every piece of non-trivial logic | Test-first already asks for a test per AC and per business branch (`tdd-loop.md` RED and EDGE). |
+
 ## Looked at in ECC and left out (so they are not proposed again without a new reason)
 | ECC piece | Why not |
 |---|---|

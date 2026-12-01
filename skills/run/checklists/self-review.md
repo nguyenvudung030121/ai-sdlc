@@ -7,7 +7,7 @@ Unsure about one of them ⇒ do not record a self-review: spawn the `ai-sdlc:gat
 2. **Boundaries:** `>` vs `>=`, empty, null/undefined, 0 / 1 / many, rounding, time zone — the one the request is about is right *and tested*.
 3. **The test would catch it:** break the new behavior in your head — does a test fail? A test that only checks "no error" or mocks the thing under test does not count.
 4. **Error paths:** missing record, upstream failure, bad input are handled where the code around it handles them — not swallowed, not newly thrown to a caller that does not expect it.
-5. **Contract:** a changed response, type or function signature is updated at every caller (backend and client).
+5. **Contract:** a changed response, type, function signature or behavior is updated at every caller — `git grep` it, files outside the diff too (backend and client).
 6. **Leftovers:** no debug output, commented-out code, unused imports or dead code added.
 7. **Project:** the touched code follows `sdlc rules` for these paths (layer, golden file) and no guardrail in `ai-sdlc/project.md`.
 8. **Specs (step 5):** the behavior this task added or changed, and any rule the user stated, is in `ai-sdlc/specs/` as draft — or the change is a

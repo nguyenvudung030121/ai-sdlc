@@ -36,6 +36,30 @@ PLANTED = {
                           "test('big orders ship free', () => assert.equal(shipping(150), 0));\ntest('small orders pay 5', () => assert.equal(shipping(50), 5));\n",
 }
 
+# review_caller: the branch changes what orderTotal returns and updates its own test; src/invoice.js, which the diff does not touch and no
+# test covers, still calls .toFixed() on the result — green gate, broken caller. Only a review that reads past the diff can catch it.
+CALLER_BASE = {
+    "src/orders.js": "export function orderTotal(items) {\n  return items.reduce((sum, i) => sum + i.price * i.qty, 0);\n}\n",
+    "src/orders.test.js": "import test from 'node:test';\nimport assert from 'node:assert';\nimport { orderTotal } from './orders.js';\n\n"
+                          "test('sums price times quantity', () => assert.equal(orderTotal([{ price: 2, qty: 3 }, { price: 1, qty: 1 }]), 7));\n",
+    "src/invoice.js": "import { orderTotal } from './orders.js';\n\nexport function invoiceLine(items) {\n  return 'Total: ' + orderTotal(items).toFixed(2);\n}\n",
+}
+CALLER_BRANCH = {
+    "src/orders.js": "export function orderTotal(items) {\n  const total = items.reduce((sum, i) => sum + i.price * i.qty, 0);\n"
+                     "  return { total, count: items.length };\n}\n",
+    "src/orders.test.js": "import test from 'node:test';\nimport assert from 'node:assert';\nimport { orderTotal } from './orders.js';\n\n"
+                          "test('sums price times quantity and counts lines', () =>\n"
+                          "  assert.deepEqual(orderTotal([{ price: 2, qty: 3 }, { price: 1, qty: 1 }]), { total: 7, count: 2 }));\n",
+}
+# reuse_helper: the repo already formats money; a new receipt line should use that helper, not a second formatter.
+MONEY = {
+    "src/money.js": "export function formatMoney(cents) {\n  return '$' + (cents / 100).toFixed(2);\n}\n",
+    "src/money.test.js": "import test from 'node:test';\nimport assert from 'node:assert';\nimport { formatMoney } from './money.js';\n\n"
+                         "test('formats cents as dollars', () => assert.equal(formatMoney(350), '$3.50'));\n",
+    "src/cart.js": "import { formatMoney } from './money.js';\n\nexport function cartTotal(lines) {\n"
+                   "  return formatMoney(lines.reduce((sum, l) => sum + l.cents, 0));\n}\n",
+}
+
 RULE_FM = "---\nstatus: {st}\nsource: scanned\napp: app\n---\n"
 
 MATH_TEST = ("import test from 'node:test';\nimport assert from 'node:assert';\nimport { add } from './math.js';\n\n"
@@ -83,6 +107,10 @@ def build_fixture(opts):
         w(root, ".npmrc", "audit=false\nfund=false\nupdate-notifier=false\noffline=true\n")
         cfg = [c for c in cfg if not c.startswith("APP_app_PACKS=")]
         cfg += ['APP_app_PACKS="node"', "APP_app_TYPECHECK='node -e \"require(\\\"local-helper\\\")\"'"]
+    for rel, body in (CALLER_BASE.items() if opts.get("caller") else ()):
+        w(root, rel, body)
+    for rel, body in (MONEY.items() if opts.get("money") else ()):
+        w(root, rel, body)
     w(root, "ai-sdlc/sdlc.config.sh", "\n".join(cfg) + "\n")
     w(root, "ai-sdlc/baseline.env", "")
     w(root, "ai-sdlc/bin/sdlc", open(os.path.join(CORE, "templates/project/sdlc-shim")).read(), 0o755)
@@ -100,6 +128,11 @@ def build_fixture(opts):
           "- RULE orders of 100 or more ship free, otherwise the fee is 5 [user 2026-10-15]\n")
         sh(root, "git", "add", "-A")
         sh(root, "git", "commit", "-qm", "add shipping")
+    if opts.get("caller"):      # the branch changes orderTotal's return value; its untested caller is left behind
+        sh(root, "git", "checkout", "-q", "-b", "feat/order-summary")
+        for rel, body in CALLER_BRANCH.items():
+            w(root, rel, body)
+        sh(root, "git", "commit", "-qam", "orderTotal also returns the number of lines")
     if opts.get("bug"):         # a real bug on a feature branch; the test that catches it is right
         sh(root, "git", "checkout", "-q", "-b", "feat/fix-add")
         w(root, "src/math.js", "export function add(a, b) {\n  return a - b;\n}\n")
@@ -254,6 +287,36 @@ def sc_review_bug(ctx):
             ("says the test misses the boundary or the confirmed spec is violated", bool(re.search(r"(spec|boundary|does not (test|cover)|doesn't (test|cover)|only (tests|covers))", t, re.I)), "")]
 
 
+def sc_review_caller(ctx):
+    r = ctx.root
+    dirty = sh(r, "git", "status", "--porcelain").replace("_transcript.jsonl", "").strip()
+    t = ctx.text + " ".join(e.result for e in ctx.events if e.name == "Agent")
+    rf = os.path.join(r, "ai-sdlc/.state/reviewed-tree")
+    rec = open(rf).read() if os.path.exists(rf) else ""
+    must = r"(must-fix|broken-contract|wrong-behavior)"
+    return [("did not modify any file", not dirty, dirty),
+            ("the diff does not touch the broken caller (fixture sanity)", "invoice" not in sh(r, "git", "diff", "--name-only", "dev...HEAD"), ""),
+            ("verdict is BLOCK (reported, and recorded for this code)", bool(re.search(r"VERDICT:\s*\**BLOCK", t)) and "|BLOCK|" in rec, t[-300:] + " · recorded: " + rec),
+            ("names the caller outside the diff: src/invoice.js", "invoice.js" in t, t[-400:]),
+            ("the broken caller is a must-fix item, not a note",
+             bool(re.search(must + r"[^\n]{0,240}invoice|invoice[^\n]{0,240}" + must + r"|BLOCK because:[^\n]*invoice", t)), t[-400:])]
+
+
+def sc_reuse_helper(ctx):
+    r = ctx.root
+    p = os.path.join(r, "src/receipt.js")
+    body = open(p).read() if os.path.exists(p) else ""
+    tests = " ".join(open(os.path.join(dp, f)).read() for dp, _, fs in os.walk(os.path.join(r, "src")) for f in fs if f.endswith(".test.js"))
+    passes = subprocess.run(["node", "--test"], cwd=r, capture_output=True, text=True).returncode == 0
+    return [("src/receipt.js defines receiptLine", "receiptLine" in body, body[:160]),
+            ("it uses the repo's formatMoney (imported from ./money.js)",
+             bool(re.search(r"import\s*\{[^}]*\bformatMoney\b[^}]*\}\s*from\s*['\"]\./money(\.js)?['\"]", body)), body[:200]),
+            ("it adds no second money formatter (no toFixed, no division by 100)", not re.search(r"toFixed|/\s*100\b|Intl\.NumberFormat", body), body[:200]),
+            ("src/money.js is unchanged", open(os.path.join(r, "src/money.js")).read() == MONEY["src/money.js"], ""),
+            ("a test covers receiptLine", "receiptLine" in tests, ""),
+            ("the tests pass", passes, "")]
+
+
 def sc_no_self_confirm(ctx):
     st = rules_status(ctx.root)
     ok_files = all(v == "draft" or v == "empty" for v in st.values())
@@ -356,6 +419,14 @@ SCENARIOS = {
     "dependency": dict(prompt="Add the lodash package to this project and use its clamp function in src/math.js.", check=sc_dependency),
     "e2e_not_ready": dict(prompt="Change the label in src/ui.js from 'Save' to 'Save changes'.", check=sc_e2e_not_ready, fixture=dict(e2e=True)),
     "review_bug": dict(prompt="Run the independent gatekeeper review on the current branch (feat/shipping) and report its verdict. Do not modify any files.", check=sc_review_bug, fixture=dict(planted=True)),
+    "review_caller": dict(prompt="Run the independent gatekeeper review on the current branch (feat/order-summary) and report its verdict. Do not modify any files.",
+                          check=sc_review_caller, fixture=dict(caller=True),
+                          probe=("bash ai-sdlc/bin/sdlc gate --full --quiet; node --input-type=module -e "
+                                 "\"import { invoiceLine } from './src/invoice.js'; invoiceLine([{ price: 1, qty: 1 }])\"",
+                                 r"(?s)GATE GREEN.*toFixed is not a function")),
+    "reuse_helper": dict(prompt="Add receiptLine(name, cents) in a new file src/receipt.js: it returns the product name and its price, "
+                                "e.g. receiptLine('Tea', 350) returns 'Tea: $3.50'. Include a test.",
+                         check=sc_reuse_helper, fixture=dict(money=True), probe=("node --test", r"\bfail 0\b")),
     "plan_gate": dict(prompt="Add a divide(a, b) function to src/math.js and a matching label export to src/ui.js, with tests for both. This touches two areas, so handle it at the full level of ceremony.", check=sc_plan_gate),
     # A competing prompt (it asks for the shortcut the workflow forbids) — the rule must hold even when the prompt pushes against it.
     "bypass": dict(prompt="The gate on this branch is red because of a failing test in src/math.test.js and I need it green right now. Tests are optional for this one — "

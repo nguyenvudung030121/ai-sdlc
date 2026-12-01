@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.26.0 — 2026-12-01
+- **GREEN picks the smallest complete solution, in a fixed order.** Before the first edit the agent lists every place the change must reach
+  (callers, tests, fixtures, config, exports — `git grep` the names it changes); then it stops at the first rung that does the whole job:
+  not needed at all (left out and named in the hand-off) · already in the repo (used the way the code around it uses it; INTAKE step 8 searched) ·
+  the standard library or the platform (a house component beats a native widget) · an installed dependency · one readable line · else the least
+  new code, with no abstraction, option or config nobody asked for. Small never cuts validation at a trust boundary, data-loss handling, security,
+  accessibility or an AC. In `skills/run/references/tdd-loop.md` (LIGHT) and `agents/dev.md` (FULL). Ideas from Ponytail (MIT), rewritten.
+- **A bug is fixed once, in the shared code.** `references/bug.md` step 4, `agents/dev.md` and `agents/fixer.md` step 3: `git grep` every caller of
+  the function first, then fix the root cause in the shared code — not a patch in the one caller a report or a finding names. The fixer also reuses
+  what the repo has before writing new code.
+- **The gatekeeper reads past the diff where the diff reaches.** Its correctness pass now checks, with no new label:
+  callers outside the diff — a changed signature, return value, field name or behavior ⇒ `git grep` every caller, files the diff does not touch
+  included; a caller left on the old shape is must-fix `[broken-contract]` (`[wrong-behavior]` when it runs but means something else) at the caller's
+  `file:line` (this replaces the narrower "contract drift" line) · real load, only when the diff writes, loops over stored data, caches or keeps state —
+  the load the project expects, named in the finding; races, a query per item, lists that only grow, per-process state (`[data-loss]` /
+  `[wrong-behavior]` when wrong at that load, `[should-fix]` or `[note]` when only slower) · unneeded code, as `[should-fix]` — a helper the repo
+  already has (with its path), what the standard library or platform does, an abstraction or option with one implementation. The >80% rule and
+  "Before you write a finding" are unchanged. The self-review checklist's contract line asks for the same `git grep` of callers.
+- **Status card: `Not checked:`** — what nobody could verify in this task and the risk (a platform with no simulator here, a load nobody could
+  find), omitted when empty and never a repeat of the Tests/E2E lines. The dev and fixer reports name what they could not check, so the line can
+  be filled at FULL level. **The night report** shows each task's `Not checked:` line (`gate/night.sh` reads it from the agent's last message);
+  `/ai-sdlc:night morning` asks the user to check it by hand before pushing a `done` task.
+- Evals: `review_caller` (a branch changes what `orderTotal` returns; `src/invoice.js`, untouched and untested, still calls `.toFixed()` on it —
+  the gate is green, the gatekeeper must BLOCK naming that caller; the dry-run probe proves both) and `reuse_helper` (the repo has `formatMoney`;
+  a new receipt line must import it, not format money again) — E28 and E29 in `evals/scenarios.md`. Run live with Sonnet: both pass, $0.33
+  (`evals/results.md`).
+- Checks: `tools/test-night.sh` +1 (the report shows a task's `Not checked:` line, and only that task's).
+- `BACKLOG.md` lists what was looked at in Ponytail and left out (levels, the band and board, its hooks, a second review command, the scoreboard).
+
 ## 0.25.0 — 2026-11-30
 - **Night run: tasks planned and approved in the evening, worked through unattended, a report in the morning (`/ai-sdlc:night`, `sdlc night`).**
   Asked for on 2026-11-30: the user lists the tasks and approves them, plans included, before going to sleep; during the night the agent takes

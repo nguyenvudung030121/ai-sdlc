@@ -4,7 +4,7 @@ Night run chạy một danh sách task khi bạn không ngồi máy. Mọi câu 
 
 ## 1. Buổi tối: lập plan và duyệt
 
-1. Gõ `/ai-sdlc:night` và kể các task theo thứ tự muốn chạy.
+1. Gõ `/ai-sdlc:night` và kể các task theo thứ tự muốn chạy. Task có thể lấy từ báo cáo audit: nói "audit findings 2, 5", agent sẽ đọc các finding đó trong `ai-sdlc/audit/` và nháp mỗi finding thành một task ([audit.vi.md](audit.vi.md)).
 2. Với từng task, agent làm INTAKE ngay lúc này: đọc rules, specs và code, chọn level, gắn mỗi tiêu chí xong với một test, viết plan. Plan được ghi vào `ai-sdlc/night/plan.md`, mỗi task một mục `## <ID> <tiêu đề>`.
 3. Agent hỏi bạn **mọi câu mà ban đêm nó sẽ phải hỏi**: quy tắc nghiệp vụ còn mơ hồ, lựa chọn không có phương án tốt rõ ràng. Câu trả lời ghi vào "Decided before the night".
 4. Agent nói rõ phần nào **không làm được ban đêm**, vì hook sẽ chặn khi không có ai bấm yes: thêm dependency, nới baseline, bỏ e2e, xoá database, confirm rules hay specs. Bạn làm phần đó luôn bây giờ, hoặc chấp nhận để task bỏ phần đó và ghi lại. Nếu e2e cần server mà agent không tự bật được, bạn bật trước khi đi ngủ.

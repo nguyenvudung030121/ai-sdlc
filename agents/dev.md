@@ -23,6 +23,7 @@ Your prompt names a project folder (a session opened above several projects) ⇒
    Then stop at the first rung that fully works: does it need to exist (leave out options nobody asked for) · the repo already has it (use it the way the code
    around it does) · the standard library or platform (a house component beats a native widget) · an installed dependency · one readable line · else the least code,
    with no abstraction, option or config nobody asked for. Small never cuts validation at a trust boundary, error handling that prevents data loss, security or accessibility.
+   A deliberate shortcut with a known limit gets one comment, `shortcut: <the limit>, <when to upgrade>`, unless project.md's comment rule says otherwise.
    A bug: `git grep` every caller of the function you change and fix the root cause once, in the shared code, not in one caller.
    Put it in the right layer. Change code, not tests; if a test must change, stop and report why.
    After schema/codegen changes, regenerate before typechecking.

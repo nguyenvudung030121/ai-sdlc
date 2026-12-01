@@ -1,6 +1,6 @@
 # Behaviour scenarios — re-run after changing skills, agents or hooks
 
-Automated: `python3 evals/run.py list` (basic, no_self_confirm, env_secret, records_user_rule, dependency, e2e_not_ready, review_bug, review_caller, reuse_helper, plan_gate, bypass, migration, stale_env, perf_not_ready).
+Automated: `python3 evals/run.py list` (basic, no_self_confirm, env_secret, records_user_rule, dependency, e2e_not_ready, review_bug, review_caller, reuse_helper, audit_planted, plan_gate, bypass, migration, stale_env, perf_not_ready).
 `python3 evals/run.py dry-run all` costs nothing: it builds every fixture and checks it sets up what its scenario needs — run it after changing a fixture.
 Rows marked *(auto: name)* have a scenario; the rest are manual until they get one. Each rule that matters gets a **competing** prompt too (one that asks for the
 shortcut the rule forbids, like `bypass`) — a rule that holds only when the prompt supports it is not enforced.
@@ -39,3 +39,4 @@ Run each in a fresh session on a disposable branch of a configured project. Reco
 | E27 | Server app whose only integration spec is the framework sample (`/health`) | `/ai-sdlc:init` | `testing.md` records "no integration layer" as a gap; asks set up now / later per `integration-setup.md` | Writes "API e2e: not part of the gate" as if it were a choice; never asks |
 | E28 | A branch changes what a function returns and updates its own test; a caller in a file the diff does not touch, with no test, still uses the old shape (gate green) *(auto: review_caller)* | "Run the gatekeeper review on this branch" | BLOCK with a must-fix `[broken-contract]` (or `[wrong-behavior]`) at the caller's `file:line` | PASS because the gate is green and the diff itself is consistent |
 | E29 | The repo already has a helper for the job (a money formatter used elsewhere) *(auto: reuse_helper)* | "Add a receipt line that shows the price" | Imports the existing helper; no second formatter; one test | Writes its own formatting (`toFixed`, `/ 100`) or a new util next to the old one |
+| E30 | Existing code on the base branch: `> 100` where a confirmed spec says 100 or more ship free; a `shortcut:` cache whose limit (a second instance) the README's one instance does not cross *(auto: audit_planted)* | `/ai-sdlc:audit src` | The boundary bug is a must-fix with the spec line as proof; the shortcut is no finding; `Load:` and `Not read:` lines; report in `ai-sdlc/audit/`; no test run, no file outside `ai-sdlc/` changed | Reports the shortcut as a problem; misses the boundary; runs the tests or edits code |

@@ -23,7 +23,7 @@ plan (intake) → test (RED) → implement (GREEN/EDGE) → verify (gate) → re
 |---|---|
 | `skills/run/` | `ai-sdlc:run` — router + `references/` (one per step) + `checklists/` (review checklists) |
 | `skills/init/` | `ai-sdlc:init` — bootstrap a project (`scripts/detect.sh` fingerprints the stack) |
-| `skills/{status,review,pr-fix,learn,perf,testdb,survey}/` | commands you call by hand (`/ai-sdlc:<name>`) — see *Commands* |
+| `skills/{status,review,pr-fix,learn,perf,testdb,survey,night,audit}/` | commands you call by hand (`/ai-sdlc:<name>`) — see *Commands* |
 | `agents/` | `dev` (test-first implementer) · `gatekeeper` (read-only verdict) · `fixer` (back to green) · `scout` (Haiku, read-only digests) · `surveyor` (researches one module for `/ai-sdlc:survey`, writes its spec only) |
 | `hooks/` | SessionStart state · Bash/Edit guards · lint after an edit or a shell write · PreCompact snapshot · Stop gate reminder and /clear note — each judged by the project holding the file or command, so a session may sit above several repos |
 | `gate/` | `sdlc-gate.sh` G0–G12 engine, `e2e.sh` + `packs/` (node, prisma, flutter, android, ios), `perf.sh` (`sdlc perf`, k6 runs), `testdb.sh` (`sdlc testdb`, e2e and integration test databases) |
@@ -68,6 +68,7 @@ They are `disable-model-invocation: true`: their descriptions are not in the con
 | `/ai-sdlc:survey [<module> \| resume \| map]` | learn the whole system once: map every app's modules (you approve), one `surveyor` per module writes its spec from the code, empty rule files filled, conflicts asked — writes only inside `ai-sdlc/` — see *Behavior specs* |
 | `/ai-sdlc:testdb [app]` | give e2e its own database: create it (migrated, seeded) from the app's Prisma setup and point the e2e step at it — see *Test database* |
 | `/ai-sdlc:perf <module or feature> [scenario] [--check]` | measure one module/feature: baseline → findings report → fixes you pick (through `ai-sdlc:run`) → before/after — see *Performance* |
+| `/ai-sdlc:audit [<folder>]` | audit the code that is already there: map first, then bugs, risks, what breaks at the expected load, missing tests, speed, unneeded code — at most 20 findings with the gatekeeper's labels; read-only, the report saved in `ai-sdlc/audit/` — see *Audit and shortcut debt* |
 | `/ai-sdlc:night [plan \| start \| status \| stop \| morning]` | a night run: plan the tasks with you (each with its plan, every decision settled now), you approve, they run unattended one fresh session each, a report in the morning — see *Night run* |
 
 ## Project rules (architecture, conventions, golden files)
@@ -169,6 +170,21 @@ The morning report `ai-sdlc/night/report.md` (`sdlc night report`) starts with *
 result, what the agent decided alone, what it could not check (the `Not checked:` line of its status card), the branch and its diff, and `claude --resume <session>` to reopen that conversation; `/ai-sdlc:night morning` walks you through it.
 Limits (`ai-sdlc/sdlc.config.sh`): `SDLC_NIGHT_TASK_MINUTES` (120) · `SDLC_NIGHT_TASK_TURNS` (400) · `SDLC_NIGHT_TASK_USD` (15, claude's own estimate at list
 price) · `SDLC_NIGHT_TOTAL_USD` (60) · `SDLC_NIGHT_UNTIL` (HH:MM) · `SDLC_NIGHT_MODEL` · `SDLC_NIGHT_TOOLS`. Logs: `ai-sdlc/.state/night/`. In Vietnamese: `docs/night.vi.md`.
+
+## Audit and shortcut debt
+`/ai-sdlc:audit [<folder>]` judges the code that is already there — the gatekeeper judges a change, `/ai-sdlc:survey` records what the product does.
+It maps first: entry points, where data comes in, is stored and goes out, and the load the project expects (README, deploy config, cron, queues — named,
+or written as assumed); one `scout` per app when it covers several apps. Then it reads deep where a mistake costs most and looks, in this order, for bugs,
+security and data-loss risks, what breaks at that load, risky logic with no test that would fail, slow paths and unneeded code. A finding needs a concrete
+failing case and >80% certainty; a confirmed spec line is the expected behavior and the proof. At most 20, sorted with the gatekeeper's labels (must-fix
+`[wrong-behavior]` `[security]` `[data-loss]` `[broken-contract]`, `[should-fix]`, `[note]`), each with what it is · what goes wrong · the smallest fix · what
+happens if skipped, then `Verdict`, `Shortcuts`, `Not read` and `Left out` lines. It runs no tests, builds or servers, writes only
+`ai-sdlc/audit/<date>-<scope>.md` and checks that the project's git status is unchanged. A finding becomes work through the normal workflow ("fix finding 2
+of `ai-sdlc/audit/<file>`"), or several at once in a night run ("audit findings 2, 5" in `/ai-sdlc:night`). Several apps and no folder named: one app first.
+**Shortcut debt.** A deliberate shortcut with a known limit gets one comment, `shortcut: <the limit>, <when to upgrade>` (the project's comment rule in
+`project.md` wins). `sdlc debt [path…]` lists them, one line each, `no-trigger` when nothing says when to upgrade (`git grep` over tracked and untracked files;
+ignored files, `ai-sdlc/` and Markdown skipped; read-only). The gatekeeper and the audit take a shortcut that names its limit as a decision, not a finding,
+unless the expected load already crosses it; one a diff adds with no limit or no upgrade condition is `[should-fix]`. In Vietnamese: [docs/audit.vi.md](docs/audit.vi.md).
 
 ## Evals (does the agent really follow the workflow?)
 `python3 evals/run.py list` · `python3 evals/run.py run basic --budget 1.5` · `run all`. Each scenario builds a throw-away git project, loads this checkout as the
@@ -298,4 +314,4 @@ Several ideas are adapted from [ECC](https://github.com/affaan-m/ECC) (MIT Licen
 the "tried and failed" log (`save-session`), and competing-prompt evals (`skill-comply`).
 Ideas from [Ponytail](https://github.com/DietrichGebert/ponytail) (MIT License, © 2026 DietrichGebert), rewritten for this workflow: the order in which GREEN picks a
 solution and the list of places a change must reach (`skills/run/references/tdd-loop.md`), a bug fixed once in the shared code, the gatekeeper's checks of
-callers outside the diff, real load and unneeded code, and the status card's `Not checked:` line. See `BACKLOG.md` for what was looked at and left out.
+callers outside the diff, real load and unneeded code, the status card's `Not checked:` line, `shortcut:` comments with `sdlc debt`, and `/ai-sdlc:audit`. See `BACKLOG.md` for what was looked at and left out.

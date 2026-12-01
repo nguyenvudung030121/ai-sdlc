@@ -100,3 +100,16 @@ is unchanged. Measurement spend for this release: $2.08.
 
 Both pass ($0.33). Not run on 0.25.0, so they show the behavior holds, not that these lines caused it: Sonnet may pass them without the new text.
 Measurement spend for this release: $0.33.
+
+## 0.27.0 — /ai-sdlc:audit on planted existing code (2026-12-01)
+
+`python3 evals/run.py run audit_planted --model sonnet`: `> 100` where a confirmed spec says 100 or more ship free, and a `shortcut:` cache whose
+limit (a second instance) the README's single instance does not cross.
+
+| Run | Result | Time | Cost | What it showed |
+|---|---|---|---|---|
+| 1 | pass | 30 s | $0.14 | one tool call stopped by a hook — most likely a read of `.env` while looking for secrets ⇒ the skill now says never to open `.env*`, and the eval checks that no call hits a hook |
+| 2 | **fail** | 32 s | $0.14 | the boundary came out as a should-fix "no spec says what 100 should pay": `sdlc specs src` listed no spec, because a folder never matched a spec whose `paths:` lie inside it ⇒ `sdlc specs <folder>` (and `.`) now lists them; the dry-run probe asks per folder |
+| 3 | pass | 21 s | $0.12 | must-fix `[wrong-behavior]` with the confirmed spec line as proof; the shortcut a note, its limit not crossed; nothing run, no hook hit |
+
+Measurement spend for this release: $0.40. One run per state; run 1 passing without the spec shows a single pass proves little.

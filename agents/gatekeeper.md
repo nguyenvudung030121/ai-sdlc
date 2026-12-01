@@ -74,6 +74,8 @@ When you finish: `bash ai-sdlc/bin/sdlc review mark PASS` or `… mark BLOCK` (a
   (README, deploy or infra config, queues, cron jobs, `ai-sdlc/project.md`) and name the load you assumed in the finding. Look for a check-then-write race,
   a query per item, a list or cache that only grows, per-process state that several instances must share. Wrong at that load ⇒ must-fix (`[data-loss]` for
   lost or duplicated writes, `[wrong-behavior]` for a wrong result); only slower ⇒ `[should-fix]` when the fix is small, else a `[note]`.
+- A `shortcut: <limit>, <when to upgrade>` comment marks a deliberate shortcut: one that names its limit is a decision, not a finding — unless the load
+  the project expects already crosses that limit (then judge it as real load above). One this diff adds with no limit or no upgrade condition ⇒ `[should-fix]`.
 - Unneeded code this diff adds ⇒ `[should-fix]`: dead code · a helper the repo already has (name its path) · what the standard library or the platform
   already does · an abstraction, option or config with one implementation and no second user · a simpler way that matches the golden file.
 Report only what you are >80% sure is real, with `file:line`. Never edit code.

@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.27.0 — 2026-12-01
+- **`/ai-sdlc:audit [<folder>]`: judge the code that is already there** (called by hand, read-only). The gatekeeper judges a change and
+  `/ai-sdlc:survey` records what the product does; nothing looked for what is wrong in the existing code. The audit maps first — entry points,
+  where data comes in, is stored and goes out, the load the project expects (named with its source, or written as assumed); one `ai-sdlc:scout`
+  per app when it covers several — then reads deep where a mistake costs most and looks, in order, for bugs, security and data-loss risks, what
+  breaks at that load, risky logic with no test that would fail, slow paths and unneeded code. It reads `project.md` (a decision is no finding,
+  a broken guardrail is) and the rules and specs of its scope: a confirmed spec line is the expected behavior and the proof. A finding needs a
+  concrete failing case and >80% certainty; at most 20, sorted with the gatekeeper's labels (must-fix `[wrong-behavior]` `[security]` `[data-loss]`
+  `[broken-contract]`, `[should-fix]`, `[note]`), each with what it is · what goes wrong · the smallest fix · if skipped, then `Verdict`,
+  `Shortcuts`, `Not read` and `Left out` lines. No tests, builds or servers; the one file written is `ai-sdlc/audit/<yyyy-mm-dd>-<scope>.md`, and
+  the project's `git status` must be what it was. Several apps and no folder named: it proposes one app first. In Vietnamese: `docs/audit.vi.md`.
+- **Audit findings become night tasks**: in `/ai-sdlc:night`, "audit findings 2, 5" reads them from the newest report — Goal: the fix ·
+  Acceptance: the concrete case as a failing test · Plan: starts from the smallest fix — and INTAKE treats them like any other task.
+- **Shortcut debt: `shortcut: <the limit>, <when to upgrade>` comments and `sdlc debt [path…]`.** GREEN (`tdd-loop.md`, `dev`) and the fixer
+  mark a deliberate shortcut with a known limit with one such comment; the project's comment rule in `project.md` wins. `sdlc debt` lists them
+  one line each, `file:line` first, `no-trigger` when nothing says when to upgrade, and a count — `git grep` over tracked and untracked files,
+  only after a comment marker (`//` `#` `/*` `*` `--` `<!--`) at a line start or after a space, so "keyboard shortcut:" and strings are not debt;
+  ignored files, `ai-sdlc/` and Markdown skipped; read-only, exit 0 when there is none. The gatekeeper (and the audit) take a shortcut that names
+  its limit as a decision, not a finding, unless the expected load already crosses it; one a diff adds with no limit or no upgrade condition is
+  `[should-fix]`.
+- Evals: `audit_planted` (E30) — existing code with `> 100` where a confirmed spec says 100 or more, and a `shortcut:` cache whose limit the
+  README's single instance does not cross: the boundary must be a must-fix, the shortcut no finding, nothing run, nothing outside `ai-sdlc/` changed.
+- **`sdlc specs <folder>` lists the specs whose `paths:` lie inside that folder** (and `sdlc specs .` every researched spec). A folder used to match only a
+  spec covering the folder itself, so an audit of `src` never saw the confirmed spec for `src/orders.js` and judged a boundary bug as "no spec says"
+  (found by the live eval). Paths of files, what daily work passes, match as before.
+- The audit never opens `.env*` (a hook denies it): a secrets finding is about what is committed or hard-coded, and never quotes a value.
+- Checks: `test-gate.sh` +12 — `sdlc debt` (trigger, no-trigger, untracked file, block and XML comments, the count, what is not debt, a path, none
+  found, read-only) and `sdlc specs` for a folder, for `.`, and for a folder with no spec. The `audit_planted` dry-run probe asks per folder; the
+  live run also checks that no tool call hits a hook. Live: 3 runs, $0.40 (`evals/results.md`) — the second failed and found the folder lookup.
+
 ## 0.26.0 — 2026-12-01
 - **GREEN picks the smallest complete solution, in a fixed order.** Before the first edit the agent lists every place the change must reach
   (callers, tests, fixtures, config, exports — `git grep` the names it changes); then it stops at the first rung that does the whole job:

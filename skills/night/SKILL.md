@@ -14,7 +14,9 @@ the night: a plan good enough that the agent never needs the user.
 
 ## plan (default)
 1. `bash ai-sdlc/bin/sdlc night new` (an existing `ai-sdlc/night/plan.md` is kept: show it and ask whether to extend it or start over).
-   Collect the tasks from the user, in the order they should run.
+   Collect the tasks from the user, in the order they should run. "Audit findings 2, 5" ⇒ read those findings in the newest
+   `ai-sdlc/audit/*.md` (or the file named): each is one task — Goal: what goes wrong, fixed · Acceptance: its concrete case as a failing
+   test · Plan: starts from its smallest fix. INTAKE then treats it like any other task.
 2. For each task do **INTAKE now** (`${CLAUDE_SKILL_DIR}/../run/references/intake.md`, `…/levels.md`): `sdlc rules` and `sdlc specs` for the paths,
    read the real code, pick the level, map every acceptance criterion to a test and its layer, write the plan. FULL: the branch is
    `<prefix><TASK-ID>-<shortname>` (next free `T-NNNN`, `${CLAUDE_SKILL_DIR}/../run/references/task-folder.md`) so the night agent's task folder matches it.

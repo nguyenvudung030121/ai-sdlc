@@ -166,7 +166,7 @@ The runner, not the agent, judges each task: `done` (`sdlc ready` says yes; comm
 limit), the working tree changes under it, the agent leaves its branch, the plan changes, on `sdlc night stop`, past `SDLC_NIGHT_UNTIL` or at
 `SDLC_NIGHT_TOTAL_USD`. Your branch is checked out again at the end; nothing is pushed or merged.
 The morning report `ai-sdlc/night/report.md` (`sdlc night report`) starts with **Needs you** — tasks not done, questions left for you — then per task: the
-result, what the agent decided alone, the branch and its diff, and `claude --resume <session>` to reopen that conversation; `/ai-sdlc:night morning` walks you through it.
+result, what the agent decided alone, what it could not check (the `Not checked:` line of its status card), the branch and its diff, and `claude --resume <session>` to reopen that conversation; `/ai-sdlc:night morning` walks you through it.
 Limits (`ai-sdlc/sdlc.config.sh`): `SDLC_NIGHT_TASK_MINUTES` (120) · `SDLC_NIGHT_TASK_TURNS` (400) · `SDLC_NIGHT_TASK_USD` (15, claude's own estimate at list
 price) · `SDLC_NIGHT_TOTAL_USD` (60) · `SDLC_NIGHT_UNTIL` (HH:MM) · `SDLC_NIGHT_MODEL` · `SDLC_NIGHT_TOOLS`. Logs: `ai-sdlc/.state/night/`. In Vietnamese: `docs/night.vi.md`.
 
@@ -211,8 +211,15 @@ were such deltas, and all 14 passed). Each review is a new gatekeeper spawned in
 polling (46 loops, about 55 minutes, in the measured sessions). `SDLC_SELF_REVIEW=off` sends every change to the gatekeeper.
 The gatekeeper sorts findings by what has to happen, not by a felt severity: **must-fix** (BLOCK; labelled `[wrong-behavior]` `[security]` `[data-loss]`
 `[broken-contract]` `[weak-test]`), **should-fix** (small, inside the diff's lines — fixed in the same round as the must-fix items, never a round of its own) and **note**.
+It reads past the diff where the diff reaches: every caller of a signature, return value, field or behavior the change alters (a caller left on the old
+shape is `[broken-contract]`, even in a file the diff does not touch), and — when the diff writes, loops over stored data, caches or keeps state — the load
+the project expects (races, a query per item, lists that only grow, per-process state). Code the diff adds but does not need (a helper the repo already has,
+what the standard library does, an abstraction with one implementation) is should-fix.
 After `SDLC_REVIEW_MAX_ROUNDS` (3) BLOCKs on a branch the agent stops and hands the open items to the user. The agent ends every stop with a status card
-(tests, review, e2e, decisions, open items, what it needs from the user).
+(tests, review, e2e, decisions, open items, what nobody could check and its risk, what it needs from the user).
+While building, the code itself is kept small: GREEN first lists every place the change must reach (callers, tests, fixtures, config, exports), then stops at
+the first rung that does the job — not needed · already in the repo · standard library or platform · an installed dependency · one readable line · the least
+new code — and never cuts validation, data-loss handling, security or accessibility. A bug is fixed once, in the shared code, after a grep of every caller.
 **Done = `sdlc ready`:** a green `gate --full` and a review on exactly this code (it reads state, runs nothing). The pre-push hook and `bb create-pr` ask it,
 so unverified or unreviewed code is not pushed by an agent; a committed tree counts even when later edits sit uncommitted.
 RECORD writes specs only when the user stated a rule or the task changed product behavior; EDGE tests cover branches with business meaning, not every `if`.
@@ -288,4 +295,7 @@ Write `gate/packs/<name>.sh` with `pack_<name>_env <app> <dir>` (and optional `p
 ## Credits
 Several ideas are adapted from [ECC](https://github.com/affaan-m/ECC) (MIT License, © 2026 Affaan Mustafa): the gatekeeper's finding rules and false-positive list
 (`code-reviewer`), security checklist items (`security-reviewer`, `security-review`), the bug path (`orch-fix-defect`), `/ai-sdlc:learn` (`learn-eval`),
-the "tried and failed" log (`save-session`), and competing-prompt evals (`skill-comply`). See `BACKLOG.md` for what was looked at and left out.
+the "tried and failed" log (`save-session`), and competing-prompt evals (`skill-comply`).
+Ideas from [Ponytail](https://github.com/DietrichGebert/ponytail) (MIT License, © 2026 DietrichGebert), rewritten for this workflow: the order in which GREEN picks a
+solution and the list of places a change must reach (`skills/run/references/tdd-loop.md`), a bug fixed once in the shared code, the gatekeeper's checks of
+callers outside the diff, real load and unneeded code, and the status card's `Not checked:` line. See `BACKLOG.md` for what was looked at and left out.

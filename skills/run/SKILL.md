@@ -46,14 +46,18 @@ PR or merge (the hooks deny them); commit when `sdlc ready` says yes. The runner
 
 ```
 <✅ DONE | ⏸ NEEDS YOU | ⛔ BLOCKED>  <branch>
-Tests:     <whole suite | related tests> — <why, from the G5 line> · <passed / failing>
-Review:    <gatekeeper | self> <PASS | BLOCK> · round <n>/3 · <n> must-fix · <n> should-fix (<n> fixed) · <n> note
-E2E:       <PASS | KNOWNRED | WAIVED | NOSPEC | NA | …>
-Decisions: <this branch's `sdlc log` lines, or none>
-Open:      <label> file:line — problem        (must-fix and should-fix left; omit when empty)
-Needs you: <the one question, with the options>   (only when stopped for the user)
+Tests:       <whole suite | related tests> — <why, from the G5 line> · <passed / failing>
+Review:      <gatekeeper | self> <PASS | BLOCK> · round <n>/3 · <n> must-fix · <n> should-fix (<n> fixed) · <n> note
+E2E:         <PASS | KNOWNRED | WAIVED | NOSPEC | NA | …>
+Decisions:   <this branch's `sdlc log` lines, or none>
+Open:        <label> file:line — problem        (must-fix and should-fix left; omit when empty)
+Not checked: <what nobody verified, and the risk>   (omit when empty)
+Needs you:   <the one question, with the options>   (only when stopped for the user)
 SDLC_RESULT: DONE <branch> <commit> | NEEDS_HUMAN <reason> <why> | BLOCKED step=<n> <why>
 ```
+`Not checked:` names what this task could not verify and what may break because of it — e.g. `iOS build (no simulator here) — the new
+permission prompt may not show` · `the load the project expects (none found in the repo) — assumed one user`. Take it from your own work, the
+dev and fixer reports, and the load a gatekeeper finding says it assumed. It does not repeat the Tests and E2E lines: a skipped suite or a waived e2e is already there.
 Labels are the gatekeeper's (`[wrong-behavior]` `[security]` `[data-loss]` `[broken-contract]` `[weak-test]` `[should-fix]` `[note]`) — never a severity of your own.
 `NEEDS_HUMAN` reasons: `review-limit` · `decision` (a business rule, a must-fix won't-fix, accepting a should-fix) · `e2e-not-ready` · `gate-red` (debt only the user can accept) · `confirm` (rules/specs).
 Write the card in the user's reply language; keep the labels as they are.

@@ -44,4 +44,4 @@ current one; `--now` ends the current one too — its work is kept as a WIP comm
    task says why. Record each answer: `sdlc log user "<what>" "<answer>"` on that task's branch.
 3. To change a task's work: `git checkout <its branch>`, then the `ai-sdlc:run` workflow as usual (the agent's own choices are in
    `sdlc log`; `claude --resume <session>` from the report reopens that night's conversation). A `done` task is verified and reviewed:
-   the user pushes it and opens the PR.
+   the user pushes it and opens the PR — after checking by hand what its `Not checked:` line names, when it has one.

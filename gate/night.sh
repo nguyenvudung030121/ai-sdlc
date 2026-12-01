@@ -72,8 +72,8 @@ preflight() { # → 0 when a run may start; prints each problem
 }
 
 # ── what claude -p said: its result JSON ──
-read_result() { # <json file> → reason|is_error|turns|cost|session|denials|SDLC_RESULT line|first line of the text
-  python3 - "$1" <<'PY' 2>/dev/null || echo "no-result|1|0|0.00||0||"
+read_result() { # <json file> → reason|is_error|turns|cost|session|denials|SDLC_RESULT line|Not checked line|first line of the text
+  python3 - "$1" <<'PY' 2>/dev/null || echo "no-result|1|0|0.00||0|||"
 import json, sys
 try:
     d = json.load(open(sys.argv[1]))
@@ -83,14 +83,16 @@ if isinstance(d, list):
     d = next((x for x in reversed(d) if isinstance(x, dict) and x.get("type") == "result"), {})
 text = str(d.get("result") or "")
 said = [l.strip()[len("SDLC_RESULT:"):].strip() for l in text.splitlines() if l.strip().startswith("SDLC_RESULT:")]
+unchecked = [l.strip()[len("Not checked:"):].strip() for l in text.splitlines() if l.strip().startswith("Not checked:")]
 first = next((l.strip() for l in text.splitlines() if l.strip()), "")
 clean = lambda s: str(s).replace("|", "/").replace("\n", " ")[:200]
 print("|".join([clean(d.get("terminal_reason") or ("no-result" if not d else "")), "1" if d.get("is_error") or not d else "0",
                 str(d.get("num_turns") or 0), "%.2f" % float(d.get("total_cost_usd") or 0), clean(d.get("session_id") or ""),
-                str(len(d.get("permission_denials") or [])), clean(said[-1] if said else ""), clean(first)]))
+                str(len(d.get("permission_denials") or [])), clean(said[-1] if said else ""),
+                clean(unchecked[-1] if unchecked else ""), clean(first)]))
 PY
 }
-record() { # id status branch commit cost turns minutes session note said
+record() { # id status branch commit cost turns minutes session note said unchecked
   local a; a="$1"; shift
   for x in "$@"; do a="$a|$(printf '%s' "$x" | tr '|\n' '/ ')"; done
   printf '%s\n' "$a" >> "$RD/results"
@@ -121,7 +123,7 @@ EOF
 }
 
 run_task() { # <id> — sets TASK_COST, and HALT_NIGHT when the night must end
-  local id="$1" title branch note="" secs t0 ec mins reason iserr turns cost sid denials said text status="" commit why
+  local id="$1" title branch note="" secs t0 ec mins reason iserr turns cost sid denials said unchecked text status="" commit why
   TASK_COST=0; HALT_NIGHT=""
   title="$(task_title "$id")"; branch="$(task_branch "$id")"
   printf '%s|%s|%s\n' "$id" "$(date +%s)" "$title" > "$ST/task"
@@ -157,13 +159,13 @@ run_task() { # <id> — sets TASK_COST, and HALT_NIGHT when the night must end
   kill -TERM -- "-$WPID" 2>/dev/null; wait "$WPID" 2>/dev/null
   CPID=""; rm -f "$ST/claude.pid"
   mins=$(( ($(date +%s) - t0 + 59) / 60 ))
-  IFS='|' read -r reason iserr turns cost sid denials said text <<< "$(read_result "$RD/$id.json")"
+  IFS='|' read -r reason iserr turns cost sid denials said unchecked text <<< "$(read_result "$RD/$id.json")"
   TASK_COST="${cost:-0}"
   bash "$SDLC" e2e down >/dev/null 2>&1   # servers the agent started for e2e (sdlc e2e up) do not outlive its task
 
   if [ "$(git rev-parse --abbrev-ref HEAD)" != "$branch" ]; then
     HALT_NIGHT="the agent left $branch for $(git rev-parse --abbrev-ref HEAD); the working tree is as it left it"
-    record "$id" failed "$branch" "" "$cost" "$turns" "$mins" "$sid" "$HALT_NIGHT" "$said"; return
+    record "$id" failed "$branch" "" "$cost" "$turns" "$mins" "$sid" "$HALT_NIGHT" "$said" "$unchecked"; return
   fi
   if [ -f "$RD/$id.timeout" ]; then status=stopped; note="time limit: ${SDLC_NIGHT_TASK_MINUTES:-120} min (SDLC_NIGHT_TASK_MINUTES)"
   elif [ -f "$ST/stop" ] && [ "$ec" -ge 128 ]; then status=stopped; note="stopped by the user (night stop --now)"
@@ -186,7 +188,7 @@ run_task() { # <id> — sets TASK_COST, and HALT_NIGHT when the night must end
     else
       git commit -q --no-verify -m "night $id: WIP, not ready - $title" >/dev/null 2>&1 || {
         HALT_NIGHT="could not commit the work of $id; the working tree is as the agent left it"
-        record "$id" failed "$branch" "" "$cost" "$turns" "$mins" "$sid" "$HALT_NIGHT" "$said"; return; }
+        record "$id" failed "$branch" "" "$cost" "$turns" "$mins" "$sid" "$HALT_NIGHT" "$said" "$unchecked"; return; }
       note="${note:+$note; }work kept as a WIP commit"
     fi
   fi
@@ -199,7 +201,7 @@ run_task() { # <id> — sets TASK_COST, and HALT_NIGHT when the night must end
       note="${note:+$note; }${why:-sdlc ready says no}"
     fi
   fi
-  record "$id" "$status" "$branch" "$commit" "$cost" "$turns" "$mins" "$sid" "$note" "$said"
+  record "$id" "$status" "$branch" "$commit" "$cost" "$turns" "$mins" "$sid" "$note" "$said" "$unchecked"
   echo "   $status · $mins min · \$$cost${note:+ · $note}"
 }
 
@@ -207,7 +209,7 @@ decisions_of() { # <branch> <agent|ask> → this run's log lines for that branch
   awk -F'|' -v b="$1" -v w="$2" -v s="$START_TS" '$2 == b && $3 == w && $1 >= s { printf "  - %s%s\n", $4, ($5 != "" ? " — " $5 : "") }' ai-sdlc/decisions.log 2>/dev/null
 }
 write_report() {
-  local f="$RD/report.md" ended counts id st br cm cost turns mins sid note said asks agent n=0 stat
+  local f="$RD/report.md" ended counts id st br cm cost turns mins sid note said unchecked asks agent n=0 stat
   ended="$(date '+%Y-%m-%d %H:%M')"
   counts="$(awk -F'|' '{ n[$2]++ } END { for (s in n) printf "%s%d %s", (c++ ? " · " : ""), n[s], s }' "$RD/results")"
   {
@@ -216,20 +218,21 @@ write_report() {
     printf -- '- Plan as approved: `%s/plan.md` · logs: `%s/`\n' "$RD" "$RD"
     [ -n "$HALT" ] && printf -- '- Ended early: %s\n' "$HALT"
     printf '\n## Needs you\n\n'
-    while IFS='|' read -r id st br cm cost turns mins sid note said; do
+    while IFS='|' read -r id st br cm cost turns mins sid note said unchecked; do
       asks="$(decisions_of "$br" ask)"
       case "$st" in done|no-change|skipped) ;; *) printf -- '- **%s** %s: %s\n' "$id" "$st" "$note"; n=$((n + 1)) ;; esac
       [ -n "$asks" ] && { printf -- '- **%s** decide:\n%s\n' "$id" "$asks"; n=$((n + 1)); }
     done < "$RD/results"
     [ "$n" = 0 ] && printf 'Nothing.\n'
     printf '\n| Task | Result | Branch | Commit | Min | Cost | Turns |\n|---|---|---|---|---|---|---|\n'
-    while IFS='|' read -r id st br cm cost turns mins sid note said; do
+    while IFS='|' read -r id st br cm cost turns mins sid note said unchecked; do
       printf '| %s | %s | %s | %s | %s | $%s | %s |\n' "$id" "$st" "$br" "${cm:--}" "$mins" "$cost" "$turns"
     done < "$RD/results"
-    while IFS='|' read -r id st br cm cost turns mins sid note said; do
+    while IFS='|' read -r id st br cm cost turns mins sid note said unchecked; do
       printf '\n## %s %s\n\n' "$id" "$(task_title "$id")"
       printf -- '- Result: **%s**%s\n' "$st" "${note:+ · $note}"
       [ -n "$said" ] && printf -- '- Agent: %s\n' "$said"
+      [ -n "$unchecked" ] && printf -- '- Not checked: %s\n' "$unchecked"
       [ "$st" = skipped ] && continue
       agent="$(decisions_of "$br" agent)"; asks="$(decisions_of "$br" ask)"
       [ -n "$agent" ] && printf -- '- Decided alone:\n%s\n' "$agent"
@@ -295,7 +298,7 @@ cmd_start() {
 }
 
 cmd_status() {
-  local pid cur id t title st br cm cost turns mins sid note said
+  local pid cur id t title st br cm cost turns mins sid note said unchecked
   if pid="$(running_pid)"; then
     IFS='|' read -r id t title < "$ST/task" 2>/dev/null
     echo "running (pid $pid)${id:+ · on $id $title since $(date -r "$t" '+%H:%M' 2>/dev/null || date -d "@$t" '+%H:%M' 2>/dev/null)}$([ -f "$ST/stop" ] && echo ' · stop requested')"
@@ -303,7 +306,7 @@ cmd_status() {
   cur="$(cat "$ST/current" 2>/dev/null)"
   [ -n "$cur" ] && [ -f "$ST/runs/$cur/results" ] || { echo "no run yet"; exit 0; }
   echo "run $cur:"
-  while IFS='|' read -r id st br cm cost turns mins sid note said; do
+  while IFS='|' read -r id st br cm cost turns mins sid note said unchecked; do
     printf '  %-8s %-10s %-36s %4s min  $%-6s %s\n' "$id" "$st" "$br" "$mins" "$cost" "$note"
   done < "$ST/runs/$cur/results"
   [ -z "$pid" ] && [ -f "$REPORT" ] && echo "report: $REPORT"

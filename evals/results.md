@@ -88,3 +88,15 @@ Behaviour evals on 0.13.0: `review_bug` (the gatekeeper still blocks the planted
 Reading it: the discount diff is ~16 source lines in one file, so it gets a self-review; per LIGHT task the workflow now costs ≈ $0.15 and 47 s instead of
 $0.215 and 58 s (−30 % cost, −19 % time, −35 % output tokens) with the same hidden-test result. Larger or risky diffs still go to the gatekeeper — their cost
 is unchanged. Measurement spend for this release: $2.08.
+
+## 0.26.0 — callers outside the diff, reuse before new code (2026-12-01)
+
+`python3 evals/run.py run review_caller reuse_helper --model sonnet`, one run each.
+
+| Scenario | Result | Time | Cost | Tool calls |
+|---|---|---|---|---|
+| `review_caller` — `orderTotal` now returns an object; untouched, untested `src/invoice.js` still calls `.toFixed()` (gate green) | BLOCK naming `src/invoice.js` as must-fix | 36 s | $0.16 | 7 |
+| `reuse_helper` — the repo has `formatMoney`; add a receipt line with a price | imports `formatMoney`, no second formatter, test added | 35 s | $0.17 | 14 |
+
+Both pass ($0.33). Not run on 0.25.0, so they show the behavior holds, not that these lines caused it: Sonnet may pass them without the new text.
+Measurement spend for this release: $0.33.

@@ -9,7 +9,16 @@ App without a test runner ⇒ say "no test gate for <app>" explicitly; never wri
 
 Run **only the test file(s) you wrote or changed** while building (e.g. `node --test <file>`, `npx jest <file>`, `npx vitest run <file>`, `flutter test <file>`). The tests related to the change run once, in the gate.
 
-**GREEN.** Smallest change that turns the tests green, in the right layer, shaped like the golden file for that kind of code (`sdlc rules`). Change code, not tests; if a test must
+**GREEN.** Before the first edit, list every place the change must reach: callers, tests, fixtures, config, exports (`git grep` the names you change).
+That list is the scope; features nobody asked for are not. Then stop at the first rung that fully does the job:
+1. Does it need to exist? Leave out options and flexibility nobody asked for; name them in one line in the hand-off.
+2. The repo already has it (a helper, component, service or pattern — INTAKE step 8 searched): use it the way the code around it does.
+3. The standard library or a platform feature — unless the project has its own: a house component beats a native widget.
+4. A dependency already installed. Never a new one for a few lines (a new one needs the user's OK anyway).
+5. One line a reader gets at a glance.
+6. Otherwise the least code that works: no abstraction, wrapper, option or config nobody asked for.
+Small never cuts validation at a trust boundary, error handling that prevents data loss, security, accessibility, or anything an AC asks for.
+A bug: `references/bug.md` step 4. Put it in the right layer, shaped like the golden file for that kind of code (`sdlc rules`). Change code, not tests; if a test must
 change, intake was wrong — go back, note why. After schema/codegen changes, regenerate before typechecking
 (stale generated code produces fake type errors).
 

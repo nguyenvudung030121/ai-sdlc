@@ -83,6 +83,8 @@ echo "export const b = 2" > src/b.js
 bash "$SDLC" log agent "named it b" "matches a.js"
 bash "$SDLC" log ask "add left-pad as a dependency?" "padded by hand"
 EOF
+printf '{"type":"result","subtype":"success","is_error":false,"num_turns":9,"total_cost_usd":0.75,"session_id":"s-N2","terminal_reason":"completed","permission_denials":[],"result":"%s"}\n' \
+  'not ready\nNot checked: iOS build (no simulator here) - the prompt may not show\nSDLC_RESULT: NEEDS_HUMAN decision left-pad' > "$FAKE/N2.json"
 CLAUDECODE=1 night run
 check "a run with a task not done exits 1" "$( [ "$ec" = 1 ]; echo $?)" "$out"
 r="$(results)"
@@ -102,6 +104,8 @@ rep="$(cat ai-sdlc/night/report.md)"
 check "the report starts with what needs the user" "$( has "$rep" '^## Needs you' && has "$rep" '\*\*N2\*\* not-ready' && has "$rep" 'add left-pad as a dependency\? — padded by hand'; echo $?)" "$rep"
 check "the report lists what the agent decided alone" "$( has "$rep" 'Decided alone:' && has "$rep" 'named it b — matches a\.js'; echo $?)" "$rep"
 check "the report gives the conversation to resume and the agent's last line" "$( has "$rep" 'claude --resume s-N1' && has "$rep" 'Agent: DONE feat/x abc'; echo $?)" "$rep"
+check "the report shows what the agent could not check, only where it said so" "$( has "$rep" '^- Not checked: iOS build \(no simulator here\) - the prompt may not show$' && [ "$(printf '%s\n' "$rep" | grep -c 'Not checked:')" = 1 ] \
+  && [ "$(printf '%s\n' "$rep" | sed -n '/^## N2 /,$p' | grep -c 'Not checked:')" = 1 ]; echo $?)" "$rep"
 night status
 check "status after the run: not running, the results" "$( has "$out" '^not running' && has "$out" 'N1 +done'; echo $?)" "$out"
 night report; check "report prints the last report" "$( has "$out" '^# Night run '; echo $?)"

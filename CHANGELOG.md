@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.28.1 — 2026-12-01
+- **`tools/ai-sdlc-sync.sh`: two Claude Code accounts on one machine, switching mid-task when one runs out of usage.** Asked for on
+  2026-12-01. `ai-sdlc-sync switch [--to <account>] [--force] [dir]` copies the project's newest conversation (`<config>/projects/<path with
+  every non-alphanumeric as ->/<id>.jsonl` and its `<id>/` folder of subagents and tool results) into the other account — by default from the
+  account whose copy is newest — and prints `cd <project> && claude2 --resume <id>`; it never overwrites a newer copy of that conversation
+  unless `--force`, and notes when the accounts run different ai-sdlc versions. A resume in the other account was checked with a real
+  conversation before this was built. `ai-sdlc-sync` (update) pulls the core clone (only on `main` with no uncommitted change) and, for each
+  account, refreshes the marketplace and installs or updates the plugin at user scope; `ai-sdlc-sync status` shows each account's marketplace
+  and plugin, local installs left over, and each project's core. Accounts and paths come from `AI_SDLC_ACC1/2`, `AI_SDLC_ACC1/2_CMD`,
+  `AI_SDLC_CORE`, `AI_SDLC_PROJECTS` (defaults: `~/.claude` as `claude`, `~/.claude-acc2` as `claude2`, the repo holding the script, its parent).
+  Guide in Vietnamese: `docs/two-accounts.vi.md`; linked from `docs/commands.vi.md`, `docs/update.vi.md` and the README.
+- Checks: `test-gate.sh` +7 for `switch` (two fake config dirs: newest conversation and its folder, the resume command, a newer copy kept,
+  the default direction, no conversation); `tools/lint-shell.sh` now also checks `tools/*.sh`.
+
 ## 0.28.0 — 2026-12-01
 - **The agent offers an audit at the start of a task — only when it can matter.** Asked for on 2026-12-01: when a task starts, ask the user
   whether to run `/ai-sdlc:audit` first. At INTAKE of a **FULL task or a bug fix** (never a LIGHT feature or MICRO), after rules and specs and

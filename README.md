@@ -56,6 +56,9 @@ did not go up, whose manifests disagree, or whose `CHANGELOG.md` does not start 
 Every version that reaches `main` keeps a branch `version/<x.y.z>` and a release `v<x.y.z>` with its CHANGELOG section (`.github/workflows/version-branch.yml`,
 at the first `main` commit with that version; never moved), so older versions stay available after later releases.
 **Getting a new version into projects** (core and plugin, by hand or auto-update from GitHub): [docs/update.vi.md](docs/update.vi.md).
+**Two Claude Code accounts on one machine** (switch mid-task when one runs out): `tools/ai-sdlc-sync.sh` keeps both on the same version
+(user-scope installs) and `ai-sdlc-sync switch` copies a project's newest conversation into the other account to `--resume` there —
+[docs/two-accounts.vi.md](docs/two-accounts.vi.md).
 
 ## Commands (called by hand, never by the model)
 They are `disable-model-invocation: true`: their descriptions are not in the context and they add no step to the pipeline — use them when you want them.

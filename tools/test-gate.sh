@@ -1148,4 +1148,17 @@ out="$(bash "$CORE/bin/sdlc" debt docs 2>&1)"; ec=$?
 check "debt: nothing found is a clean exit" 0 '^No shortcut: comments\.$' "$ec" "$out"
 check "debt changes nothing" 0 '^same$' 0 "$( [ "$(git status --porcelain)" = "$before" ] && echo same)"
 
+# ── docs/commands.vi.md names every sdlc command and every /ai-sdlc command: a new one fails here until it is documented ──
+docs_missing() { # <doc> → the commands of bin/sdlc's dispatcher and the skills the doc does not name
+  local c s miss=""
+  for c in $(grep -E '^  [a-z][a-z-]*\)' "$CORE/bin/sdlc" | sed 's/).*//' | tr -d ' '); do
+    grep -qE "\`(sdlc )?${c}[ \`]" "$1" || miss="$miss ${c}"
+  done
+  for s in "$CORE"/skills/*/; do s="$(basename "$s")"; grep -qF "/ai-sdlc:${s}" "$1" || miss="$miss /ai-sdlc:${s}"; done
+  printf '%s\n' "${miss:-none}"
+}
+check "docs/commands.vi.md names every sdlc command and every /ai-sdlc command" 0 '^none$' 0 "$(docs_missing "$CORE/docs/commands.vi.md")"
+grep -vE '`debt |/ai-sdlc:audit' "$CORE/docs/commands.vi.md" > "$T/commands-missing.md"
+check "the docs check names what a doc leaves out" 0 '^ debt /ai-sdlc:audit$' 0 "$(docs_missing "$T/commands-missing.md")"
+
 exit $rc

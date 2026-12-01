@@ -11,7 +11,7 @@
       "name": "ai-sdlc",
       "source": "./",
       "description": "Agentic SDLC workflow: router skill, project bootstrap, on-demand status/review/pr-fix/learn commands, dev/gatekeeper/fixer/scout agents, ratchet gate engine with stack packs, and safety hooks.",
-      "version": "0.27.0",
+      "version": "0.27.1",
       "category": "workflow"
     }
   ]

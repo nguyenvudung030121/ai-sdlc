@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.27.1 — 2026-12-01
+- **`docs/commands.vi.md`: every command in one place, in Vietnamese.** Each `/ai-sdlc:` command and each `sdlc` command (with its subcommands and
+  flags): what it does, when to use it, who runs it — the agent in the workflow, you, or you with a yes in the hook's prompt — and what it writes
+  (read-only, `ai-sdlc/.state/`, or which files). It ends with what needs your yes and what the hooks deny to agents. Until now the commands were
+  spread over `sdlc help` (English, one line each), the README and the per-feature guides. Linked from the README's *Commands*.
+- Check: `test-gate.sh` +2 — every command of `bin/sdlc`'s dispatcher and every skill must be named in `docs/commands.vi.md` (a new one fails until
+  it is documented), and the check names what a doc leaves out. `CLAUDE.md` says so under *Docs*.
+
 ## 0.27.0 — 2026-12-01
 - **`/ai-sdlc:audit [<folder>]`: judge the code that is already there** (called by hand, read-only). The gatekeeper judges a change and
   `/ai-sdlc:survey` records what the product does; nothing looked for what is wrong in the existing code. The audit maps first — entry points,

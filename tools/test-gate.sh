@@ -1231,4 +1231,41 @@ check "docs/commands.vi.md names every sdlc command and every /ai-sdlc command" 
 sed -E 's/`(sdlc )?debt([ `])/`XXXX\2/g; s#/ai-sdlc:audit#/ai-sdlc:XXXX#g' "$CORE/docs/commands.vi.md" > "$T/commands-missing.md"   # names two away
 check "the docs check names what a doc leaves out" 0 '^ debt /ai-sdlc:audit$' 0 "$(docs_missing "$T/commands-missing.md")"
 
+# ── Antigravity & Gemini CLI parity: sdlc preflight, host-setup, and multi-host doctor ────────────────────────────
+H2="$T/hosts" && mkdir -p "$H2/ai-sdlc" "$H2/src" && cd "$H2" && git init -q -b main . && git config user.email t@t && git config user.name t
+cat > ai-sdlc/sdlc.config.sh <<'CFG'
+SDLC_BASE_BRANCH=main
+SDLC_PROTECTED_BRANCHES="main"
+SDLC_BRANCH_PREFIX=feat/
+SDLC_APPS="app"
+APP_app_DIR=.
+APP_app_SRC_RE='\.js$'
+CFG
+echo "export const x = 1;" > src/x.js && git add -A && git commit -qm base
+bash "$CORE/bin/sdlc" rules scaffold >/dev/null && bash "$CORE/bin/sdlc" specs scaffold >/dev/null
+sed -i.bak 's/^status: empty/status: draft/' ai-sdlc/rules/app/conventions.md && rm -f ai-sdlc/rules/app/conventions.md.bak
+out="$(bash "$CORE/bin/sdlc" preflight src/x.js 2>&1)"; ec=$?
+check "preflight blocks on a protected branch" 1 "BLOCKED: on protected branch 'main'" "$ec" "$out"
+out="$(bash "$CORE/bin/sdlc" preflight --allow-protected src/x.js 2>&1)"; ec=$?
+check "preflight --allow-protected inspects without blocking" 0 'branch: +main \(protected — read-only allowed\)' "$ec" "$out"
+git checkout -qb feat/host-check
+out="$(bash "$CORE/bin/sdlc" preflight src/x.js 2>&1)"; ec=$?
+check "preflight on a feature branch reports G0, rules and specs" 0 'G0: +ok' "$ec" "$out"
+check "preflight lists applicable rules and records rules-read" 0 'ai-sdlc/rules/app/conventions\.md +\[draft\]' "$ec" "$out"
+check "preflight creates the rules-read marker for the branch" 0 '^ok$' 0 "$( [ -f ai-sdlc/.state/rules-read.feat_host-check ] && echo ok )"
+out="$(bash "$CORE/bin/sdlc" host-setup --check 2>&1)"; ec=$?
+check "host-setup --check reports missing before setup" 1 '^missing$' "$ec" "$out"
+out="$(bash "$CORE/bin/sdlc" host-setup 2>&1)"; ec=$?
+check "host-setup writes Antigravity rule, workflows, and ignore files" 0 'wrote \.agent/rules/ai-sdlc\.md' "$ec" "$out"
+out="$(bash "$CORE/bin/sdlc" host-setup --check 2>&1)"; ec=$?
+check "host-setup --check passes after setup" 0 '^ok$' "$ec" "$out"
+check "host-setup excludes .agent/ and ignore files in .git/info/exclude" 0 '^ok$' 0 \
+  "$( git check-ignore -q .agent/rules/ai-sdlc.md && git check-ignore -q .antigravityignore && git check-ignore -q .geminiignore && echo ok )"
+mkdir -p "$T/agy/ai-sdlc" "$T/gem/ai-sdlc"
+cp "$CORE/plugin.json" "$T/agy/ai-sdlc/plugin.json"
+printf '{"name": "ai-sdlc", "version": "0.0.1"}\n' > "$T/gem/ai-sdlc/gemini-extension.json"
+out="$(AGY_CONFIG_DIR="$T/agy" GEMINI_EXTENSIONS_DIR="$T/gem" bash "$CORE/bin/sdlc" doctor 2>&1)"; ec=$?
+check "doctor shows Antigravity plugin matching core" 0 'antigravity: ai-sdlc .* · same as the core' "$ec" "$out"
+check "doctor flags an outdated Gemini CLI extension" 0 'gemini-cli: +ai-sdlc 0\.0\.1 · ≠ core .*gemini extensions link' "$ec" "$out"
+
 exit $rc

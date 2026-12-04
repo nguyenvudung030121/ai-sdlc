@@ -15,7 +15,7 @@ and follow its first word. The command decides mechanically; do not ask in any o
 | `offer <scope> — …` | none of the above | ask the user (below) |
 
 ## offer ⇒ one question
-AskUserQuestion, three options, the scope from the command (a wider or narrower folder only if the user says so):
+AskUserQuestion / `ask_question`, three options, the scope from the command (a wider or narrower folder only if the user says so):
 1. **Audit `<scope>` first** — read-only, a few minutes; findings in the code this task touches can join the task.
 2. **Skip this time** — not asked again on this branch.
 3. **Don't offer it in this project** — writes `SDLC_AUDIT_OFFER=off` into `ai-sdlc/sdlc.config.sh`.
@@ -23,7 +23,7 @@ AskUserQuestion, three options, the scope from the command (a wider or narrower 
 Log the answer before anything else — it is what keeps a resumed task from asking twice:
 `bash ai-sdlc/bin/sdlc log user "audit offer: <audit|skip|off> <scope>" "<the user's words, if any>"`.
 - **Skip** ⇒ go on with INTAKE. **Off** ⇒ append the line to the config, go on.
-- **Audit** ⇒ read `${CLAUDE_SKILL_DIR}/../audit/SKILL.md` and do it for `<scope>` (its report goes to `ai-sdlc/audit/`); leave out its last
+- **Audit** ⇒ read `../../audit/SKILL.md` (`$SDLC_CORE/skills/audit/SKILL.md` or `${CLAUDE_SKILL_DIR}/../audit/SKILL.md`) and do it for `<scope>` (its report goes to `ai-sdlc/audit/`); leave out its last
   step's advice on turning findings into work — come back here instead, to *Findings*.
 
 ## report ⇒ findings already there
@@ -36,7 +36,7 @@ task changes: fold it in?" "left as it is"`.
 
 ## Findings
 - **In the files this task touches** ⇒ list them (number · label · `file:line` · one line) and ask which to fold into this task
-  (AskUserQuestion, multiSelect; recommend every must-fix — the task builds on that code). Each folded finding is one more AC: its concrete case
+  (AskUserQuestion / `ask_question`, multiSelect; recommend every must-fix — the task builds on that code). Each folded finding is one more AC: its concrete case
   is the RED test, its smallest fix the start of GREEN. Folding may lift the level (`references/levels.md`: a second surface, a risk class) —
   say so. Log it: `sdlc log user "audit findings folded: <numbers>" "<report file>"`.
 - **Elsewhere** ⇒ one line: "<n> findings outside this task stay in `<report>` — `/ai-sdlc:night` with 'audit findings …', or later tasks".

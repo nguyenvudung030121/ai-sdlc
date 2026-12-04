@@ -1,0 +1,5 @@
+description = "Run an independent gatekeeper review on the current branch"
+prompt = """
+Read and follow the AI-SDLC skill `skills/review/SKILL.md` from the installed `ai-sdlc` extension (or `$SDLC_CORE/skills/review/SKILL.md` from `ai-sdlc/sdlc.config.sh` when present).
+Arguments from user: {{args}}
+"""

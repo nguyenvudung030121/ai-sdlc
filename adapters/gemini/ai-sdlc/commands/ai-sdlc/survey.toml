@@ -1,0 +1,5 @@
+description = "Map modules and write behavior specs from the running code"
+prompt = """
+Read and follow the AI-SDLC skill `skills/survey/SKILL.md` from the installed `ai-sdlc` extension (or `$SDLC_CORE/skills/survey/SKILL.md` from `ai-sdlc/sdlc.config.sh` when present).
+Arguments from user: {{args}}
+"""

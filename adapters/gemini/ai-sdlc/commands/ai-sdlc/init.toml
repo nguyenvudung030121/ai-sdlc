@@ -1,0 +1,5 @@
+description = "Bootstrap the AI-SDLC workflow in a repository"
+prompt = """
+Read and follow the AI-SDLC skill `skills/init/SKILL.md` from the installed `ai-sdlc` extension (or `$SDLC_CORE/skills/init/SKILL.md` from `ai-sdlc/sdlc.config.sh` when present).
+Arguments from user: {{args}}
+"""

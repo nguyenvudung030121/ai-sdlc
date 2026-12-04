@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.30.0 — 2026-12-04
+- **Dual-host parity for Gemini CLI and Antigravity IDE alongside Claude Code (primary, unchanged).** All three environments share the same
+  core scripts (`bin/sdlc`, `gate/`, `pr/`), skills, agents, checklists and per-project `ai-sdlc/` state (`baseline.env`, `.state/`, `rules/`,
+  `specs/`, `decisions.log`, `tasks/`), so a branch can move between Claude Code, Gemini CLI and Antigravity mid-task with nothing lost.
+- **Manifests and packaging.** Root `plugin.json` installs into Antigravity (`ln -s <core> ~/.gemini/config/plugins/ai-sdlc`);
+  `adapters/gemini/ai-sdlc/` (`gemini-extension.json`, `hooks/hooks.json` with millisecond timeouts, `commands/ai-sdlc/*.toml` for manual
+  `/ai-sdlc:*` slash commands, and symlinks to `skills/`, `agents/` and `hooks/scripts/`) links into Gemini CLI (`gemini extensions link
+  <core>/adapters/gemini/ai-sdlc`) without colliding with Claude Code's root `hooks/hooks.json`. `tools/check-version.sh` enforces version parity
+  across all four manifests; `sdlc doctor` and `tools/ai-sdlc-sync.sh` report and sync Antigravity and Gemini CLI alongside Claude Code.
+- **Dual-host hook engine (`hooks/scripts/lib.sh`).** Auto-detects Gemini CLI events and tools (`SessionStart`, `BeforeTool` for
+  `run_shell_command` / `write_file|replace` / `read_file|grep_search|glob`, `AfterTool`, `PreCompress`, `AfterAgent`) and emits Gemini CLI's
+  JSON schema (`{"decision": "deny"|"ask", "reason": …}`, `hookSpecificOutput.additionalContext`), keeping Claude Code's hook output byte-identical.
+  `gatekeeper` runs `SDLC_CALLER=gatekeeper bash ai-sdlc/bin/sdlc review mark PASS|BLOCK` directly so verdicts record reliably with or without a
+  `SubagentStop` hook.
+- **Antigravity parity commands (`sdlc preflight`, `sdlc host-setup`).** `sdlc preflight [paths…]` runs the protected-branch guard, quick G0
+  check, watched-file check, `sdlc rules` and `sdlc specs` in one call at INTAKE. `sdlc host-setup` writes local git-excluded `.agent/rules/ai-sdlc.md`,
+  `.agent/workflows/sdlc-*.md`, `.antigravityignore` and `.geminiignore` (called by `/ai-sdlc:init` and noted by `sdlc upgrade`). Skills and
+  references resolve paths relative to `SKILL.md` as well as `${CLAUDE_SKILL_DIR}`.
+- **Headless night run and session reports across hosts.** `gate/night.sh` adds `SDLC_NIGHT_CLI=claude|gemini` (default `claude`, unchanged;
+  `gemini` runs `gemini -p … --output-format json --approval-mode auto_edit` and parses Gemini's stats/response JSON). `tools/session_report.py`
+  reads Antigravity `transcript.jsonl` (including linked subagent transcripts) via `sdlc report --host antigravity` or automatic fallback.
+- Checks: `test-hooks.sh` (Gemini CLI `BeforeTool`, `AfterTool`, `PreCompress`, `AfterAgent`, `SessionStart`), `test-gate.sh` (`preflight`,
+  `host-setup`, multi-host `doctor`), `test-night.sh` (`SDLC_NIGHT_CLI=gemini`), `test-release.sh` (4-manifest sync), `test-report.py`
+  (Antigravity transcript + subagent parsing).
+
 ## 0.29.0 — 2026-12-04
 - **Security is checked inside the normal flow, not only when a FULL task names a risk.** A path matching `SDLC_SECURITY_RE` (default: auth,
   login, permission, role, guard, policy, secret, token, crypt, password, session, keychain/keystore, biometric, secure storage,

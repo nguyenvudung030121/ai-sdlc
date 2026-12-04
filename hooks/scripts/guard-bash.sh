@@ -70,8 +70,12 @@ m "git$S+stash$S+(drop|clear)" && want_ask "Dropping a stash loses that work. Ap
 m "(sdlc|sdlc-gate)[^;&|]*--reset-baseline" && want_ask "Accept what the gate measures now (type errors, failing tests) as the new baseline? They stop failing the gate from now on. Recorded in ai-sdlc/decisions.log."
 m "(sdlc[^;&|]*[[:space:]]baseline|baseline\.sh)[[:space:]]+init[^;&|]*--accept" && want_ask "Record the type errors / failing tests just measured as this project's starting baseline? They are existing debt in the code (not the environment), and they stop failing the gate. Recorded in ai-sdlc/decisions.log."
 m "SDLC_(SELF_REVIEW[A-Z_]*|REVIEW_RISK_RE|SECURITY_RE)=" && deny "Who reviews a diff is the project's config (ai-sdlc/sdlc.config.sh), not a command's. Run  bash ai-sdlc/bin/sdlc review tier  and follow it."
-if m "sdlc[^;&|]*[[:space:]]review[[:space:]]+mark"; then   # agent_type is set by Claude Code when the call comes from a subagent
-  case "$(jget agent_type)" in gatekeeper|*:gatekeeper) ;; *) deny "Only the gatekeeper agent records a review verdict. Spawn ai-sdlc:gatekeeper; it marks the review it did." ;; esac
+if m "sdlc[^;&|]*[[:space:]]review[[:space:]]+mark"; then   # agent_type is set by Claude Code when the call comes from a subagent; Gemini subagents pass SDLC_CALLER=gatekeeper
+  case "$(jget agent_type)" in
+    gatekeeper|*:gatekeeper) ;;
+    "") [ "$HOST" = gemini ] && m "(^|$S)SDLC_CALLER=gatekeeper$S" || deny "Only the gatekeeper agent records a review verdict. Spawn ai-sdlc:gatekeeper; it marks the review it did." ;;
+    *) deny "Only the gatekeeper agent records a review verdict. Spawn ai-sdlc:gatekeeper; it marks the review it did." ;;
+  esac
 fi
 m "sdlc[^;&|]*[[:space:]]testdb[[:space:]]+refresh" && want_ask "Wipe the test database and migrate + seed it again? Only the test DB in <app>/.env.e2e (with --int: <app>/.env.int) is touched. Recorded in ai-sdlc/decisions.log."
 m "sdlc[^;&|]*[[:space:]]testdb[[:space:]]+reset" && want_ask "Replace the e2e test database with a fresh copy of its template (what create left: migrated and seeded)? Only the test DB in <app>/.env.e2e is touched. With SDLC_TESTDB_RESET=run, e2e does this itself before each run."
@@ -159,7 +163,7 @@ cw_="$(printf '%s' "$c" | sed -E 's/[0-9]*>&[0-9-]+//g; s/&?[0-9]*>[[:space:]]*\
 # Each target is judged by the project holding it, so a session opened above several repos (or in one of them) cannot write around another's rules.
 if printf '%s' "$cw_" | grep -qE ">|(^|[;&|(]|$S)(tee|touch|cp|mv|install|sed|perl)$S"; then
   m "git$S+(checkout$S+-[bB]|switch$S+-[cC])$S" && EDIT_SKIP_BRANCH=1
-  m "sdlc[^;&|]*[[:space:]]rules($S|$)" && EDIT_SKIP_RULES=1
+  m "sdlc[^;&|]*[[:space:]](rules|preflight)($S|$)" && EDIT_SKIP_RULES=1
   args_after() { printf '%s\n' "$1" | tr -s '[:space:]' '\n' | awk -v w="$2" 'f && !/^-/ && $0 != "" {print} $0 == w {f=1}'; }
   WSEGS="$(printf '%s\n' "$cw_" | strip_heredocs | sed -E "s/'[^']*'//g; s/\"[^\"]*\"//g" | awk '{ gsub(/\$\(|`|\|\||&&|[;|&]/, "\n"); print }')"
   while IFS= read -r seg; do

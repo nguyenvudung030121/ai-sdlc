@@ -1,0 +1,5 @@
+description = "Run the AI-SDLC workflow for a code change or resume an unfinished task"
+prompt = """
+Read and follow the AI-SDLC skill `skills/run/SKILL.md` from the installed `ai-sdlc` extension (or `$SDLC_CORE/skills/run/SKILL.md` from `ai-sdlc/sdlc.config.sh` when present).
+Arguments from user: {{args}}
+"""

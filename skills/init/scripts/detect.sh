@@ -62,7 +62,7 @@ while IFS= read -r f; do
 done <<< "$CANDIDATES"
 
 echo "ignored-by-git:"
-for p in ai-sdlc/ .claude/ CLAUDE.local.md .env.sdlc; do
+for p in ai-sdlc/ .claude/ CLAUDE.local.md .env.sdlc .agent/ .antigravityignore .geminiignore .gemini/ GEMINI.local.md; do
   if git check-ignore -q "$p" 2>/dev/null; then echo "  $p yes"; else echo "  $p NO"; fi
 done
 if [ -f CLAUDE.md ]; then

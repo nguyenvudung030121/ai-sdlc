@@ -7,7 +7,7 @@ argument-hint: "plan | start | status | stop | morning"
 
 # Night run
 
-The night has nobody to ask. Each task runs in its own fresh `claude -p` on its own branch with the `ai-sdlc:run` workflow; a choice the plan
+The night has nobody to ask. Each task runs in its own fresh `claude -p` (or `gemini -p` when `SDLC_NIGHT_CLI=gemini`) on its own branch with the `ai-sdlc:run` workflow; a choice the plan
 leaves open is the agent's (logged: `sdlc log agent`); what only the user may decide is left out and logged (`sdlc log ask`); the runner, not
 the agent, decides what is done (`sdlc ready`). Nothing is pushed, no PR is opened, nothing is merged. So the work that matters is **before**
 the night: a plan good enough that the agent never needs the user.
@@ -17,12 +17,12 @@ the night: a plan good enough that the agent never needs the user.
    Collect the tasks from the user, in the order they should run. "Audit findings 2, 5" ⇒ read those findings in the newest
    `ai-sdlc/audit/*.md` (or the file named): each is one task — Goal: what goes wrong, fixed · Acceptance: its concrete case as a failing
    test · Plan: starts from its smallest fix. INTAKE then treats it like any other task.
-2. For each task do **INTAKE now** (`${CLAUDE_SKILL_DIR}/../run/references/intake.md`, `…/levels.md`): `sdlc rules` and `sdlc specs` for the paths,
+2. For each task do **INTAKE now** (`../run/references/intake.md`, `…/levels.md`; `${CLAUDE_SKILL_DIR}/../run/references/…`): `sdlc rules` and `sdlc specs` for the paths,
    read the real code, pick the level, map every acceptance criterion to a test and its layer, write the plan. Before the tasks' INTAKE,
-   `sdlc audit offer` once with every task's paths (`${CLAUDE_SKILL_DIR}/../run/references/audit-offer.md`, *Night planning*): one question for the whole plan. FULL: the branch is
-   `<prefix><TASK-ID>-<shortname>` (next free `T-NNNN`, `${CLAUDE_SKILL_DIR}/../run/references/task-folder.md`) so the night agent's task folder matches it.
+   `sdlc audit offer` once with every task's paths (`../run/references/audit-offer.md`, *Night planning*): one question for the whole plan. FULL: the branch is
+   `<prefix><TASK-ID>-<shortname>` (next free `T-NNNN`, `../run/references/task-folder.md`) so the night agent's task folder matches it.
 3. **Ask now everything the night agent would have to ask**: every blocking INTAKE question, every ambiguous business rule, every choice
-   with no clear best option. Ask them together (AskUserQuestion, up to 4 per round) and write each answer under "Decided before the night".
+   with no clear best option. Ask them together (AskUserQuestion / `ask_question`, up to 4 per round) and write each answer under "Decided before the night".
 4. Say which parts **cannot happen at night**, because the hooks deny them with nobody to click: a new dependency, a looser baseline,
    skipping e2e, wiping a database, confirming rules or specs. The user either does it now, or the task is planned without it (the agent
    will leave that part out and log it). e2e needs running servers: unless `SDLC_E2E_START=agent`, say what the user must start before sleeping.

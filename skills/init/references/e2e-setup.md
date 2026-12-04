@@ -18,12 +18,12 @@ the test database it would create. Options:
 - **Test database, created now (recommended)** — `<name>` next to the dev DB, migrated and seeded; the dev data is never touched. For e2e the user starts the
   backend with `sdlc testdb run <app> -- <start command>` (same port); the gate checks that before every e2e run.
 - **Local dev DB** — no setup. Tests should clean up after themselves, but a test that dies midway leaves rows in the data the user develops with.
-PostgreSQL and the test database: in the same AskUserQuestion, ask whether every e2e run starts on a fresh copy of it (recommended; `SDLC_TESTDB_RESET="run"`,
-see `${CLAUDE_SKILL_DIR}/../testdb/SKILL.md` step 5).
+PostgreSQL and the test database: in the same AskUserQuestion / `ask_question`, ask whether every e2e run starts on a fresh copy of it (recommended; `SDLC_TESTDB_RESET="run"`,
+see `../../testdb/SKILL.md` step 5).
 `plan` says an app must be set up by hand ⇒ say so in the first option ("I'll show you the commands").
 
 ## 3. Then
-- **Test database** ⇒ follow `${CLAUDE_SKILL_DIR}/../testdb/SKILL.md` from step 3 (the user already said yes): `sdlc testdb create` makes the database and writes
+- **Test database** ⇒ follow `../../testdb/SKILL.md` from step 3 (the user already said yes): `sdlc testdb create` makes the database and writes
   `SDLC_E2E_DB="dedicated"`, `SDLC_TESTDB_APPS` and `SDLC_E2E_NOTE` itself. Create it only through that command; never write SQL or run prisma against a database yourself.
 - **Local dev DB** ⇒ `SDLC_E2E_DB="local"` in `ai-sdlc/sdlc.config.sh`.
 Either way: one decision row (SD) in `ai-sdlc/project.md`. The user can switch later with `/ai-sdlc:testdb`.

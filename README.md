@@ -1,4 +1,4 @@
-# ai-sdlc — agentic SDLC plugin for Claude Code
+# ai-sdlc — agentic SDLC plugin for Claude Code, Gemini CLI & Antigravity
 
 A small, reusable workflow layer: one router skill, four agents, a ratchet gate engine with stack packs, and
 safety hooks, plus a few commands you call by hand. Project specifics live in each project's local `ai-sdlc/` folder — this repo stays generic.
@@ -33,15 +33,21 @@ plan (intake) → test (RED) → implement (GREEN/EDGE) → verify (gate) → re
 | `tools/` | `session_report.py` — measures real sessions (`sdlc report`; checked by `test-report.py`) · `lint-shell.sh`, `test-gate.sh`, `test-hooks.sh`, `test-perf.sh`, `test-testdb.sh` — checks for the core's own scripts · `check-version.sh` (+ `test-release.sh`) — the release rule CI applies to PRs |
 | `evals/` | `run.py` automated behaviour evals + `scenarios.md` (manual checklist) |
 
-## Install (per project, local scope)
+## Install (Claude Code primary · Gemini CLI & Antigravity compatible)
 ```bash
+# Claude Code (per project, local scope)
 claude plugin marketplace add /path/to/ai-sdlc-custom      # or: claude plugin marketplace add <github-owner>/<repo>
 cd <project> && claude plugin install ai-sdlc@ai-sdlc-custom --scope local
+
+# Antigravity IDE (once per machine — loads skills/ and agents/ directly)
+ln -sfn /path/to/ai-sdlc-custom ~/.gemini/config/plugins/ai-sdlc
+
+# Gemini CLI (once per machine — loads skills/, agents/, hooks and /ai-sdlc:* commands)
+gemini extensions link /path/to/ai-sdlc-custom/adapters/gemini/ai-sdlc
 ```
-Then in the project run `/ai-sdlc:init`. A project initialized by an older version: `bash ai-sdlc/bin/sdlc upgrade` shows the settings it lacks,
-`--apply` writes them (guide in Vietnamese: `docs/upgrade.vi.md`). It writes (all git-ignored / `.git/info/exclude`d):
+Then in the project run `/ai-sdlc:init` (or `/sdlc-init` in Antigravity). For an already-initialized project, `bash ai-sdlc/bin/sdlc host-setup` writes the local git-excluded Antigravity / Gemini files (`.agent/rules/ai-sdlc.md`, `.agent/workflows/sdlc-*.md`, `.antigravityignore`, `.geminiignore`), and `bash ai-sdlc/bin/sdlc upgrade` shows any config settings added by newer versions (`--apply` writes them; guide in Vietnamese: `docs/upgrade.vi.md`). Init writes (all git-ignored / `.git/info/exclude`d):
 `ai-sdlc/{sdlc.config.sh,project.md,baseline.env,queue.md,data-state.md,bin/sdlc}`, `CLAUDE.local.md`,
-`.claude/settings.local.json`.
+`.claude/settings.local.json`, `.agent/`, `.antigravityignore`, `.geminiignore`. All three hosts read and write the same `ai-sdlc/` state, so you can switch between Claude Code, Gemini CLI and Antigravity mid-branch.
 
 **Several repos in one folder** (e.g. an Android and an iOS repo side by side, the folder itself no repo): init each repo on its own — `/ai-sdlc:init` inside it,
 or from the folder, where init sets up the repos you pick one at a time from inside each; every repo keeps its own config, baseline, rules, specs, branches and PRs.
@@ -172,7 +178,7 @@ limit), the working tree changes under it, the agent leaves its branch, the plan
 `SDLC_NIGHT_TOTAL_USD`. Your branch is checked out again at the end; nothing is pushed or merged.
 The morning report `ai-sdlc/night/report.md` (`sdlc night report`) starts with **Needs you** — tasks not done, questions left for you — then per task: the
 result, what the agent decided alone, what it could not check (the `Not checked:` line of its status card), the branch and its diff, and `claude --resume <session>` to reopen that conversation; `/ai-sdlc:night morning` walks you through it.
-Limits (`ai-sdlc/sdlc.config.sh`): `SDLC_NIGHT_TASK_MINUTES` (120) · `SDLC_NIGHT_TASK_TURNS` (400) · `SDLC_NIGHT_TASK_USD` (15, claude's own estimate at list
+Limits (`ai-sdlc/sdlc.config.sh`): `SDLC_NIGHT_CLI` (`claude`, default, or `gemini`) · `SDLC_NIGHT_TASK_MINUTES` (120) · `SDLC_NIGHT_TASK_TURNS` (400) · `SDLC_NIGHT_TASK_USD` (15, claude's own estimate at list
 price) · `SDLC_NIGHT_TOTAL_USD` (60) · `SDLC_NIGHT_UNTIL` (HH:MM) · `SDLC_NIGHT_MODEL` · `SDLC_NIGHT_TOOLS`. Logs: `ai-sdlc/.state/night/`. In Vietnamese: `docs/night.vi.md`.
 
 ## Audit and shortcut debt
@@ -253,7 +259,7 @@ RECORD writes specs only when the user stated a rule or the task changed product
 Change dependencies? `sdlc gate --no-cache` for one fresh measurement.
 
 ## Measuring (does it really save time and tokens?)
-`bash ai-sdlc/bin/sdlc report` analyses the latest Claude Code session of the project (`report --list`, `report <id>`, `report --compare <idA> <idB>`, `--since/--until` to cut one task out of a long session).
+`bash ai-sdlc/bin/sdlc report` analyses the latest Claude Code session of the project (`--host antigravity` for Antigravity transcripts; `report --list`, `report <id>`, `report --compare <idA> <idB>`, `--since/--until` to cut one task out of a long session).
 Watch: startup context · tokens · re-runs with nothing written in between · gate runs served from memory · gatekeeper runs (≈1 per task) · workflow hook blocks.
 Compare tasks of similar size, over several tasks; one session proves nothing. Session cost totals depend on session length, so compare ratios, not dollars.
 

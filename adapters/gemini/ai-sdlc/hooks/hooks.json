@@ -1,0 +1,102 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "name": "ai-sdlc-session-start",
+            "type": "command",
+            "command": "SDLC_HOST=gemini bash \"${extensionPath}/hooks/scripts/session-start.sh\"",
+            "timeout": 20000
+          }
+        ]
+      }
+    ],
+    "BeforeTool": [
+      {
+        "matcher": "run_shell_command",
+        "hooks": [
+          {
+            "name": "ai-sdlc-guard-bash",
+            "type": "command",
+            "command": "SDLC_HOST=gemini bash \"${extensionPath}/hooks/scripts/guard-bash.sh\"",
+            "timeout": 10000
+          }
+        ]
+      },
+      {
+        "matcher": "write_file|replace",
+        "hooks": [
+          {
+            "name": "ai-sdlc-guard-edit",
+            "type": "command",
+            "command": "SDLC_HOST=gemini bash \"${extensionPath}/hooks/scripts/guard-edit.sh\"",
+            "timeout": 10000
+          }
+        ]
+      },
+      {
+        "matcher": "read_file|grep_search|glob",
+        "hooks": [
+          {
+            "name": "ai-sdlc-guard-read",
+            "type": "command",
+            "command": "SDLC_HOST=gemini bash \"${extensionPath}/hooks/scripts/guard-read.sh\"",
+            "timeout": 10000
+          }
+        ]
+      }
+    ],
+    "AfterTool": [
+      {
+        "matcher": "write_file|replace",
+        "hooks": [
+          {
+            "name": "ai-sdlc-post-edit-lint",
+            "type": "command",
+            "command": "SDLC_HOST=gemini bash \"${extensionPath}/hooks/scripts/post-edit-lint.sh\"",
+            "timeout": 60000
+          }
+        ]
+      },
+      {
+        "matcher": "run_shell_command",
+        "hooks": [
+          {
+            "name": "ai-sdlc-post-bash-lint",
+            "type": "command",
+            "command": "SDLC_HOST=gemini bash \"${extensionPath}/hooks/scripts/post-bash-lint.sh\"",
+            "timeout": 60000
+          }
+        ]
+      }
+    ],
+    "PreCompress": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "name": "ai-sdlc-pre-compress",
+            "type": "command",
+            "command": "SDLC_HOST=gemini bash \"${extensionPath}/hooks/scripts/pre-compact.sh\"",
+            "timeout": 10000
+          }
+        ]
+      }
+    ],
+    "AfterAgent": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "name": "ai-sdlc-stop-gate",
+            "type": "command",
+            "command": "SDLC_HOST=gemini bash \"${extensionPath}/hooks/scripts/stop-gate.sh\"",
+            "timeout": 15000
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -7,7 +7,7 @@ argument-hint: "<PR id>"
 
 # AI-SDLC PR fix — PR $ARGUMENTS
 
-No PR id ⇒ ask for it. Follow `${CLAUDE_SKILL_DIR}/../run/references/review-fix.md`; in short:
+No PR id ⇒ ask for it. Follow `../run/references/review-fix.md` (next to this skill's siblings, `${CLAUDE_SKILL_DIR}/../run/references/review-fix.md`); in short:
 
 1. Be on the PR's source branch (`git checkout <branch>`; never fix on a protected branch).
 2. Comments: `ai-sdlc:scout` reads `bash ai-sdlc/bin/sdlc bb comments $ARGUMENTS` and returns the findings table. No Bitbucket token or `SDLC_PR=manual` ⇒ ask the user to paste the comments.

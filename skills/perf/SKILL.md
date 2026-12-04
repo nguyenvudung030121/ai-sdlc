@@ -7,7 +7,7 @@ argument-hint: "<module or feature> [scenario] [--check]"
 
 # AI-SDLC perf — measure first, fix one thing, measure again
 
-Scope: `$ARGUMENTS`. No gate, no hook, nothing blocks: results stay in `ai-sdlc/perf/` (local). References are under `${CLAUDE_SKILL_DIR}/references/`.
+Scope: `$ARGUMENTS`. No gate, no hook, nothing blocks: results stay in `ai-sdlc/perf/` (local). References are under `references/` (next to this `SKILL.md`, `${CLAUDE_SKILL_DIR}/references/`).
 
 1. **SCOPE** — find the module/feature in the code (routes, screens, services) and run `bash ai-sdlc/bin/sdlc perf detect <path>` (app · stacks · base URL · checklists).
    Load the reference for each stack it prints: `backend.md` · `web.md` · `mobile.md`. Agree on **one** scenario in one message: what it exercises

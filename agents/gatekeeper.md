@@ -49,7 +49,7 @@ and write `Project: <folder>` on the line under `VERDICT:` — that is how your 
 - **changed since the last review** ⇒ review **only the delta**: `bash ai-sdlc/bin/sdlc diff --since-review`, and check that every earlier BLOCK item (given in your prompt) is fixed.
   Look wider only if the delta touches shared code the earlier review relied on. Do not re-read or re-judge unchanged code.
 - **unchanged** ⇒ say so and return the previous verdict; there is nothing to review.
-When you finish: `bash ai-sdlc/bin/sdlc review mark PASS` or `… mark BLOCK` (a SubagentStop hook also records your `VERDICT:` line).
+When you finish: run `SDLC_CALLER=gatekeeper bash ai-sdlc/bin/sdlc review mark PASS` or `… mark BLOCK` before returning (required on Gemini CLI / Antigravity; on Claude Code a SubagentStop hook also records your `VERDICT:` line).
 
 ## 3. What to check
 - `bash ai-sdlc/bin/sdlc checklists-for-diff` → for each name: `bash ai-sdlc/bin/sdlc checklist <name>`. Apply only those (a FULL task's risk `rbac`/`secret`/`public-exposure`/`ai` adds `security`, and `ai-features` for `ai`).

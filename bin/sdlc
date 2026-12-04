@@ -28,6 +28,8 @@
 #   audit offer <path ...>    at INTAKE of a FULL task or a bug fix: offer <scope> (ask the user about /ai-sdlc:audit) · report <file> (a recent one covers these paths) · skip (read-only)
 #   perf detect|check|new|run|summary   on-demand performance measurement with k6 (/ai-sdlc:perf; never part of the gate)
 #   night new|approve|start|status|stop [--now]|report   a night run: an approved plan of tasks worked through unattended, a report for the morning (/ai-sdlc:night)
+#   preflight [--allow-protected] [path ...]   branch guard, quick G0 env check, watch files, rules and specs in one call (Antigravity / Gemini parity)
+#   host-setup [--check]      write local git-excluded Antigravity / Gemini CLI adapter files (.agent/ rules & workflows, .antigravityignore, .geminiignore)
 set -uo pipefail
 CORE="$(cd "$(dirname "$0")/.." && pwd)"
 # shellcheck source=/dev/null
@@ -90,6 +92,17 @@ else:
     fix = "check both versions"
 print(f"{line} ≠ core {cv}: skills, agents and hooks run {pv}, the scripts run {cv} · {fix}")
 PY
+  local agy_dir="${AGY_CONFIG_DIR:-$HOME/.gemini/config/plugins}/ai-sdlc" gem_dir="${GEMINI_EXTENSIONS_DIR:-$HOME/.gemini/extensions}/ai-sdlc" hv
+  if [ -f "$agy_dir/plugin.json" ]; then
+    hv="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("version","?"))' "$agy_dir/plugin.json" 2>/dev/null || echo "?")"
+    cv="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("version","?"))' "$CORE/.claude-plugin/plugin.json" 2>/dev/null || echo "?")"
+    echo "antigravity: ai-sdlc $hv · $([ "$hv" = "$cv" ] && echo 'same as the core' || echo "≠ core $cv (re-link $agy_dir or run ai-sdlc-sync)")"
+  fi
+  if [ -f "$gem_dir/gemini-extension.json" ]; then
+    hv="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("version","?"))' "$gem_dir/gemini-extension.json" 2>/dev/null || echo "?")"
+    cv="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("version","?"))' "$CORE/.claude-plugin/plugin.json" 2>/dev/null || echo "?")"
+    echo "gemini-cli:  ai-sdlc $hv · $([ "$hv" = "$cv" ] && echo 'same as the core' || echo "≠ core $cv (gemini extensions link $CORE/adapters/gemini/ai-sdlc)")"
+  fi
 }
 
 # ── review tier: a small, low-risk diff gets the agent's own checklist review instead of a gatekeeper run (the costliest step of a LIGHT task) ──
@@ -224,6 +237,93 @@ case "$cmd" in
   testdb) exec bash "$CORE/gate/testdb.sh" "$@" ;;
   upgrade) exec bash "$CORE/gate/upgrade.sh" "$@" ;;
   night) exec bash "$CORE/gate/night.sh" "$@" ;;
+  preflight)   # one-shot session/branch/env/rules/specs check for hosts without PreToolUse/SessionStart hooks (Antigravity), safe everywhere
+    [ -f "$CONFIG" ] || { echo "missing $CONFIG — run /ai-sdlc:init first"; exit 2; }
+    allow_prot=0; [ "${1:-}" = "--allow-protected" ] && { allow_prot=1; shift; }
+    mkdir -p "$ROOT/ai-sdlc/.state" 2>/dev/null
+    touch "$ROOT/ai-sdlc/.state/lint-mark" 2>/dev/null
+    prot=0; printf ' %s ' "${SDLC_PROTECTED_BRANCHES:-main master}" | grep -qF " $br " && prot=1
+    if [ "$prot" = 1 ] && [ "$allow_prot" != 1 ]; then
+      echo "[ai-sdlc] BLOCKED: on protected branch '$br' — first create a feature branch: git checkout ${SDLC_BASE_BRANCH:-main} && git pull && git checkout -b ${SDLC_BRANCH_PREFIX:-feat/}<slug>"
+      exit 1
+    fi
+    echo "branch:  $br$([ "$prot" = 1 ] && echo ' (protected — read-only allowed)') · base ${SDLC_BASE_BRANCH:-main}"
+    case "${SDLC_TRACE_TAG:-off}" in warn|fail)
+      echo "trace:   test files carry @<branch without ${SDLC_BRANCH_PREFIX:-feat/}> (SDLC_TRACE_TAG=${SDLC_TRACE_TAG})" ;;
+    esac
+    G0=""
+    ok() { :; }; skip() { :; }; warn() { G0="$G0 · $*"; }; bad() { G0="$G0 · $*"; }
+    for p in "$CORE"/gate/packs/*.sh; do . "$p"; done   # shellcheck source=/dev/null
+    G0="$( cd "$ROOT" || exit 0
+      for app in ${SDLC_APPS:-}; do eval "dir=\${APP_${app}_DIR:-$app}; packs=\${APP_${app}_PACKS:-}"
+        for pk in $packs; do type "pack_${pk}_env" >/dev/null 2>&1 && "pack_${pk}_env" "$app" "$dir"; done
+      done; printf '%s' "$G0" )"
+    if [ -n "$G0" ]; then echo "G0:      RED${G0} — fix the environment before trusting lint/type/test errors"
+    else echo "G0:      ok"; fi
+    for wf in ${SDLC_WATCH_FILES:-}; do
+      [ -f "$ROOT/$wf" ] || continue
+      key="$ROOT/ai-sdlc/.state/watch-$(printf '%s' "$wf" | tr '/.' '__')"
+      now="$(git -C "$ROOT" hash-object "$wf" 2>/dev/null)"; prev="$(cat "$key" 2>/dev/null || true)"
+      [ -n "$prev" ] && [ "$prev" != "$now" ] && echo "watch:   $wf changed since last session (skim: git log -p -3 -- $wf)"
+      printf '%s' "$now" > "$key"
+    done
+    echo "── rules ──"; bash "$0" rules "$@"
+    echo "── specs ──"; bash "$0" specs "$@" ;;
+  host-setup)   # local git-excluded Antigravity & Gemini CLI files (.agent/ rules & workflows, .antigravityignore, .geminiignore)
+    if [ "${1:-}" = "--check" ]; then
+      [ -f "$ROOT/.agent/rules/ai-sdlc.md" ] && [ -f "$ROOT/.agent/workflows/sdlc-status.md" ] \
+        && [ -f "$ROOT/.antigravityignore" ] && [ -f "$ROOT/.geminiignore" ] \
+        && { echo "ok"; exit 0; }
+      echo "missing"; exit 1
+    fi
+    PN="$(basename "$ROOT")"
+    mkdir -p "$ROOT/.agent/rules" "$ROOT/.agent/workflows"
+    sed -e "s|__PROJECT_NAME__|$PN|g" -e "s|__SDLC_CORE__|$CORE|g" "$CORE/templates/project/antigravity-rule.md" > "$ROOT/.agent/rules/ai-sdlc.md"
+    echo "wrote .agent/rules/ai-sdlc.md"
+    for pair in \
+      "init:Bootstrap the AI-SDLC workflow in this repository" \
+      "status:Show where the current branch stands in AI-SDLC" \
+      "review:Run an independent gatekeeper review on the current branch" \
+      "pr-fix:Process one round of review comments on a PR" \
+      "learn:Capture session lessons into project.md, rules, or specs" \
+      "survey:Map modules and write behavior specs from the running code" \
+      "testdb:Create or manage a dedicated test database for e2e/integration" \
+      "perf:Measure module performance with k6 and propose verified fixes" \
+      "audit:Audit existing code for bugs, security risks, load limits, and test gaps" \
+      "night:Plan, start, check, stop, or review an unattended night run"; do
+      wn="${pair%%:*}"; wd="${pair#*:}"
+      cat > "$ROOT/.agent/workflows/sdlc-$wn.md" <<EOF
+---
+description: $wd
+---
+Read and follow \`$CORE/skills/$wn/SKILL.md\` for any arguments given by the user.
+EOF
+    done
+    echo "wrote .agent/workflows/sdlc-{init,status,review,pr-fix,learn,survey,testdb,perf,audit,night}.md"
+    for ig in .antigravityignore .geminiignore; do
+      touch "$ROOT/$ig"
+      if ! grep -qF '# ai-sdlc secrets guard' "$ROOT/$ig" 2>/dev/null; then
+        cat >> "$ROOT/$ig" <<'EOF'
+# ai-sdlc secrets guard
+.env
+.env.*
+*.pem
+*.p12
+!.env.example
+!.env.sample
+!.env.template
+!.env.defaults
+EOF
+        echo "updated $ig"
+      fi
+    done
+    ex="$(git -C "$ROOT" rev-parse --git-path info/exclude 2>/dev/null || echo "$ROOT/.git/info/exclude")"
+    case "$ex" in /*) ;; *) ex="$ROOT/$ex" ;; esac
+    mkdir -p "$(dirname "$ex")" && touch "$ex"
+    for ep in ai-sdlc/ .claude/ CLAUDE.local.md .env.sdlc .agent/ .antigravityignore .geminiignore .gemini/ GEMINI.local.md; do
+      grep -qxF "$ep" "$ex" 2>/dev/null || printf '%s\n' "$ep" >> "$ex"
+    done
+    echo "excluded local host files in ${ex#"$ROOT"/}" ;;
   log)
     case "${1:-}" in
       user|agent|ask) [ -n "${2:-}" ] || { echo 'usage: sdlc log <user|agent|ask> "<what>" ["<why>"]'; exit 2; }

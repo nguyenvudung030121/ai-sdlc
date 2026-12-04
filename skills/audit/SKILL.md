@@ -40,7 +40,7 @@ and read what they list.
 ## 2. Look for, in this order
 1. **Bug** — a wrong result or a crash; a missed edge (empty, zero, one, the last item, rounding, time zones); callers that disagree with what a
    function returns; one rule applied two ways in two places; code that contradicts a confirmed spec line.
-2. **Risk** — security: read `${CLAUDE_SKILL_DIR}/references/security.md` and do its pass (entry points by who can call them, the obvious
+2. **Risk** — security: read `references/security.md` (next to this `SKILL.md`, `${CLAUDE_SKILL_DIR}/references/security.md`) and do its pass (entry points by who can call them, the obvious
    things, business logic, features used for something else, mobile entry points) · data loss (errors swallowed, writes in the wrong order,
    no transaction where two writes must happen together).
 3. **Load** — wrong at the expected load: a check-then-write race, the same work done by every instance, a list or cache that only grows, a query

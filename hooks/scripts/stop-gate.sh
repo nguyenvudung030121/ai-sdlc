@@ -2,8 +2,8 @@
 # Stop: (1) applicable e2e never attempted on the current code ⇒ block once; (1b) source changed with no review of this code ⇒ block once;
 # (2) code changed after the last gate run ⇒ ask once to run the gate; (3) a finished task in a long conversation ⇒ a /clear note for the user.
 . "$(dirname "$0")/lib.sh"
-hook_off STOPGATE && exit 0
-[ "$(jget stop_hook_active)" = "true" ] && exit 0
+hook_off STOPGATE && done_empty
+{ [ "$(jget stop_hook_active)" = "true" ] || [ "$(jget continuationActive)" = "true" ]; } && done_empty
 
 stop_checks() { # for the project in ROOT: print the block decision when the agent must not stop yet
   [ -n "$BRANCH" ] && is_protected "$BRANCH" && return 0
@@ -92,8 +92,8 @@ clear_hint() { # once per conversation and commit, when the context is above SDL
 
 if [ "$SDLC_ACTIVE" = 1 ]; then
   out="$(stop_checks)"; [ -n "$out" ] && { printf '%s\n' "$out"; exit 0; }
-  task_done && clear_hint
-  exit 0
+  [ "$HOST" = antigravity ] || { task_done && clear_hint; }
+  done_empty
 fi
 # A session opened above several projects: each one is checked in its own subshell (its config stays its own); the first with unfinished work speaks.
 # The /clear note needs one project finished and none with uncommitted code.
@@ -107,5 +107,5 @@ while IFS= read -r r; do
     dirty) dirty=1 ;;
   esac
 done <<< "$(child_projects)"
-[ -n "$done_r" ] && [ "$dirty" = 0 ] && { retarget "$done_r"; clear_hint; }
-exit 0
+[ "$HOST" = antigravity ] || { [ -n "$done_r" ] && [ "$dirty" = 0 ] && { retarget "$done_r"; clear_hint; }; }
+done_empty

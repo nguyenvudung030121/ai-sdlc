@@ -1276,5 +1276,10 @@ check "ai-sdlc-sync host-setup sets up projects under AI_SDLC_PROJECTS" 0 'app-o
 AI_SDLC_CORE="$CORE" AI_SDLC_PROJECTS="$SP" bash "$CORE/tools/ai-sdlc-sync.sh" host-setup >/dev/null 2>&1
 check "re-running host-setup leaves a single secrets guard block in .antigravityignore" 0 '^1$' 0 "$(grep -cF '# ai-sdlc secrets guard' "$SP/app-one/.antigravityignore")"
 check "re-running host-setup leaves no duplicate .agent/ lines in .git/info/exclude" 0 '^1$' 0 "$(grep -cxF '.agent/' "$SP/app-one/.git/info/exclude")"
+check "host-setup mirrors core into ai-sdlc/.core/ and ignores it in ai-sdlc/.gitignore" 0 '^ok$' 0 \
+  "$( [ -x "$SP/app-one/ai-sdlc/.core/bin/sdlc" ] && grep -qxF '.core/' "$SP/app-one/ai-sdlc/.gitignore" && echo ok )"
+printf 'SDLC_CORE="/nonexistent/sandbox-blocked-core"\nSDLC_BASE_BRANCH=main\n' > "$SP/app-one/ai-sdlc/sdlc.config.sh"
+out="$(cd "$SP/app-one" && bash ai-sdlc/bin/sdlc status 2>&1)"; ec=$?
+check "sdlc-shim falls back to ai-sdlc/.core/ when SDLC_CORE is unreachable (sandbox)" 0 'base main' "$ec" "$out"
 
 exit $rc

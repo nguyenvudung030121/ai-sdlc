@@ -424,4 +424,24 @@ ev "$P" PreCompress '{}' | SDLC_HOST=gemini bash "$GH/pre-compact.sh"
 out="$(ev "$P" SessionStart '{"source": "compress"}' | SDLC_HOST=gemini bash "$GH/session-start.sh")"
 has "Gemini SessionStart(compress): restores PreCompress snapshot" "$out" "Snapshots taken just before"
 
+# ── Antigravity native hook parity (root hooks.json: camelCase toolCall/conversationId/continuationActive, allow/deny/ask/continue/injectSteps) ──
+agy_tool() { python3 -c 'import json,sys; d={"cwd": sys.argv[1], "conversationId": "c-agy-1", "hookEventName": "PreToolUse", "toolCall": {"id": "t1", "name": sys.argv[2], "args": json.loads(sys.argv[3])}}; print(json.dumps(d))' "$1" "$2" "$3"; }
+out="$(agy_tool "$T" run_command '{"CommandLine": "git commit --no-verify -m x"}' | SDLC_HOST=antigravity bash "$H/guard-bash.sh")"
+has "Antigravity PreToolUse(run_command): deny emits decision=deny" "$out" '"decision": "deny"' "--no-verify"
+out="$(agy_tool "$T" run_command '{"CommandLine": "npm install lodash"}' | SDLC_HOST=antigravity bash "$H/guard-bash.sh")"
+has "Antigravity PreToolUse(run_command): ask emits decision=ask" "$out" '"decision": "ask"' "Adding a dependency"
+out="$(agy_tool "$T" run_command '{"CommandLine": "git status"}' | SDLC_HOST=antigravity bash "$H/guard-bash.sh")"
+has "Antigravity PreToolUse(run_command): safe command emits decision=allow" "$out" '"decision":"allow"'
+out="$(agy_tool "$T" edit_file "{\"Path\": \"$T/.env\", \"Replacement\": \"K=1\"}" | bash "$H/guard-edit.sh")"
+has "Antigravity auto-detected PreToolUse(edit_file): blocks .env edits" "$out" '"decision": "deny"' "Editing .env is blocked"
+out="$(agy_tool "$T" read_file "{\"Path\": \"$T/.env\"}" | bash "$H/guard-read.sh")"
+has "Antigravity PreToolUse(read_file): blocks .env reads" "$out" '"decision": "deny"' "Reading .env"
+out="$(python3 -c 'import json,sys; print(json.dumps({"cwd": sys.argv[1], "conversationId": "c-agy-1", "hookEventName": "SessionStart"}))' "$T" | SDLC_HOST=antigravity bash "$H/session-start.sh")"
+has "Antigravity SessionStart: injects systemMessage via injectSteps" "$out" '"injectSteps"' '"systemMessage"' "ai-sdlc:run"
+rm -f "$P"/ios/ai-sdlc/.state/stop-nag*
+out="$(python3 -c 'import json,sys; print(json.dumps({"cwd": sys.argv[1], "conversationId": "c-agy-2", "continuationActive": False, "hookEventName": "Stop"}))' "$P/ios" | SDLC_HOST=antigravity bash "$H/stop-gate.sh")"
+has "Antigravity Stop: unfinished code emits decision=continue" "$out" '"decision": "continue"' "code file(s) changed after the last gate run"
+out="$(python3 -c 'import json,sys; print(json.dumps({"cwd": sys.argv[1], "conversationId": "c-agy-2", "continuationActive": True, "hookEventName": "Stop"}))' "$P/ios" | SDLC_HOST=antigravity bash "$H/stop-gate.sh")"
+has "Antigravity Stop: continuationActive=true returns empty JSON object" "$out" '{}'
+
 exit $rc

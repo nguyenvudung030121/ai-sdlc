@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # SessionStart: short, dynamic project state instead of large static docs.
 . "$(dirname "$0")/lib.sh"
-hook_off SESSION && exit 0
+hook_off SESSION && done_empty
 L=""; add() { L="$L$1
 "; }
 
 # A session opened above several projects (two repos side by side): name them; each keeps its own branch, gate, review and PR.
 if [ "$SDLC_ACTIVE" != 1 ]; then
-  kids="$(child_projects)"; [ -z "$kids" ] && exit 0
+  kids="$(child_projects)"; [ -z "$kids" ] && done_empty
   n=0; list=""; snaps=""; src="$(jget source)"
   while IFS= read -r r; do
     n=$((n + 1))

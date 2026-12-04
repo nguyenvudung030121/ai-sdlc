@@ -269,16 +269,37 @@ case "$cmd" in
     done
     echo "── rules ──"; bash "$0" rules "$@"
     echo "── specs ──"; bash "$0" specs "$@" ;;
-  host-setup)   # local git-excluded Antigravity & Gemini CLI files (.agent/ rules & workflows, .antigravityignore, .geminiignore)
+  host-setup)   # local git-excluded Antigravity & Gemini CLI files (.agent/ rules & workflows, .antigravityignore, .geminiignore, in-workspace .core/ mirror)
     if [ "${1:-}" = "--check" ]; then
       [ -f "$ROOT/.agent/rules/ai-sdlc.md" ] && [ -f "$ROOT/.agent/workflows/sdlc-status.md" ] \
         && [ -f "$ROOT/.antigravityignore" ] && [ -f "$ROOT/.geminiignore" ] \
+        && [ -x "$ROOT/ai-sdlc/.core/bin/sdlc" ] \
         && { echo "ok"; exit 0; }
       echo "missing"; exit 1
     fi
     PN="$(basename "$ROOT")"
+    # In-workspace mirror (~700 KB) so Antigravity's workspace sandbox can run `bash ai-sdlc/bin/sdlc` and read skills/agents without outside-workspace approval prompts.
+    MDIR="$ROOT/ai-sdlc/.core"
+    if [ "$(cd "$CORE" && pwd -P)" != "$( [ -d "$MDIR" ] && cd "$MDIR" && pwd -P || echo "" )" ]; then
+      rm -rf "$MDIR.tmp" && mkdir -p "$MDIR.tmp/.claude-plugin" "$MDIR.tmp/tools"
+      for d in bin gate pr templates skills agents; do [ -d "$CORE/$d" ] && cp -R "$CORE/$d" "$MDIR.tmp/$d"; done
+      [ -f "$CORE/.claude-plugin/plugin.json" ] && cp "$CORE/.claude-plugin/plugin.json" "$MDIR.tmp/.claude-plugin/"
+      [ -f "$CORE/plugin.json" ] && cp "$CORE/plugin.json" "$MDIR.tmp/"
+      [ -f "$CORE/tools/session_report.py" ] && cp "$CORE/tools/session_report.py" "$MDIR.tmp/tools/"
+      rm -rf "$MDIR" && mv "$MDIR.tmp" "$MDIR"
+      chmod +x "$MDIR/bin/sdlc" 2>/dev/null || true
+      echo "synced ai-sdlc/.core/ (in-workspace sandbox mirror)"
+    fi
+    mkdir -p "$ROOT/ai-sdlc/bin"
+    if [ -f "$CORE/templates/project/sdlc-shim" ]; then
+      cp "$CORE/templates/project/sdlc-shim" "$ROOT/ai-sdlc/bin/sdlc" && chmod +x "$ROOT/ai-sdlc/bin/sdlc"
+    fi
+    touch "$ROOT/ai-sdlc/.gitignore"
+    for gi in .state/ .core/; do
+      grep -qxF "$gi" "$ROOT/ai-sdlc/.gitignore" 2>/dev/null || printf '%s\n' "$gi" >> "$ROOT/ai-sdlc/.gitignore"
+    done
     mkdir -p "$ROOT/.agent/rules" "$ROOT/.agent/workflows"
-    sed -e "s|__PROJECT_NAME__|$PN|g" -e "s|__SDLC_CORE__|$CORE|g" "$CORE/templates/project/antigravity-rule.md" > "$ROOT/.agent/rules/ai-sdlc.md"
+    sed -e "s|__PROJECT_NAME__|$PN|g" -e "s|__SDLC_CORE__|ai-sdlc/.core|g" "$CORE/templates/project/antigravity-rule.md" > "$ROOT/.agent/rules/ai-sdlc.md"
     echo "wrote .agent/rules/ai-sdlc.md"
     for pair in \
       "init:Bootstrap the AI-SDLC workflow in this repository" \
@@ -296,7 +317,7 @@ case "$cmd" in
 ---
 description: $wd
 ---
-Read and follow \`$CORE/skills/$wn/SKILL.md\` for any arguments given by the user.
+Read and follow \`ai-sdlc/.core/skills/$wn/SKILL.md\` for any arguments given by the user.
 EOF
     done
     echo "wrote .agent/workflows/sdlc-{init,status,review,pr-fix,learn,survey,testdb,perf,audit,night}.md"

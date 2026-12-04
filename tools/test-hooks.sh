@@ -397,4 +397,31 @@ case "$out" in *systemMessage*) echo "FAIL  a /clear note while code is uncommit
 rm "$C/src/c.js"; rm -f "$C"/ai-sdlc/.state/stop-nag*; printf 'SDLC_CLEAR_HINT=off\n' >> "$C/ai-sdlc/sdlc.config.sh"; out="$(cstop s-off)"
 if [ -z "$out" ]; then echo "PASS  SDLC_CLEAR_HINT=off: no note"; else echo "FAIL  SDLC_CLEAR_HINT=off still noted: $out"; rc=1; fi
 
+# ── Gemini CLI hook parity (BeforeTool / AfterTool / PreCompress / AfterAgent / SessionStart + symlinked adapter scripts) ──
+GH="$CORE/adapters/gemini/ai-sdlc/hooks/scripts"
+gem_json() { python3 -c 'import json,sys; d={"cwd": sys.argv[1], "hook_event_name": sys.argv[2], "tool_name": sys.argv[3], "tool_input": json.loads(sys.argv[4])}; print(json.dumps(d))' "$1" "$2" "$3" "$4"; }
+out="$(gem_json "$T" BeforeTool run_shell_command '{"command": "git commit --no-verify -m x"}' | SDLC_HOST=gemini bash "$GH/guard-bash.sh")"
+has "Gemini BeforeTool(run_shell_command): deny emits top-level decision=deny" "$out" '"decision": "deny"' "--no-verify"
+out="$(gem_json "$T" BeforeTool run_shell_command '{"command": "npm install lodash"}' | SDLC_HOST=gemini bash "$GH/guard-bash.sh")"
+has "Gemini BeforeTool(run_shell_command): ask emits top-level decision=ask" "$out" '"decision": "ask"' "Adding a dependency"
+out="$(gem_json "$T" BeforeTool run_shell_command '{"command": "SDLC_CALLER=gatekeeper bash ai-sdlc/bin/sdlc review mark PASS"}' | SDLC_HOST=gemini bash "$GH/guard-bash.sh")"
+if [ -z "$out" ]; then echo "PASS  Gemini BeforeTool: gatekeeper caller marker allows review mark"; else echo "FAIL  Gemini gatekeeper caller blocked: $out"; rc=1; fi
+out="$(pjson "$T" PreToolUse Bash command "SDLC_CALLER=gatekeeper bash ai-sdlc/bin/sdlc review mark PASS" | bash "$H/guard-bash.sh")"
+has "Claude PreToolUse: SDLC_CALLER=gatekeeper cannot bypass missing agent_type" "$out" '"permissionDecision": "deny"' "Only the gatekeeper"
+out="$(gem_json "$T" BeforeTool write_file "{\"file_path\": \"$T/.env\", \"content\": \"SECRET=1\"}" | bash "$GH/guard-edit.sh")"
+has "Gemini auto-detected BeforeTool(write_file): blocks .env writes" "$out" '"decision": "deny"' "Editing .env is blocked"
+out="$(gem_json "$T" BeforeTool read_file "{\"file_path\": \"$T/.env\"}" | bash "$GH/guard-read.sh")"
+has "Gemini BeforeTool(read_file): blocks .env reads" "$out" '"decision": "deny"' "Reading .env"
+out="$(gem_json "$T" BeforeTool grep_search "{\"dir_path\": \"$T\", \"include\": \"*.env*\"}" | bash "$GH/guard-read.sh")"
+has "Gemini BeforeTool(grep_search): blocks secret globs" "$out" '"decision": "deny"' "glob that targets secret files"
+echo "bad" > "$P/android/src/GemBad.kt"
+out="$(gem_json "$P" AfterTool replace "{\"file_path\": \"$P/android/src/GemBad.kt\"}" | SDLC_HOST=gemini bash "$GH/post-edit-lint.sh")"
+has "Gemini AfterTool(replace): lint injects additionalContext without hookEventName mismatch" "$out" '"additionalContext"' "GemBad.kt"
+rm -f "$P/android/src/GemBad.kt" "$P"/ios/ai-sdlc/.state/stop-nag*
+out="$(ev "$P/ios" AfterAgent '{"stop_hook_active": false}' | SDLC_HOST=gemini bash "$GH/stop-gate.sh")"
+has "Gemini AfterAgent: unfinished code returns decision=deny" "$out" '"decision": "deny"' "code file(s) changed after the last gate run"
+ev "$P" PreCompress '{}' | SDLC_HOST=gemini bash "$GH/pre-compact.sh"
+out="$(ev "$P" SessionStart '{"source": "compress"}' | SDLC_HOST=gemini bash "$GH/session-start.sh")"
+has "Gemini SessionStart(compress): restores PreCompress snapshot" "$out" "Snapshots taken just before"
+
 exit $rc

@@ -135,7 +135,8 @@ SDLC_CHECKLIST_MAP='
 # SDLC_AUDIT_FRESH_DAYS=30         # an audit report younger than this that covers the task's paths is used instead of offering a new audit
 
 # ── night run (/ai-sdlc:night): limits for the tasks that run unattended; the defaults apply without these lines ──
-# SDLC_NIGHT_TASK_MINUTES=120      # wall clock per task: claude and everything it started are ended, the work kept as a WIP commit
+# SDLC_NIGHT_CLI=claude            # claude (default) | gemini — headless CLI spawned per task (`claude -p` or `gemini -p`)
+# SDLC_NIGHT_TASK_MINUTES=120      # wall clock per task: the agent CLI and everything it started are ended, the work kept as a WIP commit
 # SDLC_NIGHT_TASK_TURNS=400        # claude -p --max-turns per task
 # SDLC_NIGHT_TASK_USD=15           # claude -p --max-budget-usd per task (claude's estimate at list price)
 # SDLC_NIGHT_TOTAL_USD=60          # no new task once the night's estimated cost reaches this (off: no cap)

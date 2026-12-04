@@ -15,11 +15,13 @@ if [ "$SDLC_ACTIVE" != 1 ]; then
     list="$list${list:+ · }$(retarget "$r"; pr="$(proj_rel)"
       if [ -n "$BRANCH" ] && is_protected "$BRANCH"; then printf '%s (branch %s, protected: edits blocked until %s<slug>)' "$pr" "$BRANCH" "${SDLC_BRANCH_PREFIX:-feat/}"
       else printf '%s (branch %s)' "$pr" "${BRANCH:-?}"; fi)"
-    if [ "$src" = "compact" ] && [ -f "$r/ai-sdlc/.state/precompact.md" ]; then
-      snaps="$snaps
+    case "$src" in compact|compress)
+      if [ -f "$r/ai-sdlc/.state/precompact.md" ]; then
+        snaps="$snaps
 ${r#"$CWD"/}:
 $(head -8 "$r/ai-sdlc/.state/precompact.md")"
-    fi
+      fi ;;
+    esac
   done <<< "$kids"
   add "[ai-sdlc] This folder holds $n ai-sdlc projects, each with its own branch, gate, review and PR: $list."
   add "[ai-sdlc] A code change belongs to one project and goes through the ai-sdlc:run skill there: run git and its tools from inside it (cd <project> && bash ai-sdlc/bin/sdlc …) and name the project folder in every agent prompt. A change both need = one run per project, same ACs. Hooks judge each edit by the project holding the file."
@@ -77,8 +79,10 @@ if [ -n "$newest" ] && [ $(( $(date +%s) - $(mtime "$newest") )) -lt 259200 ]; t
   add "[ai-sdlc] Recently active task: ${newest#"$ROOT"/} — on 'resume', verify its state with git before continuing."
 fi
 
-if [ "$(jget source)" = "compact" ] && [ -f "$STATE_DIR/precompact.md" ]; then
-  add "[ai-sdlc] Context was compacted. Snapshot taken just before:
+case "$(jget source)" in compact|compress)
+  if [ -f "$STATE_DIR/precompact.md" ]; then
+    add "[ai-sdlc] Context was compacted. Snapshot taken just before:
 $(head -20 "$STATE_DIR/precompact.md")"
-fi
+  fi ;;
+esac
 add_context SessionStart "$L"

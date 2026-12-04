@@ -102,6 +102,14 @@ esac
 hp="$(git rev-parse --git-path hooks/pre-push)"
 [ -f "$hp" ] && ! grep -q 'ready --push' "$hp" && note "the pre-push hook predates 0.14 (it does not check sdlc ready) — re-install it: bash ai-sdlc/bin/sdlc install-git-hooks"
 
+# ── 0.30: Antigravity / Gemini CLI local adapter files ──
+CORE_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+if [ -f "$ROOT/.agent/rules/ai-sdlc.md" ] && [ "$APPLY" = 1 ]; then
+  bash "$CORE_DIR/bin/sdlc" host-setup >/dev/null 2>&1 || true
+elif ! bash "$CORE_DIR/bin/sdlc" host-setup --check >/dev/null 2>&1; then
+  note "optional — use Gemini CLI or Antigravity IDE on this project too: bash ai-sdlc/bin/sdlc host-setup (writes git-excluded .agent/ rules & workflows, .antigravityignore, .geminiignore)"
+fi
+
 if [ -z "$ADD" ]; then echo "config is up to date — nothing to add"
 else
   if [ "$APPLY" = 1 ]; then

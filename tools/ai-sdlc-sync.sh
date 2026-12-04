@@ -16,6 +16,8 @@ SELF="$(python3 -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$0")"
 CORE_CLONE="${AI_SDLC_CORE:-$(dirname "$(dirname "$SELF")")}"
 PROJECTS_ROOT="${AI_SDLC_PROJECTS:-$(dirname "$CORE_CLONE")}"
 ACC1="${AI_SDLC_ACC1:-$HOME/.claude}"; ACC2="${AI_SDLC_ACC2:-$HOME/.claude-acc2}"
+AGY_PLUGINS="${AI_SDLC_AGY:-$HOME/.gemini/config/plugins}"
+GEM_EXTS="${AI_SDLC_GEMINI_EXT:-$HOME/.gemini/extensions}"
 MKT="ai-sdlc-custom"; PLUGIN="ai-sdlc@ai-sdlc-custom"
 
 as_acc() { # <config dir> <command...>: run as that account (the default ~/.claude is CLAUDE_CONFIG_DIR unset)
@@ -47,6 +49,12 @@ cmd_status() {
     done
     [ -n "$(installs "$c" | awk '$1 == "user"')" ] || echo "  plugin (user scope): not installed (run: ai-sdlc-sync)"
   done
+  if [ -d "$AGY_PLUGINS" ]; then
+    echo "antigravity ($AGY_PLUGINS/ai-sdlc): $(json_ver "$AGY_PLUGINS/ai-sdlc/plugin.json")"
+  fi
+  if [ -d "$GEM_EXTS/ai-sdlc" ] || command -v gemini >/dev/null 2>&1; then
+    echo "gemini-cli ($GEM_EXTS/ai-sdlc): $(json_ver "$GEM_EXTS/ai-sdlc/gemini-extension.json")"
+  fi
   echo "projects under $PROJECTS_ROOT (SDLC_CORE: its version):"
   find "$PROJECTS_ROOT" -maxdepth 5 -path '*/ai-sdlc/sdlc.config.sh' -not -path '*/node_modules/*' 2>/dev/null | sort | while read -r cfg; do
     proj="${cfg%/ai-sdlc/sdlc.config.sh}"; core="$(sed -n 's/^SDLC_CORE="\([^"]*\)".*/\1/p' "$cfg" | head -1)"
@@ -66,6 +74,14 @@ cmd_update() {
     if [ -n "$(installs "$c" | awk '$1 == "user"')" ]; then as_acc "$c" claude plugin update "$PLUGIN" --scope user 2>&1 | tail -1
     else as_acc "$c" claude plugin install "$PLUGIN" --scope user 2>&1 | tail -1; fi
   done
+  if [ -d "$AGY_PLUGINS" ]; then
+    echo "-- antigravity"
+    ln -sfn "$CORE_CLONE" "$AGY_PLUGINS/ai-sdlc" && echo "linked $AGY_PLUGINS/ai-sdlc -> $CORE_CLONE"
+  fi
+  if command -v gemini >/dev/null 2>&1; then
+    echo "-- gemini-cli"
+    gemini extensions link "$CORE_CLONE/adapters/gemini/ai-sdlc" 2>&1 | tail -1 || true
+  fi
   echo; cmd_status
   echo; echo "Restart open Claude Code sessions (or /reload-plugins) to load the new version."
 }

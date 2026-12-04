@@ -1,0 +1,5 @@
+description = "Create or manage a dedicated test database for e2e/integration tests"
+prompt = """
+Read and follow the AI-SDLC skill `skills/testdb/SKILL.md` from the installed `ai-sdlc` extension (or `$SDLC_CORE/skills/testdb/SKILL.md` from `ai-sdlc/sdlc.config.sh` when present).
+Arguments from user: {{args}}
+"""

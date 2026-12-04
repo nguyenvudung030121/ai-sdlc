@@ -1,0 +1,5 @@
+description = "Plan, start, check, stop, or review an unattended night run"
+prompt = """
+Read and follow the AI-SDLC skill `skills/night/SKILL.md` from the installed `ai-sdlc` extension (or `$SDLC_CORE/skills/night/SKILL.md` from `ai-sdlc/sdlc.config.sh` when present).
+Arguments from user: {{args}}
+"""

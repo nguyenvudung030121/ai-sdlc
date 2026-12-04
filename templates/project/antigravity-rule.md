@@ -1,0 +1,11 @@
+# __PROJECT_NAME__ — AI-SDLC local rules (not committed)
+
+## Workflow (parity with Claude Code)
+- Every code change (feature, bug fix, refactor) MUST follow `__SDLC_CORE__/skills/run/SKILL.md`.
+- Decisions & guardrails: `ai-sdlc/project.md`. Architecture & golden files: `ai-sdlc/rules/`. Behavior specs: `ai-sdlc/specs/`.
+- **Before editing any source file (INTAKE):** create a feature branch off the base branch if on a protected branch, then run:
+  `bash ai-sdlc/bin/sdlc preflight <paths you will touch>`
+- **Secrets & workflow state:** never read or edit `.env*` (examples excepted); never edit `ai-sdlc/.state/` or `ai-sdlc/baseline.env` by hand — use `bash ai-sdlc/bin/sdlc …`.
+- **User approvals:** before running `sdlc e2e waive`, `sdlc e2e known-red`, `sdlc rules/specs confirm`, `sdlc gate --reset-baseline`, `sdlc baseline init --accept`, `sdlc testdb refresh/reset`, `sdlc night approve`, adding dependencies, or discarding work/data, ask the user first (`ask_question`) and wait for their yes.
+- **Reviews:** run `bash ai-sdlc/bin/sdlc review tier`. When it says `gatekeeper`, invoke the `gatekeeper` subagent (never `send_message` to an old one, never poll `review status`); for `scout`, pass `Model: "flash"`.
+- **Before commit / hand-off:** `bash ai-sdlc/bin/sdlc ready` MUST output `ready:   yes` (a green `gate --full` and a recorded review on this exact code).

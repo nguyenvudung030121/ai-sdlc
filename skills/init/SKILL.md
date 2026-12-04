@@ -11,13 +11,13 @@ Everything this writes is **local**: never commit it, never edit the team's `.gi
 Opened in a folder that is no git repo but holds several (e.g. `android/` and `ios/`, each with its own git): set up each repo the user picks, one at a time,
 every step below run inside it (`cd <repo> && …`) — each gets its own `ai-sdlc/`. Then the session can stay in the folder: hooks judge each edit by the repo holding the file.
 
-1. **Fingerprint:** `bash ${CLAUDE_SKILL_DIR}/scripts/detect.sh`. Read the output; open files only to resolve doubts.
-2. **Ask the user (one AskUserQuestion, ≤4 questions)** what the repo cannot tell you:
+1. **Fingerprint:** `bash "${CLAUDE_SKILL_DIR:-<dir of this SKILL.md>}/scripts/detect.sh"`. Read the output; open files only to resolve doubts.
+2. **Ask the user (one AskUserQuestion / `ask_question`, ≤4 questions)** what the repo cannot tell you:
    integration branch + protected branches · PR mode (`manual` / `bitbucket`) · track MOCK/REAL data-state? ·
    reply language. Skip a question whose answer is certain from the fingerprint.
-3. **Write the adapter** from `${CLAUDE_SKILL_DIR}/../../templates/project/`:
+3. **Write the adapter** from `../../templates/project/` (next to this skill's plugin root; `${CLAUDE_SKILL_DIR}/../../templates/project/` when set):
    - `ai-sdlc/sdlc.config.sh` — `SDLC_CORE` = a stable checkout of this repo: the user's local clone if they develop the core,
-     else `~/.claude/plugins/marketplaces/ai-sdlc-custom` (never the versioned `plugins/cache/...` path — it changes on update),
+     else `~/.claude/plugins/marketplaces/ai-sdlc-custom` or `~/.gemini/config/plugins/ai-sdlc` (never the versioned `plugins/cache/...` path — it changes on update),
      one `APP_<id>_*` block per detected app with commands taken from the project's real scripts. **Never** put an
      auto-fixing lint script in `LINT` — call the linter directly on `{files}`. Give every app with a jest, vitest or flutter suite a
      `TEST_SCOPED` (the tests related to the change; examples in the template) and a `TEST_ALL_RE` for its dependency and test-config files;
@@ -32,14 +32,15 @@ every step below run inside it (`cd <repo> && …`) — each gets its own `ai-sd
    - `CLAUDE.local.md` from the template (≤ 40 lines: repo map + workflow pointer). If one exists, merge — keep the user's rules.
    - `.claude/settings.local.json`: merge the template's permissions (both `allow` and the `.env` `deny` rules); if `CLAUDE.md` auto-load is large (detect output),
      propose adding it to `claudeMdExcludes` and listing it in `SDLC_WATCH_FILES` — only with the user's OK.
+   - **Gemini CLI / Antigravity local files:** run `bash ai-sdlc/bin/sdlc host-setup` — writes `.agent/rules/ai-sdlc.md`, `.agent/workflows/sdlc-*.md`, `.antigravityignore` and `.geminiignore`, and excludes them in `.git/info/exclude`.
 4. **Keep it out of git:** for every path the detect output marks `NO` under ignored-by-git, append it to `.git/info/exclude`.
 5. **History for the adapter:** `git init` inside `ai-sdlc/` (local only, no remote) and commit the initial state.
-6. **Rules (architecture / conventions per app):** follow `${CLAUDE_SKILL_DIR}/references/rules-scan.md` — scaffold
+6. **Rules (architecture / conventions per app):** follow `references/rules-scan.md` (under this skill's folder, `${CLAUDE_SKILL_DIR}/references/rules-scan.md`) — scaffold
    `ai-sdlc/rules/` with `bash ai-sdlc/bin/sdlc rules scaffold`, scan the code, write drafts, ask the user about conflicts.
    Never mark anything `confirmed`.
    Also `bash ai-sdlc/bin/sdlc specs scaffold` (an empty specs index only — specs are recorded while working, or researched for the whole system when the user runs `/ai-sdlc:survey`).
-   **E2E:** if any app has or needs an e2e suite, follow `${CLAUDE_SKILL_DIR}/references/e2e-setup.md` — including asking the user whether e2e runs on the local dev DB or on a test database that init creates now (`sdlc testdb`).
-   **Integration:** for every server app with a database, follow `${CLAUDE_SKILL_DIR}/references/integration-setup.md` — a framework's sample spec is not an integration layer; no layer ⇒ an honest gap in `testing.md` and the user decides now or later.
+   **E2E:** if any app has or needs an e2e suite, follow `references/e2e-setup.md` — including asking the user whether e2e runs on the local dev DB or on a test database that init creates now (`sdlc testdb`).
+   **Integration:** for every server app with a database, follow `references/integration-setup.md` — a framework's sample spec is not an integration layer; no layer ⇒ an honest gap in `testing.md` and the user decides now or later.
 7. **Baseline:** `bash ai-sdlc/bin/sdlc doctor`, then on a clean tree `bash ai-sdlc/bin/sdlc baseline init` — it runs each app's TYPECHECK and whole TEST suite
    with the gate's own counters, times the suites (`SDLC_SUITE_BUDGET`, default 300 s) and writes the keys `ai-sdlc/baseline.env` lacks. Never write that file
    yourself (the hooks deny it). Red G0 ⇒ it writes nothing: fix the environment first. Read the error lines it prints: a failure the environment causes

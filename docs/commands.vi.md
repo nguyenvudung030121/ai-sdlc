@@ -1,7 +1,7 @@
 # Các lệnh của ai-sdlc
 
 ai-sdlc có hai loại lệnh:
-- **Lệnh `/ai-sdlc:…`**: gõ trong Claude Code. Mỗi lệnh là một quy trình (skill) do agent thực hiện.
+- **Lệnh `/ai-sdlc:…`**: gõ trong Claude Code hoặc Gemini CLI (trên Antigravity IDE tương ứng là workflow `/sdlc-<tên>`). Mỗi lệnh là một quy trình (skill) do agent thực hiện.
 - **Lệnh `sdlc …`**: chạy trong terminal, ở thư mục project: `bash ai-sdlc/bin/sdlc <lệnh>`. Phần lớn do agent tự chạy trong quy trình. Bạn chạy khi muốn xem hoặc kiểm tra.
 
 Danh sách ngắn gọn bằng tiếng Anh, luôn khớp với code: `bash ai-sdlc/bin/sdlc help`.
@@ -74,6 +74,7 @@ Chỉ `run` được agent tự dùng. Các lệnh còn lại chỉ chạy khi b
 | Lệnh | Làm gì | Ai chạy | Ghi gì |
 |---|---|---|---|
 | `rules [đường dẫn…]` | File rules (code được viết theo kiểu nào) áp cho các đường dẫn, kèm trạng thái | Agent (INTAKE, bắt buộc trước khi sửa code) | state |
+| `preflight [đường dẫn…]` | Kiểm tra nhanh một lần đầu task: chặn nhánh protected, kiểm tra nhanh G0 env, file watch, đồng thời chạy luôn `rules` và `specs` (giúp Antigravity có cùng chốt chặn với hook SessionStart/PreToolUse) | Agent (INTAKE) hoặc Bạn | state |
 | `rules status` / `rules scaffold` | Trạng thái mọi file rules / tạo khuôn rules cho mỗi app | Agent (`init`) | `ai-sdlc/rules/` |
 | `rules confirm <file\|app\|all>` | Đánh dấu rules là confirmed (ràng buộc agent và gatekeeper) | **Bạn bấm yes** | `ai-sdlc/rules/` |
 | `specs [đường dẫn…]` | Specs (sản phẩm làm gì) áp cho các đường dẫn. Truyền thư mục thì liệt kê cả spec bên trong; `.` là cả project | Agent | chỉ đọc |
@@ -111,9 +112,10 @@ Chỉ `run` được agent tự dùng. Các lệnh còn lại chỉ chạy khi b
 | `log user\|agent\|ask "<gì>" "<vì sao>"` | Ghi một quyết định | Agent | `decisions.log` |
 | `audit offer <đường dẫn…>` | Có nên hỏi bạn về audit trước task này không. Trả về `offer <phạm vi>` (hỏi bạn), `report <file>` (đã có báo cáo mới phủ vùng này, dùng luôn), hoặc `skip` (đã tắt, đã trả lời trên nhánh này, hoặc không có ai để hỏi) ([audit.vi.md](audit.vi.md)) | Agent (INTAKE, task FULL hoặc sửa bug) | chỉ đọc |
 | `debt [đường dẫn…]` | Liệt kê các comment `shortcut: <giới hạn>, <khi nào nâng cấp>`, đánh dấu `no-trigger` cái không ghi khi nào nâng cấp ([audit.vi.md](audit.vi.md)) | Bạn, hoặc audit | chỉ đọc |
-| `doctor` | Kiểm tra config, lệnh, hooks, version của core và plugin | Bạn (sau khi cài hoặc cập nhật) | chỉ đọc |
-| `report [--list \| --compare A B]` | Đo một phiên Claude Code thật: thời gian, token, số lần chạy lại thừa | Bạn | chỉ đọc |
+| `doctor` | Kiểm tra config, lệnh, hooks, version của core và plugin (Claude Code, Antigravity, Gemini CLI) | Bạn (sau khi cài hoặc cập nhật) | chỉ đọc |
+| `report [--host antigravity] [--list \| --compare A B]` | Đo một phiên làm việc thật (Claude Code hoặc Antigravity): thời gian, token, số lần chạy lại thừa | Bạn | chỉ đọc |
 | `upgrade [--apply]` | Các setting mà bản mới thêm và config của project còn thiếu. `--apply` để ghi vào | Bạn (sau khi cập nhật, [upgrade.vi.md](upgrade.vi.md)) | `--apply`: `sdlc.config.sh` |
+| `host-setup [--check]` | Sinh các file adapter local (git-excluded) cho Antigravity IDE và Gemini CLI: `.agent/rules/ai-sdlc.md`, `.agent/workflows/sdlc-*.md`, `.antigravityignore`, `.geminiignore` (`--check`: chỉ kiểm tra) | Agent (`init`) hoặc Bạn | `.agent/`, `.*ignore`, `.git/info/exclude` |
 
 ### PR và git
 

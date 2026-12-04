@@ -68,3 +68,20 @@ Khi có bản mới, Claude Code báo `Plugin updated … Run /reload-plugins`, 
 Phát triển core vẫn làm trong bản clone riêng như cũ. Để thử một thay đổi chưa release trong một project:
 - skills, agents, hooks: `claude --plugin-dir <thư mục clone>` nạp plugin từ thư mục đó cho đúng một session.
 - script: chạy trực tiếp `bash <thư mục clone>/bin/sdlc <lệnh>`.
+
+## Dùng song song trên Antigravity IDE và Gemini CLI
+
+Cả hai công cụ dùng chung trực tiếp bản clone core (hoặc được `ai-sdlc-sync` tự liên kết):
+
+```bash
+# Antigravity IDE (một lần cho mỗi máy)
+ln -sfn <thư mục clone ai-sdlc-custom> ~/.gemini/config/plugins/ai-sdlc
+
+# Gemini CLI (một lần cho mỗi máy)
+gemini extensions link <thư mục clone ai-sdlc-custom>/adapters/gemini/ai-sdlc
+
+# Trong từng project đã init từ bản cũ, bật thêm file local (.agent/, .antigravityignore, .geminiignore):
+cd <project> && bash ai-sdlc/bin/sdlc host-setup
+```
+
+Vì liên kết bằng symlink trực tiếp tới core, mỗi khi core `git pull` (hoặc chạy `ai-sdlc-sync`), cả Antigravity và Gemini CLI đều nhận ngay phiên bản mới; kiểm tra bằng `bash ai-sdlc/bin/sdlc doctor`.

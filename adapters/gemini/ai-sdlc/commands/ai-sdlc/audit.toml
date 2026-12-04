@@ -1,0 +1,5 @@
+description = "Audit existing code for bugs, security risks, load limits, and test gaps"
+prompt = """
+Read and follow the AI-SDLC skill `skills/audit/SKILL.md` from the installed `ai-sdlc` extension (or `$SDLC_CORE/skills/audit/SKILL.md` from `ai-sdlc/sdlc.config.sh` when present).
+Arguments from user: {{args}}
+"""

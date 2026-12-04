@@ -167,4 +167,25 @@ check "start launches the run in the background" "$( [ "$ec" = 0 ] && has "$out"
 i=0; while [ -d ai-sdlc/.state/night/lock ] && [ "$i" -lt 30 ]; do sleep 1; i=$((i + 1)); done
 r="$(results)"; check "the background run finishes its task and unlocks" "$( [ ! -d ai-sdlc/.state/night/lock ] && has "$r" '^N11\|no-change\|'; echo $?)" "$r$(cat ai-sdlc/.state/night/night.out)"
 
+# ── Gemini CLI night mode (SDLC_NIGHT_CLI=gemini): spawns `gemini -p --output-format json --approval-mode auto_edit` ──
+cat > "$T/bin/gemini" <<'EOF'
+#!/usr/bin/env bash
+t="${SDLC_NIGHT_TASK:-none}"
+printf '%s\n' "$@" > "$FAKE/$t.gargs"; env > "$FAKE/$t.genv"
+[ -f "$FAKE/$t.sh" ] && bash "$FAKE/$t.sh" > /dev/null
+printf '{"session_id":"g-%s","response":"finished\\nSDLC_RESULT: DONE feat/n12-gem def","stats":{"models":{"gemini-pro":{"api":{"totalRequests":4}}}}}\n' "$t"
+EOF
+chmod +x "$T/bin/gemini"
+echo 'echo "## Gemini night" >> docs/readme.md' > "$FAKE/N12.sh"
+plan <<'EOF'
+## N12 Gemini night task
+- Branch: feat/n12-gem
+EOF
+SDLC_NIGHT_CLI=gemini night run
+r="$(results)"; ga="$(cat "$FAKE/N12.gargs")"; rep="$(cat ai-sdlc/night/report.md)"
+check "SDLC_NIGHT_CLI=gemini runs gemini -p with auto_edit and marks ready work done" \
+  "$( [ "$ec" = 0 ] && has "$r" '^N12\|done\|feat/n12-gem\|.*\|4\|' && has "$ga" '^--approval-mode$' && has "$ga" '^auto_edit$' && has "$rep" 'gemini --resume g-N12'; echo $?)" "$r
+$ga
+$rep"
+
 exit $rc

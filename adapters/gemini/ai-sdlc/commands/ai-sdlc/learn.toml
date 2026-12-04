@@ -1,0 +1,5 @@
+description = "Capture lessons from this session into project.md, rules, or specs"
+prompt = """
+Read and follow the AI-SDLC skill `skills/learn/SKILL.md` from the installed `ai-sdlc` extension (or `$SDLC_CORE/skills/learn/SKILL.md` from `ai-sdlc/sdlc.config.sh` when present).
+Arguments from user: {{args}}
+"""

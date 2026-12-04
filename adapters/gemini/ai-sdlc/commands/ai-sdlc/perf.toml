@@ -1,0 +1,5 @@
+description = "Measure module performance with k6 and propose verified fixes"
+prompt = """
+Read and follow the AI-SDLC skill `skills/perf/SKILL.md` from the installed `ai-sdlc` extension (or `$SDLC_CORE/skills/perf/SKILL.md` from `ai-sdlc/sdlc.config.sh` when present).
+Arguments from user: {{args}}
+"""

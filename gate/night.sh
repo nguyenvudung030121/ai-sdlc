@@ -11,9 +11,9 @@
 # runner, not the agent, judges it: done (sdlc ready says yes, committed) · not-ready (work kept as a WIP commit) · stopped (time, turn or
 # budget limit) · no-change · failed · skipped. A choice the plan leaves open, the agent takes and logs (sdlc log agent); what only the user
 # may decide, it leaves out and logs (sdlc log ask). Nothing is pushed, no PR is opened, nothing is merged; the user's branch is checked out again.
-# Config (ai-sdlc/sdlc.config.sh): SDLC_NIGHT_MODEL (default: Claude Code's) · SDLC_NIGHT_TASK_MINUTES (120) · SDLC_NIGHT_TASK_USD (15) ·
-#   SDLC_NIGHT_TASK_TURNS (400) · SDLC_NIGHT_TOTAL_USD (60, off: no new task once the night's estimated cost reaches it) ·
-#   SDLC_NIGHT_UNTIL (HH:MM: no new task after it; empty: none) · SDLC_NIGHT_TOOLS (the --allowedTools list)
+# Config (ai-sdlc/sdlc.config.sh): SDLC_NIGHT_CLI (claude|gemini, default claude) · SDLC_NIGHT_MODEL · SDLC_NIGHT_TASK_MINUTES (120) ·
+#   SDLC_NIGHT_TASK_USD (15) · SDLC_NIGHT_TASK_TURNS (400) · SDLC_NIGHT_TOTAL_USD (60, off: no new task once the night's estimated cost reaches it) ·
+#   SDLC_NIGHT_UNTIL (HH:MM: no new task after it; empty: none) · SDLC_NIGHT_TOOLS (the --allowedTools list for claude)
 # Exit: 0 ok · 1 refused, or (run) a task that did not end done · 2 usage or config error
 # Bash 3.2 compatible.
 set -uo pipefail
@@ -29,6 +29,7 @@ set -a; . "$CONFIG"; set +a
 cd "$ROOT" || exit 2
 PLAN="ai-sdlc/night/plan.md"; REPORT="ai-sdlc/night/report.md"; ST="ai-sdlc/.state/night"
 BASE="${SDLC_BASE_BRANCH:-main}"
+NCLI="${SDLC_NIGHT_CLI:-claude}"
 TOOLS="${SDLC_NIGHT_TOOLS:-Bash Read Write Edit MultiEdit Grep Glob Agent Skill TodoWrite}"
 
 # ── the plan: one "## <ID> <title>" section per task, "- Branch:" / "- Level:" lines inside it ──
@@ -66,12 +67,15 @@ preflight() { # → 0 when a run may start; prints each problem
   approved_ok || { echo "the plan is not approved as it is now: after the user's ok, bash ai-sdlc/bin/sdlc night approve"; bad=1; }
   for id in $(task_ids); do b="$(task_branch "$id")"; is_protected "$b" && { echo "$id: branch $b is protected"; bad=1; }; done
   dirty && { echo "uncommitted changes in the working tree: commit or stash them first (the run checks out a branch per task)"; bad=1; }
-  command -v claude >/dev/null || { echo "claude is not on PATH"; bad=1; }
+  case "$NCLI" in
+    claude|gemini) command -v "$NCLI" >/dev/null || { echo "$NCLI is not on PATH"; bad=1; } ;;
+    *) echo "unknown SDLC_NIGHT_CLI=$NCLI (expected claude or gemini)"; bad=1 ;;
+  esac
   git rev-parse -q --verify "refs/heads/$BASE" >/dev/null || { echo "base branch $BASE not found"; bad=1; }
   return $bad
 }
 
-# ── what claude -p said: its result JSON ──
+# ── what claude -p / gemini -p said: its result JSON ──
 read_result() { # <json file> → reason|is_error|turns|cost|session|denials|SDLC_RESULT line|Not checked line|first line of the text
   python3 - "$1" <<'PY' 2>/dev/null || echo "no-result|1|0|0.00||0|||"
 import json, sys
@@ -81,13 +85,25 @@ except Exception:
     d = {}
 if isinstance(d, list):
     d = next((x for x in reversed(d) if isinstance(x, dict) and x.get("type") == "result"), {})
-text = str(d.get("result") or "")
+if isinstance(d, dict) and ("response" in d or "stats" in d or isinstance(d.get("error"), dict)) and "result" not in d:
+    err = d.get("error")
+    err_msg = err.get("message", "") if isinstance(err, dict) else (str(err) if err else "")
+    text = str(d.get("response") or err_msg or "")
+    models = ((d.get("stats") or {}).get("models") or {})
+    turns = d.get("num_turns") or sum((m.get("api") or {}).get("totalRequests", 0) for m in models.values() if isinstance(m, dict))
+    reason = d.get("terminal_reason") or ("api_error" if err else ("completed" if d else "no-result"))
+    is_err = bool(err) or not d
+else:
+    text = str(d.get("result") or "")
+    turns = d.get("num_turns") or 0
+    reason = d.get("terminal_reason") or ("no-result" if not d else "")
+    is_err = bool(d.get("is_error")) or not d
 said = [l.strip()[len("SDLC_RESULT:"):].strip() for l in text.splitlines() if l.strip().startswith("SDLC_RESULT:")]
 unchecked = [l.strip()[len("Not checked:"):].strip() for l in text.splitlines() if l.strip().startswith("Not checked:")]
 first = next((l.strip() for l in text.splitlines() if l.strip()), "")
 clean = lambda s: str(s).replace("|", "/").replace("\n", " ")[:200]
-print("|".join([clean(d.get("terminal_reason") or ("no-result" if not d else "")), "1" if d.get("is_error") or not d else "0",
-                str(d.get("num_turns") or 0), "%.2f" % float(d.get("total_cost_usd") or 0), clean(d.get("session_id") or ""),
+print("|".join([clean(reason), "1" if is_err else "0",
+                str(turns), "%.2f" % float(d.get("total_cost_usd") or 0), clean(d.get("session_id") or ""),
                 str(len(d.get("permission_denials") or [])), clean(said[-1] if said else ""),
                 clean(unchecked[-1] if unchecked else ""), clean(first)]))
 PY
@@ -146,6 +162,9 @@ run_task() { # <id> — sets TASK_COST, and HALT_NIGHT when the night must end
   ( unset CLAUDECODE CLAUDE_CODE_ENTRYPOINT CLAUDE_CODE_SESSION_ID CLAUDE_CODE_CHILD_SESSION CLAUDE_CODE_SESSION_ATTENDED \
           CLAUDE_CODE_MESSAGING_SOCKET CLAUDE_CODE_MESSAGING_TOKEN CLAUDE_CODE_EXECPATH CLAUDE_PID CLAUDE_EFFORT CLAUDE_AGENT_SDK_VERSION
     export SDLC_ASK_MODE=deny SDLC_NIGHT=1 SDLC_NIGHT_TASK="$id"
+    if [ "$NCLI" = gemini ]; then
+      exec gemini -p "$(prompt_for "$id" "$branch")" --output-format json --approval-mode auto_edit ${SDLC_NIGHT_MODEL:+--model "$SDLC_NIGHT_MODEL"}
+    fi
     # shellcheck disable=SC2086
     exec claude -p "$(prompt_for "$id" "$branch")" --output-format json --permission-mode acceptEdits --allowedTools "$TOOLS" \
       --max-turns "${SDLC_NIGHT_TASK_TURNS:-400}" --max-budget-usd "${SDLC_NIGHT_TASK_USD:-15}" ${SDLC_NIGHT_MODEL:+--model "$SDLC_NIGHT_MODEL"}
@@ -174,9 +193,9 @@ run_task() { # <id> — sets TASK_COST, and HALT_NIGHT when the night must end
       max_turns) status=stopped; note="turn limit: ${SDLC_NIGHT_TASK_TURNS:-400} (SDLC_NIGHT_TASK_TURNS)" ;;
       budget_exhausted) status=stopped; note="budget limit: \$${SDLC_NIGHT_TASK_USD:-15} (SDLC_NIGHT_TASK_USD)" ;;
       completed) ;;
-      *) if [ "$iserr" = 1 ]; then status=failed; note="claude ended with ${reason:-an error}: ${text:-see $RD/$id.log}"
+      *) if [ "$iserr" = 1 ]; then status=failed; note="$NCLI ended with ${reason:-an error}: ${text:-see $RD/$id.log}"
            # nothing done at all (not logged in, usage limit, no network): the next task would fail the same way
-           [ "${turns:-0}" -le 1 ] && HALT_NIGHT="claude could not work: ${text:-$reason}"
+           [ "${turns:-0}" -le 1 ] && HALT_NIGHT="$NCLI could not work: ${text:-$reason}"
          fi ;;
     esac
   fi
@@ -239,7 +258,7 @@ write_report() {
       [ -n "$asks" ] && printf -- '- Left for you:\n%s\n' "$asks"
       stat="$(git diff --shortstat "$BASE...$br" 2>/dev/null | sed 's/^ *//')"
       [ -n "$cm" ] && printf -- '- Branch `%s` at `%s`: %s · see it: `git diff %s...%s`\n' "$br" "$cm" "${stat:-no change}" "$BASE" "$br"
-      [ -n "$sid" ] && printf -- '- That conversation: `claude --resume %s`\n' "$sid"
+      [ -n "$sid" ] && printf -- '- That conversation: `%s --resume %s`\n' "$NCLI" "$sid"
     done < "$RD/results"
   } > "$f"
   mkdir -p "$(dirname "$REPORT")"; cp "$f" "$REPORT"

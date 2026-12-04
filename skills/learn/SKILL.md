@@ -13,7 +13,7 @@ Lessons go into this project's `ai-sdlc/` files, never into the plugin and never
 |---|---|
 | Environment quirk, misleading script, flaky area — with the measurement that proved it | `ai-sdlc/project.md` → "Known traps" |
 | How the code is built here (layer, place, library, golden file) that the rules miss or state wrongly | `ai-sdlc/rules/<app>/<file>.md` (stays or becomes `draft`) |
-| What the product does (user-stated rule, behavior read in code) | `ai-sdlc/specs/<module>.md`, with a source tag (`${CLAUDE_SKILL_DIR}/../run/references/record-specs.md`) |
+| What the product does (user-stated rule, behavior read in code) | `ai-sdlc/specs/<module>.md`, with a source tag (`../run/references/record-specs.md`, `${CLAUDE_SKILL_DIR}/../run/references/record-specs.md`) |
 | A decision the user made in this session | `ai-sdlc/project.md` → Decisions, a new SD row (only the user's own words) |
 | A regression a related-tests run missed (an app whose suite is slower than `SDLC_SUITE_BUDGET`) | `ai-sdlc/sdlc.config.sh` → that path added to `APP_<id>_TEST_ALL_RE`: changing it runs the whole suite from now on |
 

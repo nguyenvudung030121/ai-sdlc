@@ -10,8 +10,15 @@ print("" if d is None else (d if isinstance(d,str) else json.dumps(d)))' "$1" 2>
 }
 hook_off() { [ "${SDLC_HOOKS:-on}" = "off" ] && return 0; eval "[ \"\${SDLC_HOOK_$1:-on}\" = off ]"; }
 
-HOOK_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-CORE="$(cd "$HOOK_DIR/../.." && pwd)"
+HOOK_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+CORE="$(cd "$HOOK_DIR/../.." && pwd -P)"
+HOST="${SDLC_HOST:-}"
+if [ -z "$HOST" ]; then
+  case "$(jget hook_event_name)|$(jget tool_name)" in
+    BeforeTool*|AfterTool*|AfterAgent*|BeforeAgent*|PreCompress*|*"|run_shell_command"|*"|write_file"|*"|replace"|*"|read_file"|*"|grep_search") HOST=gemini ;;
+    *) HOST=claude ;;
+  esac
+fi
 CWD="$(jget cwd)"; [ -z "$CWD" ] && CWD="$PWD"
 project_of() { # <dir> → nearest ancestor holding ai-sdlc/sdlc.config.sh (ai-sdlc/ may itself be a nested git repo); none ⇒ exit 1
   local d="$1"
@@ -25,7 +32,7 @@ project_of() { # <dir> → nearest ancestor holding ai-sdlc/sdlc.config.sh (ai-s
 # guard-edit and post-edit-lint set HOOK_FILE_TOOL=1 before sourcing this; HOOK_FILE is the file, absolute.
 ANCHOR="$CWD"; HOOK_FILE=""
 if [ "${HOOK_FILE_TOOL:-0}" = 1 ]; then
-  HOOK_FILE="$(jget tool_input.file_path)"; [ -z "$HOOK_FILE" ] && HOOK_FILE="$(jget tool_input.notebook_path)"
+  HOOK_FILE="$(jget tool_input.file_path)"; [ -z "$HOOK_FILE" ] && HOOK_FILE="$(jget tool_input.path)"; [ -z "$HOOK_FILE" ] && HOOK_FILE="$(jget tool_input.notebook_path)"
   case "$HOOK_FILE" in "") ;; /*) ANCHOR="$(dirname "$HOOK_FILE")" ;; *) HOOK_FILE="$CWD/$HOOK_FILE"; ANCHOR="$(dirname "$HOOK_FILE")" ;; esac
 fi
 ROOT="$(project_of "$ANCHOR" || true)"
@@ -42,11 +49,24 @@ is_protected() { printf ' %s ' "${SDLC_PROTECTED_BRANCHES:-main master}" | grep 
 emit() { # <json-python-expr-args...> helper: print JSON built from env vars
   python3 -c 'import json,os,sys; print(json.dumps(eval(sys.argv[1])))' "$1"
 }
-deny() { R="[ai-sdlc] $1" emit '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":os.environ["R"]}}'; exit 0; }
-add_context() { # <event> <text>
-  E="$1" T="$2" emit '{"hookSpecificOutput":{"hookEventName":os.environ["E"],"additionalContext":os.environ["T"]}}'
+deny() {
+  if [ "$HOST" = gemini ]; then R="[ai-sdlc] $1" emit '{"decision":"deny","reason":os.environ["R"]}'
+  else R="[ai-sdlc] $1" emit '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":os.environ["R"]}}'; fi
+  exit 0
 }
-ask() { R="[ai-sdlc] $1" emit '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":os.environ["R"]}}'; exit 0; }
+add_context() { # <event> <text>
+  if [ "$HOST" = gemini ]; then T="$2" emit '{"hookSpecificOutput":{"additionalContext":os.environ["T"]}}'
+  else E="$1" T="$2" emit '{"hookSpecificOutput":{"hookEventName":os.environ["E"],"additionalContext":os.environ["T"]}}'; fi
+}
+ask() {
+  if [ "$HOST" = gemini ]; then R="[ai-sdlc] $1" emit '{"decision":"ask","reason":os.environ["R"]}'
+  else R="[ai-sdlc] $1" emit '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":os.environ["R"]}}'; fi
+  exit 0
+}
+stop_block() {
+  if [ "$HOST" = gemini ]; then R="$1" emit '{"decision":"deny","reason":os.environ["R"]}'
+  else R="$1" emit '{"decision":"block","reason":os.environ["R"]}'; fi
+}
 ask_user() { # the user answers yes/no in Claude Code's permission prompt — no command to type.
   # SDLC_ASK_MODE=deny (or the older SDLC_DEPS_MODE=deny) for non-interactive runs (scheduled agents, evals, CI): nobody can answer a prompt there
   [ "${SDLC_ASK_MODE:-${SDLC_DEPS_MODE:-ask}}" = deny ] && deny "$1 (non-interactive run: denied — say in your reply what the user must decide)"

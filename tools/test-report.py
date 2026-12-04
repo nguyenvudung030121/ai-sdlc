@@ -77,4 +77,36 @@ check("a re-run with no write between", r["rerun"], 2)
 check("an identical command, the cached gate excluded", r["redundant"], 1)
 check("gate runs and the cached one", (r["kinds"]["gate"], r["kinds"]["gate_cached"]), (2, 1))
 
+# Antigravity transcript.jsonl (PLANNER_RESPONSE + GENERIC steps, quoted args, and linked subagent conversation)
+bdir = tempfile.mkdtemp()
+main_id = "11111111-2222-3333-4444-555555555555"
+sub_id = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+main_log = os.path.join(bdir, main_id, ".system_generated", "logs", "transcript.jsonl")
+sub_log = os.path.join(bdir, sub_id, ".system_generated", "logs", "transcript.jsonl")
+os.makedirs(os.path.dirname(main_log))
+os.makedirs(os.path.dirname(sub_log))
+with open(main_log, "w") as out:
+    out.write(json.dumps({"step_index": 0, "type": "USER_INPUT", "created_at": "2026-01-01T00:00:00Z", "content": "<USER_REQUEST>\nFix order total\n</USER_REQUEST>"}) + "\n")
+    out.write(json.dumps({"step_index": 1, "type": "PLANNER_RESPONSE", "created_at": "2026-01-01T00:00:10Z", "input_tokens": 12000, "cache_read_tokens": 3000, "output_tokens": 400,
+              "tool_calls": [{"name": "read_file", "args": {"Path": json.dumps("/proj/src/a.ts")}},
+                             {"name": "read_file", "args": {"Path": json.dumps("/proj/src/a.ts")}},
+                             {"name": "edit_file", "args": {"Path": json.dumps("/proj/src/a.ts")}}]}) + "\n")
+    for _ in range(3):
+        out.write(json.dumps({"step_index": 2, "type": "GENERIC", "status": "DONE", "created_at": "2026-01-01T00:00:12Z", "content": "ok"}) + "\n")
+    out.write(json.dumps({"step_index": 5, "type": "PLANNER_RESPONSE", "created_at": "2026-01-01T00:00:20Z", "input_tokens": 2000, "cache_read_tokens": 13000, "output_tokens": 250,
+              "tool_calls": [{"name": "run_command", "args": {"CommandLine": json.dumps("bash ai-sdlc/bin/sdlc gate --full --quiet")}},
+                             {"name": "invoke_subagent", "args": {"TypeName": json.dumps("gatekeeper"), "Prompt": json.dumps("review")}}]}) + "\n")
+    out.write(json.dumps({"step_index": 6, "type": "GENERIC", "status": "DONE", "created_at": "2026-01-01T00:00:25Z", "content": "G3/G4/G5: ok"}) + "\n")
+    out.write(json.dumps({"step_index": 7, "type": "GENERIC", "status": "DONE", "created_at": "2026-01-01T00:00:30Z", "content": f"conversationId: {sub_id}"}) + "\n")
+with open(sub_log, "w") as out:
+    out.write(json.dumps({"step_index": 1, "type": "PLANNER_RESPONSE", "created_at": "2026-01-01T00:00:28Z", "input_tokens": 5000, "cache_read_tokens": 0, "output_tokens": 300,
+              "tool_calls": [{"name": "run_command", "args": {"CommandLine": json.dumps("bash ai-sdlc/bin/sdlc gate --full --quiet")}}]}) + "\n")
+    out.write(json.dumps({"step_index": 2, "type": "GENERIC", "status": "DONE", "created_at": "2026-01-01T00:00:29Z", "content": "G3/G4/G5: cached"}) + "\n")
+
+ra = sr.analyze(main_log)
+check("Antigravity session id comes from conversation folder", ra["session"], "11111111")
+check("Antigravity startup context and subagent count", (ra["ctx_start"], ra["subagents"], ra["tokens"]["sub_fresh"]), (15000, 1, 5300))
+check("Antigravity edits, rereads, gatekeeper, and cached gate in subagent",
+      (ra["kinds"]["edits"], ra["rereads"], ra["kinds"]["gatekeeper"], ra["kinds"]["gate"], ra["kinds"]["gate_cached"]), (1, 1, 1, 2, 1))
+
 sys.exit(rc)

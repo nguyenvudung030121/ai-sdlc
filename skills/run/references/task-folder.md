@@ -7,7 +7,7 @@ ai-sdlc/tasks/<TASK-ID>-<shortname>/
   S01-<surface>-<slug>.md, S02-…   one per surface
 ```
 
-- Templates: `${CLAUDE_SKILL_DIR}/../../templates/task/` (index.md, subtask.md, progress.md). Copy, then fill — every "REQUIRED" field must have a value; a business value you would have to guess ⇒ ask.
+- Templates: `../../../templates/task/` (under `$SDLC_CORE/templates/task/` or `${CLAUDE_SKILL_DIR}/../../templates/task/`: index.md, subtask.md, progress.md). Copy, then fill — every "REQUIRED" field must have a value; a business value you would have to guess ⇒ ask.
 - TASK-ID: next free `T-NNNN` (look at `ai-sdlc/tasks/` and `ai-sdlc/queue.md`). Branch: `<prefix><TASK-ID>-<shortname>`.
 - Add one row to `ai-sdlc/queue.md`.
 - 1 task = 1 branch = 1 hand-off (PR). Subtasks share the branch.

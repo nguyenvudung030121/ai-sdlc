@@ -1,0 +1,5 @@
+description = "Process one round of review comments on a PR"
+prompt = """
+Read and follow the AI-SDLC skill `skills/pr-fix/SKILL.md` from the installed `ai-sdlc` extension (or `$SDLC_CORE/skills/pr-fix/SKILL.md` from `ai-sdlc/sdlc.config.sh` when present).
+Arguments from user: {{args}}
+"""

@@ -38,7 +38,7 @@ command inside it (`cd <project> && …`), every agent prompt naming the folder.
 
 ## 2. Empty rule files
 `sdlc rules status`: an app whose rule files are `empty` gets init's rules scan for those files only
-(`${CLAUDE_SKILL_DIR}/../init/references/rules-scan.md`, one scout per app in parallel, no file-count budget). Drafts only; existing drafts are extended, never rewritten.
+(`../init/references/rules-scan.md`, `${CLAUDE_SKILL_DIR}/../init/references/rules-scan.md`, one scout per app in parallel, no file-count budget). Drafts only; existing drafts are extended, never rewritten.
 The surveyors read these rules, so this comes first.
 
 ## 3. Research, module by module
@@ -49,7 +49,7 @@ the other apps) · the app's rule files · `ai-sdlc/project.md` (Decisions, Guar
 - A report that is empty or off-task ⇒ that module again, once; still nothing ⇒ leave it `todo` and say so.
 
 ## 4. Conflicts — the user decides
-After each batch, ask about its CONFLICTS: AskUserQuestion, at most 4 questions per round, the surveyor's options, "the code is right" first (the user's default).
+After each batch, ask about its CONFLICTS: AskUserQuestion / `ask_question`, at most 4 questions per round, the surveyor's options, "the code is right" first (the user's default).
 - Record each answer in that module's spec as a fact tagged `[user <YYYY-MM-DD>]` and take it out of *Open questions*.
 - "The code is wrong" ⇒ the spec records the intended behavior with `[user …]`, and `ai-sdlc/queue.md` gets a bug row (module, `path:line`, expected vs actual).
   Nothing is fixed now: code and documents change only when the user says so.

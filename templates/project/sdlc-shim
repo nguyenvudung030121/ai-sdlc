@@ -3,5 +3,10 @@
 PROJ="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$PROJ" || exit 2
 SDLC_CORE="$(sed -n 's/^SDLC_CORE="\(.*\)".*/\1/p' ai-sdlc/sdlc.config.sh | head -1)"
-[ -f "$SDLC_CORE/bin/sdlc" ] || { echo "SDLC_CORE not found: '$SDLC_CORE' (set it in ai-sdlc/sdlc.config.sh)"; exit 2; }
-exec bash "$SDLC_CORE/bin/sdlc" "$@"
+if [ -n "$SDLC_CORE" ] && [ -r "$SDLC_CORE/bin/sdlc" ]; then
+  exec bash "$SDLC_CORE/bin/sdlc" "$@"
+elif [ -r "$PROJ/ai-sdlc/.core/bin/sdlc" ]; then
+  exec bash "$PROJ/ai-sdlc/.core/bin/sdlc" "$@"
+fi
+echo "SDLC_CORE not found or unreadable: '$SDLC_CORE' (set it in ai-sdlc/sdlc.config.sh, or run sdlc host-setup for an in-workspace mirror)"
+exit 2

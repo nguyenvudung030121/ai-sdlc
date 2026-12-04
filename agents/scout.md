@@ -1,7 +1,11 @@
 ---
 name: scout
 description: Cheap read-only helper for mechanical work in the AI-SDLC workflow — turns long text into a short structured digest: Bitbucket PR comments into a findings list, long gate/e2e/test logs into the failing lines and causes, "does the repo already have X" searches, init's per-app code scan into evidence for the rules. Never edits, never decides. Use it to keep large raw output out of the main context.
-tools: Read, Grep, Glob, Bash
+tools:
+  - Read
+  - Grep
+  - Glob
+  - Bash
 model: haiku
 ---
 

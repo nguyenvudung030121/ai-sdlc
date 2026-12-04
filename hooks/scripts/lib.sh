@@ -14,9 +14,13 @@ HOOK_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 CORE="$(cd "$HOOK_DIR/../.." && pwd -P)"
 HOST="${SDLC_HOST:-}"
 if [ -z "$HOST" ]; then
-  case "$(jget hook_event_name)|$(jget tool_name)" in
-    BeforeTool*|AfterTool*|AfterAgent*|BeforeAgent*|PreCompress*|*"|run_shell_command"|*"|write_file"|*"|replace"|*"|read_file"|*"|grep_search") HOST=gemini ;;
-    *) HOST=claude ;;
+  case "$HOOK_INPUT" in
+    *'"toolCall"'*|*'"conversationId"'*|*'"continuationActive"'*) HOST=antigravity ;;
+    *)
+      case "$(jget hook_event_name)|$(jget tool_name)" in
+        BeforeTool*|AfterTool*|AfterAgent*|BeforeAgent*|PreCompress*|*"|run_shell_command"|*"|write_file"|*"|replace"|*"|read_file"|*"|grep_search") HOST=gemini ;;
+        *) HOST=claude ;;
+      esac ;;
   esac
 fi
 CWD="$(jget cwd)"; [ -z "$CWD" ] && CWD="$PWD"
@@ -32,7 +36,7 @@ project_of() { # <dir> → nearest ancestor holding ai-sdlc/sdlc.config.sh (ai-s
 # guard-edit and post-edit-lint set HOOK_FILE_TOOL=1 before sourcing this; HOOK_FILE is the file, absolute.
 ANCHOR="$CWD"; HOOK_FILE=""
 if [ "${HOOK_FILE_TOOL:-0}" = 1 ]; then
-  HOOK_FILE="$(jget tool_input.file_path)"; [ -z "$HOOK_FILE" ] && HOOK_FILE="$(jget tool_input.path)"; [ -z "$HOOK_FILE" ] && HOOK_FILE="$(jget tool_input.notebook_path)"
+  HOOK_FILE="$(jget tool_input.file_path)"; [ -z "$HOOK_FILE" ] && HOOK_FILE="$(jget tool_input.path)"; [ -z "$HOOK_FILE" ] && HOOK_FILE="$(jget tool_input.notebook_path)"; [ -z "$HOOK_FILE" ] && HOOK_FILE="$(jget toolCall.args.Path)"
   case "$HOOK_FILE" in "") ;; /*) ANCHOR="$(dirname "$HOOK_FILE")" ;; *) HOOK_FILE="$CWD/$HOOK_FILE"; ANCHOR="$(dirname "$HOOK_FILE")" ;; esac
 fi
 ROOT="$(project_of "$ANCHOR" || true)"
@@ -50,22 +54,34 @@ emit() { # <json-python-expr-args...> helper: print JSON built from env vars
   python3 -c 'import json,os,sys; print(json.dumps(eval(sys.argv[1])))' "$1"
 }
 deny() {
-  if [ "$HOST" = gemini ]; then R="[ai-sdlc] $1" emit '{"decision":"deny","reason":os.environ["R"]}'
-  else R="[ai-sdlc] $1" emit '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":os.environ["R"]}}'; fi
+  case "$HOST" in
+    gemini|antigravity) R="[ai-sdlc] $1" emit '{"decision":"deny","reason":os.environ["R"]}' ;;
+    *) R="[ai-sdlc] $1" emit '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":os.environ["R"]}}' ;;
+  esac
   exit 0
 }
 add_context() { # <event> <text>
-  if [ "$HOST" = gemini ]; then T="$2" emit '{"hookSpecificOutput":{"additionalContext":os.environ["T"]}}'
-  else E="$1" T="$2" emit '{"hookSpecificOutput":{"hookEventName":os.environ["E"],"additionalContext":os.environ["T"]}}'; fi
+  case "$HOST" in
+    antigravity) T="$2" emit '{"injectSteps":[{"systemMessage":{"systemMessage":os.environ["T"]}}]}' ;;
+    gemini) T="$2" emit '{"hookSpecificOutput":{"additionalContext":os.environ["T"]}}' ;;
+    *) E="$1" T="$2" emit '{"hookSpecificOutput":{"hookEventName":os.environ["E"],"additionalContext":os.environ["T"]}}' ;;
+  esac
 }
 ask() {
-  if [ "$HOST" = gemini ]; then R="[ai-sdlc] $1" emit '{"decision":"ask","reason":os.environ["R"]}'
-  else R="[ai-sdlc] $1" emit '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":os.environ["R"]}}'; fi
+  case "$HOST" in
+    gemini|antigravity) R="[ai-sdlc] $1" emit '{"decision":"ask","reason":os.environ["R"]}' ;;
+    *) R="[ai-sdlc] $1" emit '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":os.environ["R"]}}' ;;
+  esac
   exit 0
 }
+allow() { [ "$HOST" = antigravity ] && printf '{"decision":"allow"}\n'; exit 0; }
+done_empty() { [ "$HOST" = antigravity ] && printf '{}\n'; exit 0; }
 stop_block() {
-  if [ "$HOST" = gemini ]; then R="$1" emit '{"decision":"deny","reason":os.environ["R"]}'
-  else R="$1" emit '{"decision":"block","reason":os.environ["R"]}'; fi
+  case "$HOST" in
+    antigravity) R="$1" emit '{"decision":"continue","reason":os.environ["R"]}' ;;
+    gemini) R="$1" emit '{"decision":"deny","reason":os.environ["R"]}' ;;
+    *) R="$1" emit '{"decision":"block","reason":os.environ["R"]}' ;;
+  esac
 }
 ask_user() { # the user answers yes/no in Claude Code's permission prompt — no command to type.
   # SDLC_ASK_MODE=deny (or the older SDLC_DEPS_MODE=deny) for non-interactive runs (scheduled agents, evals, CI): nobody can answer a prompt there
@@ -74,7 +90,7 @@ ask_user() { # the user answers yes/no in Claude Code's permission prompt — no
 }
 ASK_R=""
 want_ask() { [ -z "$ASK_R" ] && ASK_R="$1"; return 0; }   # remembered, not emitted: every deny rule still gets its say first
-finish() { [ -n "$ASK_R" ] && ask_user "$ASK_R"; exit 0; }   # end of a guard: ask if something asked for it, else allow
+finish() { [ -n "$ASK_R" ] && ask_user "$ASK_R"; allow; }   # end of a guard: ask if something asked for it, else allow
 mtime() { stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null || echo 0; }   # GNU first: GNU `stat -f` prints file-system info
 hhmm() { date -r "$1" '+%H:%M' 2>/dev/null || date -d "@$1" '+%H:%M' 2>/dev/null; }   # epoch → HH:MM (BSD date -r, GNU date -d)
 
@@ -86,7 +102,7 @@ work_sig() { # → fingerprint of ROOT's HEAD and its uncommitted changes outsid
       | while IFS= read -r f; do printf '%s %s %s\n' "$f" "$(mtime "$ROOT/$f")" "$(wc -c < "$ROOT/$f" 2>/dev/null | tr -d ' ')"; done
   } | shasum | cut -c1-16
 }
-session_id_() { jget session_id | tr -cd 'A-Za-z0-9_-'; }
+session_id_() { local s; s="$(jget session_id)"; [ -z "$s" ] && s="$(jget conversationId)"; printf '%s' "$s" | tr -cd 'A-Za-z0-9_-'; }
 session_mark() { # SessionStart of a new conversation (startup, /clear): remember the code it starts from; resume and compact keep the first mark
   local sid; sid="$(session_id_)"
   [ -n "$sid" ] && [ -n "$STATE_DIR" ] || return 0

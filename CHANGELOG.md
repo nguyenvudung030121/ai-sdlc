@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.30.2 — 2026-12-04
+- **In-workspace sandbox mirror (`ai-sdlc/.core/`) and fallback `sdlc-shim` for Antigravity.** `sdlc host-setup` (also run automatically by
+  `ai-sdlc-sync`) mirrors the lightweight runtime files (`bin/`, `gate/`, `pr/`, `templates/`, `skills/`, `agents/`, `tools/session_report.py`,
+  manifests — ~700 KB, ignored via `ai-sdlc/.gitignore`) into `<project>/ai-sdlc/.core/`, refreshes `ai-sdlc/bin/sdlc`, and points
+  `.agent/rules/ai-sdlc.md` and `.agent/workflows/sdlc-*.md` inside the workspace. When Antigravity's workspace sandbox blocks reading the
+  external `SDLC_CORE`, the shim falls back transparently to `ai-sdlc/.core/bin/sdlc` so `bash ai-sdlc/bin/sdlc …` runs inside the sandbox with
+  zero approval prompts; Claude Code and Gemini CLI continue using `SDLC_CORE` directly.
+- **Native Antigravity hooks (`hooks.json` at plugin root) and YAML-list `tools:` on all 5 subagents.** Added root `hooks.json` (Antigravity's
+  plugin-root hook contract, separate from Claude Code's `hooks/hooks.json` and Gemini CLI's `adapters/gemini/ai-sdlc/hooks/hooks.json`) and
+  `HOST=antigravity` support in `hooks/scripts/` (`SessionStart` `injectSteps`, `PreToolUse` `toolCall` deny/ask/allow, `Stop` `continue`/`{}`).
+  Converted `tools:` in `agents/{dev,gatekeeper,fixer,scout,surveyor}.md` to standard YAML arrays (recommended by Claude Code and required by
+  Antigravity's frontmatter parser) and added a `define_subagent` workspace fallback in `.agent/rules/ai-sdlc.md`.
+- Checks: `test-hooks.sh` +8 for Antigravity hooks (`SessionStart`, `PreToolUse` allow/deny/ask on `run_command`/`edit_file`/`read_file`, `Stop`
+  continue & `continuationActive`); `test-gate.sh` +2 for `ai-sdlc/.core/` sandbox fallback when `SDLC_CORE` is unreachable.
+
 ## 0.30.1 — 2026-12-04
 - **`tools/ai-sdlc-sync.sh` automatically runs idempotent `sdlc host-setup` across every project under `AI_SDLC_PROJECTS`.** Running
   `ai-sdlc-sync` now updates the core, both Claude accounts, links Antigravity / Gemini CLI, and ensures every initialized project has up-to-date

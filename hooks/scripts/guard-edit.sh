@@ -2,21 +2,21 @@
 # PreToolUse(Edit|Write|MultiEdit|NotebookEdit): secrets, baseline ratchet, immutable files, protected branch.
 HOOK_FILE_TOOL=1
 . "$(dirname "$0")/lib.sh"
-hook_off EDIT && exit 0
-FILE="$HOOK_FILE"; [ -z "$FILE" ] && exit 0
+hook_off EDIT && allow
+FILE="$HOOK_FILE"; [ -z "$FILE" ] && allow
 case "$(basename "$FILE")" in
   .env.example|.env.sample|.env.template) ;;
   .env|.env.*) deny "Editing $(basename "$FILE") is blocked (secrets). Ask the user to change it." ;;
 esac
-[ -z "$ROOT" ] && exit 0   # ROOT = the project holding the file (lib.sh), which may not be the session's
-case "$FILE" in "$ROOT"/*) REL="${FILE#"$ROOT"/}" ;; *) exit 0 ;; esac
-[ "$SDLC_ACTIVE" = 1 ] || exit 0
+[ -z "$ROOT" ] && allow   # ROOT = the project holding the file (lib.sh), which may not be the session's
+case "$FILE" in "$ROOT"/*) REL="${FILE#"$ROOT"/}" ;; *) allow ;; esac
+[ "$SDLC_ACTIVE" = 1 ] || allow
 in_root() { local pr; pr="$(proj_rel)"; printf '%s' "${pr:+cd $pr && }"; }   # how the session's folder reaches this project's tools
 
 if ! hook_off DEPS; then
   case "$(basename "$REL")" in
     package.json|pubspec.yaml|build.gradle|build.gradle.kts|libs.versions.toml|Podfile|Package.swift|requirements.txt|go.mod|Gemfile)
-      NEWD="$(jget tool_input.new_string)$(jget tool_input.content)"
+      NEWD="$(jget tool_input.new_string)$(jget tool_input.content)$(jget toolCall.args.Replacement)$(jget toolCall.args.Content)"
       if printf '%s\n' "$NEWD" | grep -vE '"(version|name|engines|node)"' \
          | grep -qE '"[@a-z0-9/_.-]+"[[:space:]]*:[[:space:]]*"[~^<>=*]?[0-9]|^[[:space:]]+[a-z_0-9]+:[[:space:]]*[\^<>=]?[0-9]|(implementation|api|kapt|ksp|classpath|testImplementation|androidTestImplementation)[[:space:]("]|^[a-z0-9-]+[[:space:]]*=[[:space:]]*"[0-9]|^[[:space:]]*pod[[:space:]]|\.package\(|^[a-z0-9_.-]+(==|>=)[0-9]'; then
         want_ask "Adding or changing a dependency in $(basename "$REL") needs the user's OK. Say which package, why, and what already in the repo does not cover it."
@@ -26,7 +26,7 @@ fi
 
 case "$REL" in
   ai-sdlc/rules/*.md|ai-sdlc/specs/*.md)
-    NEW="$(jget tool_input.new_string)$(jget tool_input.content)$(jget tool_input.edits)"
+    NEW="$(jget tool_input.new_string)$(jget tool_input.content)$(jget tool_input.edits)$(jget toolCall.args.Replacement)$(jget toolCall.args.Content)$(jget toolCall.args.Edits)"
     if printf '%s' "$NEW" | grep -qE 'status:[[:space:]]*confirmed'; then
       CUR=""; [ -f "$FILE" ] && CUR="$(awk 'NR==1&&$0!="---"{exit} NR>1&&$0=="---"{exit} /^status:/{print $2; exit}' "$FILE")"
       [ "$CUR" = confirmed ] || deny "Leave status as draft here. To confirm, run  $(in_root)bash ai-sdlc/bin/sdlc <rules|specs> confirm <name>  — the user approves it in one click."

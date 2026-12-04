@@ -1,0 +1,50 @@
+{
+  "ai-sdlc": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "SDLC_HOST=antigravity bash ./hooks/scripts/session-start.sh",
+        "timeout": 20
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "run_command",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "SDLC_HOST=antigravity bash ./hooks/scripts/guard-bash.sh",
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "edit_file|write_file",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "SDLC_HOST=antigravity bash ./hooks/scripts/guard-edit.sh",
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "read_file",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "SDLC_HOST=antigravity bash ./hooks/scripts/guard-read.sh",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "command": "SDLC_HOST=antigravity bash ./hooks/scripts/stop-gate.sh",
+        "timeout": 15
+      }
+    ]
+  }
+}

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # PreToolUse(Read|Grep): keep secret files out of the transcript (the Bash guard covers shell reads, this covers the file tools).
 . "$(dirname "$0")/lib.sh"
-hook_off READ && exit 0
+hook_off READ && allow
 is_secret_name() { # basename → 0 when it is an env/secret file (examples/templates are fine)
   case "$1" in
     .env.example|.env.sample|.env.template|.env.defaults|baseline.env) return 1 ;;
@@ -9,10 +9,10 @@ is_secret_name() { # basename → 0 when it is an env/secret file (examples/temp
   esac
   return 1
 }
-tool="$(jget tool_name)"
+tool="$(jget tool_name)"; [ -z "$tool" ] && tool="$(jget toolCall.name)"
 case "$tool" in
   Read|read_file)
-    f="$(jget tool_input.file_path)"; [ -z "$f" ] && f="$(jget tool_input.path)"
+    f="$(jget tool_input.file_path)"; [ -z "$f" ] && f="$(jget tool_input.path)"; [ -z "$f" ] && f="$(jget toolCall.args.Path)"
     is_secret_name "$(basename "$f")" && deny "Reading $(basename "$f") would put secrets into the transcript. Refer to variable names only, or ask the user for the value." ;;
   Grep|grep_search|glob)
     p="$(jget tool_input.path)"; [ -z "$p" ] && p="$(jget tool_input.dir_path)"
@@ -20,4 +20,4 @@ case "$tool" in
     is_secret_name "$(basename "${p:-.}")" && deny "Searching $(basename "$p") would print secrets. Search other files, or ask the user."
     case "$g" in *.env*|*.pem|*.p12) deny "A glob that targets secret files would print secrets. Search other files, or ask the user." ;; esac ;;
 esac
-exit 0
+allow

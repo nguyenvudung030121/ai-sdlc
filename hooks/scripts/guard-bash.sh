@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # PreToolUse(Bash): deny gate-bypassing, secret-leaking or irreversible commands; ask the user (permission prompt) for decisions that are theirs to make.
 . "$(dirname "$0")/lib.sh"
-hook_off BASH && exit 0
-c="$(jget tool_input.command)"; [ -z "$c" ] && exit 0
+hook_off BASH && allow
+c="$(jget tool_input.command)"; [ -z "$c" ] && c="$(jget toolCall.args.CommandLine)"; [ -z "$c" ] && allow
 S='[[:space:]]'; E='([[:space:]]|$)'
 
 strip_heredocs() { # stdin → the command line without its heredoc bodies (one heredoc per line)
@@ -70,10 +70,10 @@ m "git$S+stash$S+(drop|clear)" && want_ask "Dropping a stash loses that work. Ap
 m "(sdlc|sdlc-gate)[^;&|]*--reset-baseline" && want_ask "Accept what the gate measures now (type errors, failing tests) as the new baseline? They stop failing the gate from now on. Recorded in ai-sdlc/decisions.log."
 m "(sdlc[^;&|]*[[:space:]]baseline|baseline\.sh)[[:space:]]+init[^;&|]*--accept" && want_ask "Record the type errors / failing tests just measured as this project's starting baseline? They are existing debt in the code (not the environment), and they stop failing the gate. Recorded in ai-sdlc/decisions.log."
 m "SDLC_(SELF_REVIEW[A-Z_]*|REVIEW_RISK_RE|SECURITY_RE)=" && deny "Who reviews a diff is the project's config (ai-sdlc/sdlc.config.sh), not a command's. Run  bash ai-sdlc/bin/sdlc review tier  and follow it."
-if m "sdlc[^;&|]*[[:space:]]review[[:space:]]+mark"; then   # agent_type is set by Claude Code when the call comes from a subagent; Gemini subagents pass SDLC_CALLER=gatekeeper
+if m "sdlc[^;&|]*[[:space:]]review[[:space:]]+mark"; then   # agent_type is set by Claude Code when the call comes from a subagent; Gemini/Antigravity subagents pass SDLC_CALLER=gatekeeper
   case "$(jget agent_type)" in
     gatekeeper|*:gatekeeper) ;;
-    "") [ "$HOST" = gemini ] && m "(^|$S)SDLC_CALLER=gatekeeper$S" || deny "Only the gatekeeper agent records a review verdict. Spawn ai-sdlc:gatekeeper; it marks the review it did." ;;
+    "") { [ "$HOST" = gemini ] || [ "$HOST" = antigravity ]; } && m "(^|$S)SDLC_CALLER=gatekeeper$S" || deny "Only the gatekeeper agent records a review verdict. Spawn ai-sdlc:gatekeeper; it marks the review it did." ;;
     *) deny "Only the gatekeeper agent records a review verdict. Spawn ai-sdlc:gatekeeper; it marks the review it did." ;;
   esac
 fi

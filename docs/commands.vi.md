@@ -108,6 +108,7 @@ Chỉ `run` được agent tự dùng. Các lệnh còn lại chỉ chạy khi b
 | Lệnh | Làm gì | Ai chạy | Ghi gì |
 |---|---|---|---|
 | `status` | Nhánh đang ở đâu (lệnh `/ai-sdlc:status` gọi lệnh này) | Bạn | chỉ đọc |
+| `progress [show \| set <STEP> "<plan>" \| step <STEP> \| fail "<lý do>" \| done]` | Lưu / xem tiến độ gọn nhẹ cho task LIGHT trong `ai-sdlc/.state/progress.<nhánh>.md` (không làm bẩn Git) để đổi qua lại Claude ↔ Antigravity/Gemini CLI hoặc sau khi compact vẫn `resume` liền mạch | Agent (LIGHT) hoặc Bạn (`show`) | `show`: chỉ đọc · còn lại: state |
 | `log` / `log --all` | Các quyết định trên nhánh này / trên mọi nhánh: bạn đã duyệt gì, agent tự quyết gì, gì để lại cho bạn | Bạn | chỉ đọc |
 | `log user\|agent\|ask "<gì>" "<vì sao>"` | Ghi một quyết định | Agent | `decisions.log` |
 | `audit offer <đường dẫn…>` | Có nên hỏi bạn về audit trước task này không. Trả về `offer <phạm vi>` (hỏi bạn), `report <file>` (đã có báo cáo mới phủ vùng này, dùng luôn), hoặc `skip` (đã tắt, đã trả lời trên nhánh này, hoặc không có ai để hỏi) ([audit.vi.md](audit.vi.md)) | Agent (INTAKE, task FULL hoặc sửa bug) | chỉ đọc |

@@ -1282,4 +1282,27 @@ printf 'SDLC_CORE="/nonexistent/sandbox-blocked-core"\nSDLC_BASE_BRANCH=main\n' 
 out="$(cd "$SP/app-one" && bash ai-sdlc/bin/sdlc status 2>&1)"; ec=$?
 check "sdlc-shim falls back to ai-sdlc/.core/ when SDLC_CORE is unreachable (sandbox)" 0 'base main' "$ec" "$out"
 
+# ── sdlc progress: gitignored per-branch checkpoint for LIGHT tasks (cross-session & cross-platform resume) ──────
+cd "$H2" && git checkout -q main
+out="$(bash "$CORE/bin/sdlc" progress set BUILD "should fail on main" 2>&1)"; ec=$?
+check "progress set is blocked on a protected branch" 1 "BLOCKED: on protected branch 'main'" "$ec" "$out"
+git checkout -q feat/host-check
+out="$(bash "$CORE/bin/sdlc" progress set BUILD 'Add subtract(a,b) in src/x.js; AC -> src/x.test.js (unit)' 2>&1)"; ec=$?
+check "progress set records INTAKE plan on a feature branch" 0 'recorded progress \(feat/host-check · IN_PROGRESS · step BUILD\)' "$ec" "$out"
+out="$(bash "$CORE/bin/sdlc" progress fail 'a - -b — double negation bug' 2>&1)"; ec=$?
+check "progress fail records a dead-end attempt" 0 'recorded failed attempt \(feat/host-check\)' "$ec" "$out"
+out="$(bash "$CORE/bin/sdlc" progress step VERIFY 'tests green locally' 2>&1)"; ec=$?
+check "progress step advances step while keeping plan and failed list" 0 'updated progress \(feat/host-check · IN_PROGRESS · step VERIFY\)' "$ec" "$out"
+out="$(bash "$CORE/bin/sdlc" status 2>&1)"; ec=$?
+check "sdlc status displays active LIGHT progress summary" 0 'task: +LIGHT \(ai-sdlc/\.state/progress\.feat_host-check\.md\) · Run-state: IN_PROGRESS · Step: VERIFY · Add subtract' "$ec" "$out"
+out="$(bash "$CORE/bin/sdlc" preflight src/x.js 2>&1)"; ec=$?
+check "sdlc preflight surfaces active LIGHT progress" 0 'progress: Run-state: IN_PROGRESS · Step: VERIFY · Add subtract' "$ec" "$out"
+git checkout -q main
+out="$(bash "$CORE/bin/sdlc" progress 2>&1)"; ec=$?
+check "progress show from base branch finds the newest unfinished LIGHT task" 0 "most recent unfinished task: ai-sdlc/\.state/progress\.feat_host-check\.md" "$ec" "$out"
+check "progress show preserves Tried-and-failed notes across step updates" 0 "double negation bug" "$ec" "$out"
+git checkout -q feat/host-check && bash "$CORE/bin/sdlc" progress done >/dev/null && git checkout -q main
+out="$(bash "$CORE/bin/sdlc" progress 2>&1)"; ec=$?
+check "progress done marks LIGHT task finished so base branch reports no active progress" 0 '^\(no active progress recorded\)$' "$ec" "$out"
+
 exit $rc

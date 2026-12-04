@@ -21,6 +21,7 @@
 #   install-git-hooks         pre-commit (gate --fast) + pre-push (ready --push)
 #   doctor                    sanity-check config, commands, hooks and versions (core vs installed plugin)
 #   status                    where this branch stands: task, last gate, review, e2e, rules/specs (read-only)
+#   progress [show] | set <STEP> "<plan>" | step <STEP> ["<note>"] | fail "<approach — why>" | done ["<note>"]   local gitignored checkpoint for LIGHT tasks (ai-sdlc/.state/progress.<branch>.md) so interrupted or cross-platform (Claude ↔ Gemini/Antigravity) sessions can `resume`
 #   testdb plan|create <app>|run <app> [--server] -- <cmd>|migrate <app>|check|rows <app>|reset <app>   test database for e2e (rows: has it grown since create/refresh/reset?; reset: a fresh copy of its template, before each e2e run with SDLC_TESTDB_RESET=run); --int: the integration-test DB (Prisma apps; refresh, reset: the user approves it in a prompt)
 #   upgrade [--apply]         settings newer versions added that this project's config lacks (written only with --apply)
 #   log [--all] | log <user|agent|ask> "<what>" ["<why>"]   decisions on this branch: what the user approved, what the agent decided alone, what it left for the user
@@ -248,6 +249,8 @@ case "$cmd" in
       exit 1
     fi
     echo "branch:  $br$([ "$prot" = 1 ] && echo ' (protected — read-only allowed)') · base ${SDLC_BASE_BRANCH:-main}"
+    pf="$ROOT/ai-sdlc/.state/progress.$(printf '%s' "$br" | tr '/' '_').md"
+    [ -f "$pf" ] && echo "progress: $(grep -m1 -E '^- Run-state:' "$pf" | sed 's/^- //') · $(grep -m1 -E '^- Step:' "$pf" | sed 's/^- //') · $(grep -m1 -E '^- Plan:' "$pf" | sed 's/^- Plan: //')"
     case "${SDLC_TRACE_TAG:-off}" in warn|fail)
       echo "trace:   test files carry @<branch without ${SDLC_BRANCH_PREFIX:-feat/}> (SDLC_TRACE_TAG=${SDLC_TRACE_TAG})" ;;
     esac
@@ -662,8 +665,11 @@ EOF
     prot=""; printf ' %s ' "${SDLC_PROTECTED_BRANCHES:-main}" | grep -qF " $br " && prot=" (protected: branch off before editing code)"
     echo "branch:  $br$prot · base ${SDLC_BASE_BRANCH:-main} · $(printf '%s\n' "$code" | grep -c . || true) changed code file(s)"
     td="ai-sdlc/tasks/${br#"${SDLC_BRANCH_PREFIX:-feat/}"}"
+    pf="ai-sdlc/.state/progress.$(printf '%s' "$br" | tr '/' '_').md"
     if [ -f "$td/PROGRESS.md" ]; then
       echo "task:    $td · $(grep -m1 -E 'Task run-state:' "$td/PROGRESS.md" | sed 's/^[-[:space:]]*//') · $(grep -m1 -E '^- Subtask:' "$td/PROGRESS.md" | sed 's/^[-[:space:]]*//')"
+    elif [ -f "$pf" ]; then
+      echo "task:    LIGHT ($pf) · $(grep -m1 -E '^- Run-state:' "$pf" | sed 's/^- //') · $(grep -m1 -E '^- Step:' "$pf" | sed 's/^- //') · $(grep -m1 -E '^- Plan:' "$pf" | sed 's/^- Plan: //')"
     else echo "task:    no task folder (MICRO/LIGHT: the branch is the id)"; fi
     if [ -f "$ST/last-gate" ]; then
       read -r t mode fails < "$ST/last-gate"; newest=0
@@ -690,6 +696,98 @@ EOF
       c="$(find "ai-sdlc/$d" -name '*.md' ! -name index.md | while IFS= read -r f; do rule_status "$f"; done | sort | uniq -c | awk '{printf "%s%s %s", (NR>1 ? " · " : ""), $1, $2}')"
       printf '%-8s %s\n' "$d:" "${c:-none yet}"
     done; exit 0 ;;
+  progress)   # local gitignored checkpoint for LIGHT tasks (ai-sdlc/.state/progress.<branch>.md): cross-session & cross-platform resume
+    sub="${1:-show}"; [ "$#" -gt 0 ] && shift
+    ST="$ROOT/ai-sdlc/.state"; bkey="$(printf '%s' "$br" | tr '/' '_')"; PF="$ST/progress.$bkey.md"
+    td="$ROOT/ai-sdlc/tasks/${br#"${SDLC_BRANCH_PREFIX:-feat/}"}/PROGRESS.md"
+    write_pf() { # env: P_STEP P_RSTATE P_PLAN P_EV P_TF (empty keeps existing)
+      mkdir -p "$ST" 2>/dev/null
+      find "$ST" -name 'progress.*.md' -mtime +7 -exec rm -f {} + 2>/dev/null || true
+      P_BR="$br" P_NOW="$(date -u '+%Y-%m-%dT%H:%M:%SZ')" awk '
+        BEGIN {
+          br = ENVIRON["P_BR"]; now = ENVIRON["P_NOW"]
+          step = ENVIRON["P_STEP"]; rstate = ENVIRON["P_RSTATE"]; plan = ENVIRON["P_PLAN"]
+          ev_add = ENVIRON["P_EV"]; tf_add = ENVIRON["P_TF"]
+          sec = ""; ev = ""; tf = ""
+        }
+        /^## Event log/ { sec = "ev"; next }
+        /^## Tried and failed/ { sec = "tf"; next }
+        sec == "ev" && /^- / { ev = ev $0 "\n"; next }
+        sec == "tf" && /^- / { tf = tf $0 "\n"; next }
+        index($0, "- Plan: ") == 1 && plan == "" { plan = substr($0, 9); next }
+        index($0, "- Step: ") == 1 && step == "" { step = substr($0, 9); next }
+        index($0, "- Run-state: ") == 1 && rstate == "" { rstate = substr($0, 14); next }
+        END {
+          if (ev_add != "") ev = ev "- " now " · " ev_add "\n"
+          if (tf_add != "") tf = tf "- " now " · " tf_add "\n"
+          if (step == "") step = "BUILD"
+          if (rstate == "") rstate = "IN_PROGRESS"
+          if (plan == "") plan = "(not set)"
+          print "# PROGRESS (LIGHT) — " br
+          print "- Branch: " br
+          print "- Run-state: " rstate
+          print "- Step: " step
+          print "- Updated: " now
+          print "- Plan: " plan
+          print ""
+          print "## Event log"
+          printf "%s", ev
+          print ""
+          print "## Tried and failed"
+          printf "%s", tf
+        }' "${1:-/dev/null}" > "$PF.tmp" && mv "$PF.tmp" "$PF"
+    }
+    guard_br() {
+      if [ -z "$br" ] || [ "$br" = HEAD ] || printf ' %s ' "${SDLC_PROTECTED_BRANCHES:-main master}" | grep -qF " $br "; then
+        echo "[ai-sdlc] BLOCKED: on protected branch '$br' — create ${SDLC_BRANCH_PREFIX:-feat/}<slug> before recording task progress"
+        exit 1
+      fi
+    }
+    one_line() { printf '%s' "$1" | tr '\r\n' '  ' | sed 's/[[:space:]][[:space:]]*/ /g; s/^ //; s/ $//'; }
+    src_pf() { [ -f "$PF" ] && printf '%s' "$PF" || printf '/dev/null'; }
+    case "$sub" in
+      show)
+        if [ -f "$td" ]; then echo "task: ${td#"$ROOT"/}"; cat "$td"
+        elif [ -f "$PF" ]; then cat "$PF"
+        else
+          latest=""
+          for cand in $(ls -t "$ST"/progress.*.md "$ROOT"/ai-sdlc/tasks/*/PROGRESS.md 2>/dev/null); do
+            grep -qE 'Run-state:[[:space:]`]*DONE' "$cand" 2>/dev/null && continue
+            latest="$cand"; break
+          done
+          if [ -n "$latest" ]; then
+            echo "(no progress on '$br'; most recent unfinished task: ${latest#"$ROOT"/})"
+            cat "$latest"
+          else echo "(no active progress recorded)"; fi
+        fi ;;
+      set)
+        guard_br
+        st="${1:-}"; shift || true; pl="$(one_line "${*:-}")"
+        [ -n "$st" ] && [ -n "$pl" ] || { echo "usage: sdlc progress set <STEP> \"<plan: goal, ACs -> tests, files>\""; exit 1; }
+        rs="IN_PROGRESS"; case "$st" in BLOCKED|NEEDS_HUMAN|DONE|LOCAL-DONE) rs="$st" ;; esac
+        P_STEP="$st" P_RSTATE="$rs" P_PLAN="$pl" P_EV="$st · plan set" P_TF="" write_pf "$(src_pf)"
+        echo "recorded progress ($br · $rs · step $st)" ;;
+      step)
+        guard_br
+        st="${1:-}"; shift || true; nt="$(one_line "${*:-}")"
+        [ -n "$st" ] || { echo "usage: sdlc progress step <STEP> [\"<note>\"]"; exit 1; }
+        rs="IN_PROGRESS"; case "$st" in BLOCKED|NEEDS_HUMAN|DONE|LOCAL-DONE) rs="$st" ;; esac
+        P_STEP="$st" P_RSTATE="$rs" P_PLAN="" P_EV="$st${nt:+ · $nt}" P_TF="" write_pf "$(src_pf)"
+        echo "updated progress ($br · $rs · step $st)" ;;
+      fail)
+        guard_br
+        why="$(one_line "${*:-}")"
+        [ -n "$why" ] || { echo "usage: sdlc progress fail \"<approach — exact reason>\""; exit 1; }
+        P_STEP="" P_RSTATE="" P_PLAN="" P_EV="" P_TF="$why" write_pf "$(src_pf)"
+        echo "recorded failed attempt ($br)" ;;
+      done)
+        nt="$(one_line "${*:-}")"
+        if [ -f "$PF" ]; then
+          P_STEP="HAND-OFF" P_RSTATE="DONE" P_PLAN="" P_EV="HAND-OFF · done${nt:+: $nt}" P_TF="" write_pf "$PF"
+        fi
+        echo "progress done ($br)" ;;
+      *) echo "usage: sdlc progress [show | set <STEP> \"<plan>\" | step <STEP> [\"<note>\"] | fail \"<approach — why>\" | done [\"<note>\"]]"; exit 1 ;;
+    esac ;;
   doctor)
     version_lines
     echo "config:  $CONFIG $([ -f "$CONFIG" ] && echo ok || echo MISSING)"

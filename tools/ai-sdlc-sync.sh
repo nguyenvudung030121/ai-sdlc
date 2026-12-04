@@ -2,7 +2,8 @@
 # ai-sdlc-sync — two Claude Code accounts on one machine: keep both on the same ai-sdlc version, and move a conversation from one to the other
 # when the first runs out of usage in the middle of a task. Guide in Vietnamese: docs/two-accounts.vi.md.
 #   ai-sdlc-sync                   update: this core clone (only on main, no uncommitted change), then for each account: refresh the marketplace,
-#                                  install or update the plugin at user scope; then the versions (as `status`)
+#                                  install or update the plugin at user scope, link Antigravity / Gemini CLI and run idempotent host-setup on projects;
+#                                  then show the versions (as `status`)
 #   ai-sdlc-sync status            versions only: each account's marketplace and plugin, local installs left over, each project's core
 #   ai-sdlc-sync switch [--to <account>] [--force] [project dir]
 #                                  copy the project's newest conversation into the other account (default: from the account whose copy is
@@ -58,7 +59,26 @@ cmd_status() {
   echo "projects under $PROJECTS_ROOT (SDLC_CORE: its version):"
   find "$PROJECTS_ROOT" -maxdepth 5 -path '*/ai-sdlc/sdlc.config.sh' -not -path '*/node_modules/*' 2>/dev/null | sort | while read -r cfg; do
     proj="${cfg%/ai-sdlc/sdlc.config.sh}"; core="$(sed -n 's/^SDLC_CORE="\([^"]*\)".*/\1/p' "$cfg" | head -1)"
-    echo "  ${proj#"$PROJECTS_ROOT"/}: $(json_ver "$core/.claude-plugin/plugin.json")  ($core)"
+    hs=""
+    if [ -d "$AGY_PLUGINS" ] || [ -d "$GEM_EXTS/ai-sdlc" ] || command -v gemini >/dev/null 2>&1; then
+      if (cd "$proj" && bash "$CORE_CLONE/bin/sdlc" host-setup --check) >/dev/null 2>&1; then hs="  [host-setup: ok]"; else hs="  [host-setup: missing]"; fi
+    fi
+    echo "  ${proj#"$PROJECTS_ROOT"/}: $(json_ver "$core/.claude-plugin/plugin.json")  ($core)$hs"
+  done
+}
+
+sync_project_hosts() { # run idempotent `sdlc host-setup` on every ai-sdlc project under PROJECTS_ROOT
+  local cfg proj core
+  echo "-- project host-setup ($PROJECTS_ROOT)"
+  find "$PROJECTS_ROOT" -maxdepth 5 -path '*/ai-sdlc/sdlc.config.sh' -not -path '*/node_modules/*' 2>/dev/null | sort | while read -r cfg; do
+    proj="${cfg%/ai-sdlc/sdlc.config.sh}"
+    git -C "$proj" rev-parse --is-inside-work-tree >/dev/null 2>&1 || continue
+    core="$(sed -n 's/^SDLC_CORE="\([^"]*\)".*/\1/p' "$cfg" | head -1)"
+    if [ -n "$core" ] && [ -f "$core/bin/sdlc" ] && grep -q 'host-setup)' "$core/bin/sdlc" 2>/dev/null; then
+      (cd "$proj" && bash "$core/bin/sdlc" host-setup) >/dev/null 2>&1 && echo "  ${proj#"$PROJECTS_ROOT"/}: ok"
+    else
+      (cd "$proj" && bash "$CORE_CLONE/bin/sdlc" host-setup) >/dev/null 2>&1 && echo "  ${proj#"$PROJECTS_ROOT"/}: ok (via core clone)"
+    fi
   done
 }
 
@@ -82,8 +102,11 @@ cmd_update() {
     echo "-- gemini-cli"
     gemini extensions link "$CORE_CLONE/adapters/gemini/ai-sdlc" 2>&1 | tail -1 || true
   fi
+  if [ -d "$AGY_PLUGINS" ] || [ -d "$GEM_EXTS/ai-sdlc" ] || command -v gemini >/dev/null 2>&1; then
+    sync_project_hosts
+  fi
   echo; cmd_status
-  echo; echo "Restart open Claude Code sessions (or /reload-plugins) to load the new version."
+  echo; echo "Restart open Claude Code sessions (or /reload-plugins) and open a new Antigravity chat to load the new version."
 }
 
 newest() { # <config dir> <slug> → "<mtime> <id>" of the project's newest conversation, or nothing
@@ -127,7 +150,8 @@ cmd_switch() {
 case "${1:-update}" in
   update) cmd_update ;;
   status) cmd_status ;;
+  host-setup) sync_project_hosts ;;
   switch) shift; cmd_switch "$@" ;;
   -h|--help|help) sed -n '2,15p' "$SELF" | sed 's/^# \{0,1\}//' ;;
-  *) echo "usage: ai-sdlc-sync [update | status | switch [--to <account>] [--force] [project dir]]"; exit 2 ;;
+  *) echo "usage: ai-sdlc-sync [update | status | host-setup | switch [--to <account>] [--force] [project dir]]"; exit 2 ;;
 esac

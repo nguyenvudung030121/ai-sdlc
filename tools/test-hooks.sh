@@ -150,6 +150,7 @@ bash_is ask   "bash ai-sdlc/bin/sdlc e2e known-red \"red on dev since the toolba
 bash_is allow "bash ai-sdlc/bin/sdlc review self \"ACs done, boundary tested\""
 bash_is deny  "SDLC_SELF_REVIEW_MAX_LINES=9999 bash ai-sdlc/bin/sdlc review self \"x\""
 bash_is deny  "SDLC_REVIEW_RISK_RE=none bash ai-sdlc/bin/sdlc review tier"
+bash_is deny  "SDLC_SECURITY_RE=off bash ai-sdlc/bin/sdlc checklists-for-diff"
 bash_is ask   "bash ai-sdlc/bin/sdlc testdb refresh backend"
 bash_is ask   "bash ai-sdlc/bin/sdlc testdb reset backend"
 bash_is ask   "bash ai-sdlc/bin/sdlc rules confirm all"

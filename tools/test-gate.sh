@@ -369,10 +369,20 @@ out="$(bash "$CORE/bin/sdlc" review tier 2>&1)"; ec=$?
 check "review tier: more than 2 source files goes to the gatekeeper" 3 '3 changed source files > 2' "$ec" "$out"
 rm src/b.js src/c.js; mkdir -p src/auth && echo "export const ok = true" > src/auth/login.js
 out="$(bash "$CORE/bin/sdlc" review tier 2>&1)"; ec=$?
-check "review tier: a risky path goes to the gatekeeper" 3 'risky path: src/auth/login.js' "$ec" "$out"
+check "review tier: a risky path goes to the gatekeeper" 3 'risky path: src/auth/login.js \(SDLC_SECURITY_RE\)' "$ec" "$out"
+out="$(bash "$CORE/bin/sdlc" checklists-for-diff 2>&1)"; ec=$?
+check "checklists-for-diff adds security for a security path at LIGHT level" 0 ' security $' "$ec" "$out"
 out="$(bash "$CORE/bin/sdlc" review self "x" 2>&1)"; ec=$?
 check "review self is refused for a risky path" 3 'refused: this diff needs the gatekeeper' "$ec" "$out"
-rm -r src/auth; mkdir -p ai-sdlc/specs
+rm -r src/auth; mkdir -p app/src/main && echo "<manifest/>" > app/src/main/AndroidManifest.xml
+out="$(bash "$CORE/bin/sdlc" review tier 2>&1)"; ec=$?
+check "review tier: AndroidManifest.xml goes to the gatekeeper" 3 'risky path: app/src/main/AndroidManifest.xml \(SDLC_SECURITY_RE\)' "$ec" "$out"
+check "checklists-for-diff adds security for AndroidManifest.xml" 0 ' security $' 0 "$(bash "$CORE/bin/sdlc" checklists-for-diff 2>&1)"
+echo 'SDLC_SECURITY_RE=off' >> ai-sdlc/sdlc.config.sh
+check "SDLC_SECURITY_RE=off: no security checklist for it" 0 '^core $' 0 "$(bash "$CORE/bin/sdlc" checklists-for-diff 2>&1)"
+grep -v SDLC_SECURITY_RE ai-sdlc/sdlc.config.sh > ai-sdlc/c.tmp && mv ai-sdlc/c.tmp ai-sdlc/sdlc.config.sh; rm -r app
+check "checklists-for-diff: no security checklist for an ordinary file" 0 '^core $' 0 "$(bash "$CORE/bin/sdlc" checklists-for-diff 2>&1)"
+mkdir -p ai-sdlc/specs
 printf -- '---\nstatus: confirmed\nsource: recorded\npaths: src/math.js\n---\n# math\n- RULE add sums [user 2026-10-19]\n' > ai-sdlc/specs/math.md
 out="$(bash "$CORE/bin/sdlc" review tier 2>&1)"; ec=$?
 check "review tier: a confirmed spec covering the change goes to the gatekeeper" 3 'a confirmed spec covers the change' "$ec" "$out

@@ -10,6 +10,8 @@ BLOCK if:
 - Room schema changed without bumping the version + a `Migration` (or explicit destructive fallback approved for dev-only).
 - New permission without a runtime request flow and a denied-path UI; new exported component without reason.
 - Cleartext traffic allowed, a permissive `TrustManager`/hostname verifier, or a WebView `addJavascriptInterface` reachable by remote pages.
+- Auth tokens in plain `SharedPreferences`/DataStore where the project has an encrypted store, or in files `allowBackup`/`dataExtractionRules` back up.
+- A `PendingIntent` without `FLAG_IMMUTABLE`, or wrapping an implicit intent (another app can fill it in).
 - Release-only code paths broken by R8/ProGuard (reflection/serialization classes without keep rules).
 
 Flag:

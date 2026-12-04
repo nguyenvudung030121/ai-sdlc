@@ -19,6 +19,10 @@ Project nào đã survey và đã confirm spec thì audit chính xác hơn.
 - **Map trước, tìm sau.** Trước tiên lệnh tìm entry point, đường đi của dữ liệu (vào, lưu, ra) và tải dự kiến (README, config deploy, cron, queue).
   Không tìm thấy tải thì lệnh ghi rõ là giả định.
 - **Thứ tự tìm:** bug → rủi ro (security, mất dữ liệu) → tải → test thiếu → tốc độ → code thừa.
+- **Phần security** theo `skills/audit/references/security.md`: entry point nào ai gọi được, các lỗi hiển nhiên (secret commit, debug mode, open redirect…),
+  logic nghiệp vụ (bỏ bước, chạy lại, lỗi giữa chừng), tính năng bị dùng sai mục đích (export, import, search), entry point mobile.
+  Một finding `[security]` phải nêu đủ: ai, gửi gì, thiếu kiểm tra nào, dữ liệu hoặc hành động của ai, hậu quả. Thiếu thì chỉ là `[note]`;
+  điều quyết định nằm ngoài repo (backend, manifest sau merge, deploy) thì là `[note] cần kiểm tra: …`.
 - **Mỗi finding phải có trường hợp cụ thể** ("input này cho ra kết quả sai này"), và lệnh phải chắc trên 80% mới ghi. Không góp ý style, không "nên cân nhắc".
 - **Dùng nhãn của gatekeeper:** must-fix (`[wrong-behavior]` `[security]` `[data-loss]` `[broken-contract]`), `[should-fix]`, `[note]`.
   Mỗi finding có bốn phần: đây là gì · sai thế nào · sửa nhỏ nhất · bỏ qua thì sao.

@@ -67,7 +67,7 @@ Chỉ `run` được agent tự dùng. Các lệnh còn lại chỉ chạy khi b
 | `diff [tham số git]` | Diff của nhánh so với base, ví dụ `diff --stat` | Agent hoặc Bạn | chỉ đọc |
 | `diff --since-review` | Chỉ phần đã đổi kể từ lần review gần nhất | Agent (khi review lại) | chỉ đọc |
 | `checklist <tên>` / `checklists` | In một checklist review / liệt kê tên các checklist | Agent | chỉ đọc |
-| `checklists-for-diff` | Các checklist áp dụng cho diff hiện tại | Gatekeeper | chỉ đọc |
+| `checklists-for-diff` | Các checklist áp dụng cho diff hiện tại: theo `SDLC_CHECKLIST_MAP`, theo risk của task FULL, và `security` khi diff chạm đường dẫn security (`SDLC_SECURITY_RE`: auth, token, session, `AndroidManifest.xml`, `Info.plist`, deep link, webview…) ở mọi level | Gatekeeper | chỉ đọc |
 
 ### Kiến thức của project: rules và specs
 

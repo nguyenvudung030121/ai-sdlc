@@ -84,4 +84,4 @@ gemini extensions link <thư mục clone ai-sdlc-custom>/adapters/gemini/ai-sdlc
 cd <project> && bash ai-sdlc/bin/sdlc host-setup
 ```
 
-Vì liên kết bằng symlink trực tiếp tới core, mỗi khi core `git pull` (hoặc chạy `ai-sdlc-sync`), cả Antigravity và Gemini CLI đều nhận ngay phiên bản mới; kiểm tra bằng `bash ai-sdlc/bin/sdlc doctor`.
+Vì liên kết bằng symlink trực tiếp tới core, mỗi khi chạy `ai-sdlc-sync`, cả Claude Code, Antigravity, Gemini CLI và bộ file local `host-setup` của mọi project dưới `AI_SDLC_PROJECTS` đều được cập nhật đồng bộ (chạy lại nhiều lần hoàn toàn an toàn, không trùng dòng). Kiểm tra bằng `ai-sdlc-sync status` hoặc `bash ai-sdlc/bin/sdlc doctor`.

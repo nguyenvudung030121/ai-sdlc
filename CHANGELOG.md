@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.30.1 — 2026-12-04
+- **`tools/ai-sdlc-sync.sh` automatically runs idempotent `sdlc host-setup` across every project under `AI_SDLC_PROJECTS`.** Running
+  `ai-sdlc-sync` now updates the core, both Claude accounts, links Antigravity / Gemini CLI, and ensures every initialized project has up-to-date
+  local git-excluded `.agent/rules/ai-sdlc.md`, `.agent/workflows/sdlc-*.md`, `.antigravityignore` and `.geminiignore` (and `ai-sdlc-sync status`
+  shows `[host-setup: ok|missing]` per project). Re-running with no updates is safe and creates no duplicate entries; `ai-sdlc-sync host-setup`
+  also runs only the project host-setup pass on demand.
+- Checks: `test-gate.sh` +3 for `ai-sdlc-sync host-setup` (first run writes files, second run is idempotent with no duplicate ignore/exclude lines).
+
 ## 0.30.0 — 2026-12-04
 - **Dual-host parity for Gemini CLI and Antigravity IDE alongside Claude Code (primary, unchanged).** All three environments share the same
   core scripts (`bin/sdlc`, `gate/`, `pr/`), skills, agents, checklists and per-project `ai-sdlc/` state (`baseline.env`, `.state/`, `rules/`,

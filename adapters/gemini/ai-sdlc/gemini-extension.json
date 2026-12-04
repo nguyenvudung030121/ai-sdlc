@@ -1,5 +1,5 @@
 {
   "name": "ai-sdlc",
-  "version": "0.30.0",
+  "version": "0.30.1",
   "description": "Agentic SDLC workflow for Claude Code, Gemini CLI and Antigravity: router skill, project bootstrap, on-demand status/review/pr-fix/learn/survey/audit/perf/night commands, dev/gatekeeper/fixer/scout/surveyor agents, ratchet gate engine with stack packs, and safety hooks."
 }

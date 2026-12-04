@@ -1268,4 +1268,13 @@ out="$(AGY_CONFIG_DIR="$T/agy" GEMINI_EXTENSIONS_DIR="$T/gem" bash "$CORE/bin/sd
 check "doctor shows Antigravity plugin matching core" 0 'antigravity: ai-sdlc .* · same as the core' "$ec" "$out"
 check "doctor flags an outdated Gemini CLI extension" 0 'gemini-cli: +ai-sdlc 0\.0\.1 · ≠ core .*gemini extensions link' "$ec" "$out"
 
+# ai-sdlc-sync host-setup: runs idempotent host-setup across every ai-sdlc project under AI_SDLC_PROJECTS
+SP="$T/sync-projects"; mkdir -p "$SP/app-one/ai-sdlc" && cd "$SP/app-one" && git init -q -b main .
+printf 'SDLC_CORE="%s"\n' "$CORE" > ai-sdlc/sdlc.config.sh
+out="$(AI_SDLC_CORE="$CORE" AI_SDLC_PROJECTS="$SP" bash "$CORE/tools/ai-sdlc-sync.sh" host-setup 2>&1)"; ec=$?
+check "ai-sdlc-sync host-setup sets up projects under AI_SDLC_PROJECTS" 0 'app-one: ok' "$ec" "$out"
+AI_SDLC_CORE="$CORE" AI_SDLC_PROJECTS="$SP" bash "$CORE/tools/ai-sdlc-sync.sh" host-setup >/dev/null 2>&1
+check "re-running host-setup leaves a single secrets guard block in .antigravityignore" 0 '^1$' 0 "$(grep -cF '# ai-sdlc secrets guard' "$SP/app-one/.antigravityignore")"
+check "re-running host-setup leaves no duplicate .agent/ lines in .git/info/exclude" 0 '^1$' 0 "$(grep -cxF '.agent/' "$SP/app-one/.git/info/exclude")"
+
 exit $rc

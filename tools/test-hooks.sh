@@ -444,4 +444,17 @@ has "Antigravity Stop: unfinished code emits decision=continue" "$out" '"decisio
 out="$(python3 -c 'import json,sys; print(json.dumps({"cwd": sys.argv[1], "conversationId": "c-agy-2", "continuationActive": True, "hookEventName": "Stop"}))' "$P/ios" | SDLC_HOST=antigravity bash "$H/stop-gate.sh")"
 has "Antigravity Stop: continuationActive=true returns empty JSON object" "$out" '{}'
 
+# ── LIGHT progress in SessionStart (Claude + Antigravity) & PreCompact ──
+( cd "$C" && git checkout -qb feat/light-handoff main
+  bash "$CORE/bin/sdlc" progress set BUILD "Filter expired vouchers; tests: voucher_bloc_test.dart (unit)" >/dev/null )
+out="$(ev "$C" SessionStart '{"source": "startup"}' | bash "$H/session-start.sh")"
+has "Claude SessionStart surfaces active LIGHT progress" "$out" "Active LIGHT task on feat/light-handoff (step BUILD): Filter expired vouchers" "sdlc progress"
+out="$(python3 -c 'import json,sys; print(json.dumps({"cwd": sys.argv[1], "conversationId": "c-agy-3", "hookEventName": "SessionStart"}))' "$C" | SDLC_HOST=antigravity bash "$H/session-start.sh")"
+has "Antigravity SessionStart surfaces active LIGHT progress for cross-platform resume" "$out" '"injectSteps"' "Active LIGHT task on feat/light-handoff (step BUILD)"
+ev "$C" PreCompact '{}' | bash "$H/pre-compact.sh"
+has "PreCompact snapshots active LIGHT progress into precompact.md" "$(cat "$C/ai-sdlc/.state/precompact.md")" "light progress: Step: BUILD · Filter expired vouchers"
+( cd "$C" && bash "$CORE/bin/sdlc" progress done >/dev/null )
+out="$(ev "$C" SessionStart '{"source": "startup"}' | bash "$H/session-start.sh")"
+case "$out" in *"Active LIGHT task"*) echo "FAIL  SessionStart still surfaced DONE LIGHT task"; rc=1 ;; *) echo "PASS  DONE LIGHT task is not surfaced on SessionStart" ;; esac
+
 exit $rc

@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.31.0 — 2026-12-04
+- **Lightweight progress checkpoints for LIGHT tasks (`sdlc progress`) and zero-command cross-platform resume.** Added
+  `sdlc progress [show | set <STEP> "<plan>" | step <STEP> ["<note>"] | fail "<approach — why>" | done]` storing a compact, gitignored checkpoint
+  per branch in `ai-sdlc/.state/progress.<branch>.md` (preserving `Paperwork: none` in Git while keeping full resume context on disk). LIGHT runs
+  record a one-line INTAKE plan (`goal; AC -> test map; files`), log dead ends via `sdlc progress fail`, update step transitions, and mark `done`
+  at HAND-OFF. When switching mid-task between Claude Code, Antigravity IDE and Gemini CLI (e.g. on rate limit) or after `/compact`, `SessionStart`
+  (`hooks/scripts/session-start.sh`), `PreCompact`/`PreCompress` (`hooks/scripts/pre-compact.sh`), `sdlc status`, `sdlc preflight`, and `sdlc progress`
+  automatically surface the unfinished LIGHT or FULL task (even if opened on the base branch) so typing `resume` continues seamlessly with no sync CLI step.
+- Docs: documented `sdlc progress` in `docs/commands.vi.md` and cross-platform Claude ↔ Antigravity / Gemini CLI resume in `docs/two-accounts.vi.md`.
+- Checks: `test-gate.sh` +8 for `sdlc progress` (`set`, `fail`, `step`, `status`, `preflight`, base-branch fallback `show`, protected-branch guard,
+  `done`); `test-hooks.sh` +4 for `SessionStart` (Claude & Antigravity) and `PreCompact` surfacing active LIGHT progress and clearing on `done`.
+
 ## 0.30.2 — 2026-12-04
 - **In-workspace sandbox mirror (`ai-sdlc/.core/`) and fallback `sdlc-shim` for Antigravity.** `sdlc host-setup` (also run automatically by
   `ai-sdlc-sync`) mirrors the lightweight runtime files (`bin/`, `gate/`, `pr/`, `templates/`, `skills/`, `agents/`, `tools/session_report.py`,

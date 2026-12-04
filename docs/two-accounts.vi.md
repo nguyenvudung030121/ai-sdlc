@@ -33,8 +33,14 @@ Lệnh tự chọn chiều: hội thoại mới nhất đang ở tài khoản n�
 Lệnh **không ghi đè** khi tài khoản đích đang có bản mới hơn của chính hội thoại đó, ví dụ khi bạn đã làm tiếp ở bên kia rồi.
 
 **Không đi theo khi đổi tài khoản:** memory của Claude Code. Mỗi tài khoản giữ memory riêng. Những gì task đã quyết và đã làm vẫn nằm trong
-project (`sdlc log`, `PROGRESS.md`, `ai-sdlc/.state/`), nên không mất. Không mở lại được hội thoại thì vẫn còn cách khác: mở project bằng tài
-khoản kia và gõ `resume` (`/ai-sdlc:run resume`). Agent sẽ đọc lại nhánh, `PROGRESS.md`, `sdlc status` và `sdlc log` để làm tiếp.
+project (`sdlc log`, `sdlc progress` cho LIGHT, `PROGRESS.md` cho FULL, `ai-sdlc/.state/`), nên không mất. Không mở lại được hội thoại thì vẫn còn cách khác: mở project bằng tài
+khoản kia và gõ `resume` (`/ai-sdlc:run resume`). Agent sẽ đọc lại nhánh, `sdlc progress` / `PROGRESS.md`, `sdlc status` và `sdlc log` để làm tiếp.
+
+## Đổi qua lại giữa Claude Code và Antigravity / Gemini CLI khi hết token
+
+Giữa Claude và Gemini không dùng chung định dạng hội thoại `.jsonl`, nhưng **không cần chạy lệnh sync nào ở terminal**:
+1. Mọi trạng thái công việc của cả task **LIGHT** (`ai-sdlc/.state/progress.<nhánh>.md` qua `sdlc progress`) và **FULL** (`ai-sdlc/tasks/<ID>/PROGRESS.md`), kèm kết quả gate/review (`ai-sdlc/.state/`) và quyết định (`sdlc log`) đều nằm sẵn trong thư mục project.
+2. Khi Claude bị rate limit giữa chừng, mở thẳng project bên **Antigravity IDE** (hoặc **Gemini CLI**) và gõ `/sdlc-run resume` (hoặc `resume`). Hook đầu phiên sẽ tự nhận ra task đang dở, đọc lại mục tiêu, mapping test, các hướng thử đã fail (`Tried and failed`) và làm tiếp ngay bước đó — chiều ngược lại từ Antigravity quay về Claude cũng gõ `/ai-sdlc:run resume` y hệt.
 
 ## Giữ hai tài khoản cùng version
 

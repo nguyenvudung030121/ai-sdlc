@@ -3,7 +3,7 @@
 | | MICRO | LIGHT (default) | FULL |
 |---|---|---|---|
 | When | **no source file touched**: docs, config, assets, i18n JSON, comments in non-source files | 1 surface · risk `none` · no UNKNOWN data-state area · one session | ≥2 surfaces · OR risk ≠ `none` · OR touches UNKNOWN area · OR multi-session |
-| Paperwork | none | none — the branch name is the id | task folder: `index.md` + `PROGRESS.md` + `Snn-*.md` |
+| Paperwork | none | none in git — local checkpoint via `sdlc progress` (`ai-sdlc/.state/`) | task folder: `index.md` + `PROGRESS.md` + `Snn-*.md` |
 | Who codes | you | you | one `dev` agent per subtask, one after another on the task branch — not in worktrees (they check out tracked files only, so the local `ai-sdlc/` is missing, and they branch from the default branch) |
 | Tests | none required | test-first where the app has a runner | test-first + edge branches; impact analysis |
 | Plan approval | no | no | **yes** — present the plan at the end of INTAKE, wait for the user's ok |
@@ -21,4 +21,5 @@ Rules:
 - MICRO that turns out to touch logic ⇒ upgrade to LIGHT, add tests.
 - Unsure between two levels ⇒ pick the one whose criteria fit best, say which and why in one line, and log it (`sdlc log agent`). The user can redirect.
 - MICRO skips RECORD; LIGHT/FULL record only when the user stated a rule or the task changed product behavior (`references/record-specs.md`).
+- LIGHT: record the one-line checkpoint at the end of INTAKE (`sdlc progress set BUILD "<goal; AC -> test map; files>"`), log dead ends with `sdlc progress fail`, update major phase changes (`sdlc progress step <STEP>`), and mark `sdlc progress done` at HAND-OFF so interrupted or cross-platform sessions can `resume` with zero git paperwork.
 - FULL: update `PROGRESS.md` **before** each step change so a crashed session can resume.

@@ -33,8 +33,10 @@ A question here is cheaper than a rework after review.
 
 8. **Search before you create.** Before writing a helper, component, hook or taking a dependency, look for what the repo already has (grep the feature folder, the shared UI/common
    folders, the golden files). Large search? `ai-sdlc:scout` can do it and return 5 candidates. Reuse or extend before adding; a new package needs the user's OK (a hook asks).
-9. **Plan gate — FULL level only.** End INTAKE with a short plan for the user: "I understand this as … · I will change: <files/areas> · tests: <list> · risks/open points". Then **stop and wait for the user's ok**
-   before BUILD (in a non-interactive run, end the turn with the plan). LIGHT and MICRO go straight on.
+9. **Checkpoint / Plan gate:**
+   - **LIGHT:** run `bash ai-sdlc/bin/sdlc progress set BUILD "<goal; AC -> test map; files>"` (gitignored in `ai-sdlc/.state/` so a compacted, interrupted, or cross-platform session can `resume`), then go straight on to BUILD.
+   - **FULL:** end INTAKE with a short plan for the user: "I understand this as … · I will change: <files/areas> · tests: <list> · risks/open points". Then **stop and wait for the user's ok** before BUILD (in a non-interactive run, end the turn with the plan).
+   - **MICRO:** goes straight on.
 
 Exit: state labels have evidence · every AC mapped · no blocking question open.
 

@@ -74,9 +74,21 @@ for f in ${SDLC_WATCH_FILES:-}; do
   printf '%s' "$now" > "$key"
 done
 
-newest="$(ls -t "$ROOT"/ai-sdlc/tasks/*/PROGRESS.md 2>/dev/null | head -1)"
+newest=""
+for cand in $(ls -t "$STATE_DIR"/progress.*.md "$ROOT"/ai-sdlc/tasks/*/PROGRESS.md 2>/dev/null); do
+  grep -qE 'Run-state:[[:space:]`]*DONE' "$cand" 2>/dev/null && continue
+  newest="$cand"; break
+done
 if [ -n "$newest" ] && [ $(( $(date +%s) - $(mtime "$newest") )) -lt 259200 ]; then
-  add "[ai-sdlc] Recently active task: ${newest#"$ROOT"/} — on 'resume', verify its state with git before continuing."
+  case "$newest" in
+    */ai-sdlc/.state/progress.*.md)
+      pbr="$(grep -m1 -E '^- Branch:' "$newest" | sed 's/^- Branch: *//')"
+      pst="$(grep -m1 -E '^- Step:' "$newest" | sed 's/^- Step: *//')"
+      ppl="$(grep -m1 -E '^- Plan:' "$newest" | sed 's/^- Plan: *//')"
+      add "[ai-sdlc] Active LIGHT task on ${pbr:-$BRANCH} (step ${pst:-?}): $ppl — on 'resume', run  bash ai-sdlc/bin/sdlc progress  and verify its state with git before continuing." ;;
+    *)
+      add "[ai-sdlc] Recently active task: ${newest#"$ROOT"/} — on 'resume', verify its state with git before continuing." ;;
+  esac
 fi
 
 case "$(jget source)" in compact|compress)

@@ -40,8 +40,9 @@ and read what they list.
 ## 2. Look for, in this order
 1. **Bug** — a wrong result or a crash; a missed edge (empty, zero, one, the last item, rounding, time zones); callers that disagree with what a
    function returns; one rule applied two ways in two places; code that contradicts a confirmed spec line.
-2. **Risk** — security (injection, a missing permission or input check at a trust boundary, secrets in code, weak randomness) and data loss
-   (errors swallowed, writes in the wrong order, no transaction where two writes must happen together).
+2. **Risk** — security: read `${CLAUDE_SKILL_DIR}/references/security.md` and do its pass (entry points by who can call them, the obvious
+   things, business logic, features used for something else, mobile entry points) · data loss (errors swallowed, writes in the wrong order,
+   no transaction where two writes must happen together).
 3. **Load** — wrong at the expected load: a check-then-write race, the same work done by every instance, a list or cache that only grows, a query
    per item, O(n²) on real input, per-process state that several instances must share. Run `bash ai-sdlc/bin/sdlc debt <scope>`: a `shortcut:`
    whose limit the expected load already crosses is a finding; the others are decisions, not findings; the `no-trigger` ones are one `[note]`.
@@ -56,6 +57,8 @@ and read what they list.
 - **A concrete case:** "this input, or this state, gives this wrong result". No case, no finding.
 - Re-read the lines. Read the caller before calling a check missing — it is often one frame up. Grep before calling code unused.
 - Only what you are >80% sure of. No style taste, no "consider", no vague worry. Repeats of one problem are one finding.
+- A `[security]` finding names who, what they send, the missing check, whose data or action and the result (the `security` checklist's top lines).
+  Hardening nobody can reach ⇒ `[note]`; a deciding fact outside the repo (backend, merged manifest, deploy) ⇒ `[note] to check: <the fact>`.
 - **The smallest fix that works,** preferably one that deletes code — never a new layer, framework or config the problem does not need.
 - Usually false positives: validation on internal functions whose callers validate · an N+1 over a fixed, tiny list · well-known numbers (200,
   404, 1000 ms) · long but flat switch, config or test tables · intentional fire-and-forget (commented or `void`).

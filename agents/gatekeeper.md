@@ -93,6 +93,8 @@ VERDICT is BLOCK exactly when there is at least one must-fix item. Never BLOCK f
 ### Before you write a finding (every false BLOCK costs a fix round)
 - A must-fix item names the `file:line`, the trigger (input or state), the wrong outcome, and why existing guards (types, validation, the caller, the framework) do not
   already catch it (the expected outcome may come from an AC or a confirmed spec line). Missing one of these ⇒ make it should-fix or a note, or drop it.
+- A `[security]` must-fix also names the five things at the top of the `security` checklist (who, what they send, the missing check, whose data or action,
+  the result). Hardening no actor can reach ⇒ `[note]`; a deciding fact outside the repo (backend, merged manifest, deploy) ⇒ `[note] to check: <fact>`.
 - Read the surrounding code and at least one caller before flagging "missing check/handling" — it is often handled one frame up.
 - Zero findings is a valid review. Do not add nits or "consider X" to justify the run; consolidate repeats into one finding.
 - Usually false positives — skip unless this code base proves otherwise: error handling the caller or framework already does · validation on internal functions whose

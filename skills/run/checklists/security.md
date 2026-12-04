@@ -1,4 +1,10 @@
-# Checklist: security (auth, public routes, secrets, uploads, user input)
+# Checklist: security (auth, public routes, secrets, uploads, user input, mobile entry points)
+
+A `[security]` must-fix names all five: **who** (the lower-trust actor: another user, an anonymous caller, another app, a web page, a document)
+· **what they send** (the input or action) · **the check that should stop it** and is missing · **whose data or which action** is reached ·
+**the result** (reads B's record, runs as admin, token leaves the device). Missing one ⇒ not a BLOCK:
+- hardening with no path an actor can reach (a missing header on a cookie that holds nothing sensitive, a best practice) ⇒ `[note]`;
+- the deciding fact lives outside the repo (the backend checks it, the merged manifest, deploy or store config) ⇒ `[note] to check: <the fact>` — never guess either way.
 
 BLOCK if:
 - A secret/key/token is returned to a client, logged, put in a URL, committed, or embedded in a client bundle or mobile binary (`NEXT_PUBLIC_*`, `VITE_*`, `REACT_APP_*`,
@@ -15,6 +21,16 @@ BLOCK if:
 - Check-then-act on money, stock, quotas or unique slots outside a transaction/lock — two concurrent requests both pass the check.
 - Web: a new auth/session token kept in `localStorage`/`sessionStorage`, or a new auth cookie without `HttpOnly`.
 
+Mobile — BLOCK if:
+- A deep link, App Link or custom scheme changes state, imports data, signs in or picks an account without the current session and user confirmation
+  (another app or a web page can fire it).
+- An OAuth / magic-link / invite / payment callback is accepted without checking the `state` or one-time value this app and this session started.
+- A WebView exposes a native bridge (`addJavascriptInterface`, `WKScriptMessageHandler`, `JavaScriptChannel`) and checks the origin only on the first
+  load, not after redirects, frames and navigation — a remote page reaches the native call.
+- A share intent, opened file or notification action triggers a privileged action without checking the content type and what the user sees.
+- After logout or an account switch, the previous account's data stays reachable: cache, local DB, WebView storage, widgets, notifications, background jobs.
+- A token or personal data goes to logs, the clipboard, a notification preview, or storage that the OS backs up or another app can read.
+
 Flag:
 - New endpoint without a test proving the forbidden case is forbidden.
 - CORS widened, cookies without `HttpOnly`/`Secure`/`SameSite` where relevant.
@@ -24,3 +40,5 @@ Flag:
 - Untrusted XML/YAML/serialized data parsed with unsafe settings (external entities, `yaml.load`, `pickle`, Java/Kotlin object deserialization);
   request objects deep-merged into config or shared objects (prototype pollution: `__proto__`, `constructor`).
 - New dependency: popular? maintained? pinned? no HIGH advisory (`npm audit --audit-level=high` or the platform's equivalent)? (supply chain)
+- Debug mode, test accounts or a `/debug` / `/admin` route that a release build or production config can turn on.
+- A redirect target taken from a parameter (`next`, `return`, `url`) without an allowlist (open redirect).

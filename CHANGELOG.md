@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.29.0 — 2026-12-04
+- **Security is checked inside the normal flow, not only when a FULL task names a risk.** A path matching `SDLC_SECURITY_RE` (default: auth,
+  login, permission, role, guard, policy, secret, token, crypt, password, session, keychain/keystore, biometric, secure storage,
+  `AndroidManifest.xml`, `Info.plist`, `*.entitlements`, `network_security_config.xml`, deep/app/universal link, webview) now adds the
+  `security` checklist at every level (`sdlc checklists-for-diff`) and sends the diff to the gatekeeper whatever its size (`sdlc review tier`).
+  Before, a LIGHT change to an `AuthInterceptor` got the security checklist only when the project's `SDLC_CHECKLIST_MAP` named it, and the
+  config template maps only `silent-failure`. The security words moved out of `SDLC_REVIEW_RISK_RE`'s default (payments, migrations and
+  dependency manifests stay there); `SDLC_SECURITY_RE=off` turns the new path rule off, and the shell guard refuses it on a command line.
+- **A `[security]` finding names a crossed boundary and a result.** The `security` checklist opens with the bar a must-fix meets: who
+  (the lower-trust actor), what they send, the check that is missing, whose data or which action is reached, the result. Hardening no actor
+  can reach is a `[note]`; a deciding fact outside the repo (the backend, the merged manifest, deploy or store config) is
+  `[note] to check: <fact>` — the gatekeeper and the audit no longer guess either way. Every false BLOCK costs a fix round.
+- **Mobile and AI lines in the checklists.** `security`: deep links that change state or sign in, OAuth/magic-link callbacks without the
+  `state` this session started, WebView bridges whose origin is checked only on the first load, share intents and notification actions,
+  data left after logout or an account switch, tokens in logs, clipboard, notification previews or backed-up storage; debug routes and open
+  redirects. `mobile-android`: tokens in plain preferences or backed-up files, mutable `PendingIntent`. `mobile-ios`: Keychain accessibility
+  and sync, pasteboard, URL handlers without host/path checks. `mobile-flutter`: `shared_preferences` tokens, WebView JavaScript channels.
+  `ai-features`: ids from the model that belong to another user, tool arguments not validated by the handler, a confirmed action that is
+  not the one that runs, retrieval/memory/cache not scoped to the user or tenant; prompt injection alone is not a finding.
+- **`/ai-sdlc:audit` has a security pass** (`skills/audit/references/security.md`): entry points by who can call them, the obvious things
+  (committed secrets, debug mode, `TODO: add auth`, open redirects, CORS with credentials), business logic (skipped, replayed or half-done
+  steps, numbers, a second path with a weaker check), features used for something else (export, import, search, account enumeration, SSRF)
+  and mobile entry points. Its classes and the boundary-and-result bar are adapted from Cloudflare's security-audit skill
+  (github.com/cloudflare/security-audit-skill, MIT); its multi-agent workflow, coverage ledger and validators were left out — the audit stays
+  one read-only pass with at most 20 findings.
+- Eval scenario E32 (manual): a small LIGHT change to an Android `AuthInterceptor` in a project whose checklist map has no `security`.
+
 ## 0.28.1 — 2026-12-01
 - **`tools/ai-sdlc-sync.sh`: two Claude Code accounts on one machine, switching mid-task when one runs out of usage.** Asked for on
   2026-12-01. `ai-sdlc-sync switch [--to <account>] [--force] [dir]` copies the project's newest conversation (`<config>/projects/<path with

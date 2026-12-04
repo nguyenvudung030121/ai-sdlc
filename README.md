@@ -11,7 +11,7 @@ plan (intake) → test (RED) → implement (GREEN/EDGE) → verify (gate) → re
 1. **Hooks over prompts.** Anything a machine can check (branch, secrets, destructive commands, migrations, lint)
    is enforced by a hook or gate and kept out of prompts.
 2. **Load on demand.** The router skill is ~10 KB; each step loads one reference; the gatekeeper loads only the
-   checklists that match the diff (`SDLC_CHECKLIST_MAP`). Large team docs can be excluded from auto-load and are
+   checklists that match the diff (`SDLC_CHECKLIST_MAP`; a `SDLC_SECURITY_RE` path adds `security` at every level). Large team docs can be excluded from auto-load and are
    watched for changes instead.
 3. **Ceremony scales with risk.** MICRO / LIGHT / FULL levels; only FULL creates task folders and per-subtask agents.
 4. **Measured baselines, ratchet only.** Gates compare with real numbers and can only tighten.
@@ -227,8 +227,9 @@ budget and report format. The build loop has a FAST step for it (`skills/run/ref
 While building: only the test files you wrote; a hook lints each edited file, and each source file a shell command wrote (a python script, `sed -i`, a formatter —
 in real sessions about as many edits as through Edit/Write) right after that command; typecheck and suites run once, in the gate. `--fast` is the cheap optional check (staged files in pre-commit, else the branch diff).
 Touching any source file means one review (the Stop hook enforces it). `sdlc review tier` decides who, by a mechanical rule: a small, low-risk diff (≤ `SDLC_SELF_REVIEW_MAX_LINES`
-= 40 changed source lines in ≤ `SDLC_SELF_REVIEW_MAX_FILES` = 2 files, tests excluded; no path matching `SDLC_REVIEW_RISK_RE` — auth, roles, secrets, payments, migrations,
-dependency manifests…; no confirmed spec covering it; no FULL task) gets the agent's own review against `sdlc checklist self-review`, recorded with
+= 40 changed source lines in ≤ `SDLC_SELF_REVIEW_MAX_FILES` = 2 files, tests excluded; no path matching `SDLC_SECURITY_RE` — auth, roles, secrets, tokens, sessions,
+`AndroidManifest.xml`, `Info.plist`, entitlements, deep links, webviews… — or `SDLC_REVIEW_RISK_RE` — payments, migrations, dependency manifests…; no confirmed spec
+covering it; no FULL task) gets the agent's own review against `sdlc checklist self-review`, recorded with
 `sdlc review self "<what you checked>"` (refused unless the tier says self and the gate is green on that code; logged). Everything else gets the gatekeeper, which
 reviews each piece of code once and, after a BLOCK and a fix, just the delta (`sdlc diff --since-review`); after a BLOCK the tier always says gatekeeper, so it checks the fix.
 After the gatekeeper's PASS the same rule measures only what changed since that PASS (test lines included, risky paths and confirmed specs still go to the gatekeeper):

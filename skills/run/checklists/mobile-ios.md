@@ -5,6 +5,8 @@ BLOCK if:
 - Retain cycles: escaping closures capturing `self` strongly in long-lived objects (use `[weak self]`), delegates not `weak`.
 - Secrets in source, `Info.plist`, xcconfig committed with real values; tokens in `UserDefaults` instead of Keychain.
 - New privacy-sensitive API without its `Info.plist` usage description (camera, photos, location, contacts…) — App Store rejection/crash.
+- Token Keychain items readable while the device is locked (`kSecAttrAccessibleAlways*`) or synced (`kSecAttrSynchronizable`); tokens put on `UIPasteboard.general`.
+- A universal link / URL scheme handler (`onOpenURL`, `application(_:open:)`, `scene(_:continue:)`) acting without validating host and path.
 - ATS exceptions (`NSAllowsArbitraryLoads`) added without justification.
 - Force unwraps / `try!` / `as!` on data from network or user input.
 - An `assert` guarding a check that must hold in release builds (asserts are stripped) — use `precondition` or `throw`.

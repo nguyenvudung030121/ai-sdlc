@@ -626,7 +626,7 @@ ${f#"$ROOT"/}  [$st]"
       *)
         [ -d "$SDIR" ] || { echo "no ai-sdlc/specs/ — run: bash ai-sdlc/bin/sdlc specs scaffold"; exit 0; }
         if [ "$#" -gt 0 ]; then paths="$(printf '%s\n' "$@")"; else paths="$(changed_files)"; fi
-        [ -z "$paths" ] && { echo "(no paths — pass paths or make a change)"; exit 0; }
+        [ -z "$paths" ] && { echo "(no paths — pass paths, pass '.' to list all specs, or read ai-sdlc/specs/index.md)"; exit 0; }
         found=0
         for f in $(find "$SDIR" -name '*.md' ! -name index.md | sort); do
           st="$(rule_status "$f")"; [ "$st" = empty ] || [ -z "$st" ] && continue

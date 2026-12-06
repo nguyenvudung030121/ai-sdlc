@@ -1,7 +1,7 @@
 # Survey: cho SDLC học toàn bộ hệ thống
 
 Bình thường, specs (sản phẩm làm gì) được ghi dần trong lúc làm task. `/ai-sdlc:survey` thì đọc toàn bộ source một lần, viết specs cho mọi module,
-để task sau bắt đầu từ dữ kiện có sẵn.
+để task sau bắt đầu từ dữ kiện có sẵn — đặc biệt khi **phân tích SRS, lập plan hay hỏi nghiệp vụ**, agent sẽ đọc `ai-sdlc/specs/index.md` và các spec module liên quan trước để đối chiếu nghiệp vụ & khoanh vùng `paths:`, rồi mới kiểm chứng chi tiết trong codebase ở đúng các `paths:` đó thay vì quét mù cả repo.
 
 ## Nguyên tắc
 - **Code đang chạy là chuẩn.** Tài liệu trong repo (vd. `backend/documents/`, `.kiro/specs/`) chỉ được đọc khi code không rõ, và được ghi lại ở dòng

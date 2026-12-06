@@ -24,7 +24,7 @@ $(head -8 "$r/ai-sdlc/.state/precompact.md")"
     esac
   done <<< "$kids"
   add "[ai-sdlc] This folder holds $n ai-sdlc projects, each with its own branch, gate, review and PR: $list."
-  add "[ai-sdlc] A code change belongs to one project and goes through the ai-sdlc:run skill there: run git and its tools from inside it (cd <project> && bash ai-sdlc/bin/sdlc …) and name the project folder in every agent prompt. A change both need = one run per project, same ACs. Hooks judge each edit by the project holding the file."
+  add "[ai-sdlc] A code change belongs to one project and goes through the ai-sdlc:run skill there: run git and its tools from inside it (cd <project> && bash ai-sdlc/bin/sdlc …) and name the project folder in every agent prompt. A change both need = one run per project, same ACs. For SRS analysis or planning, read each project's ai-sdlc/specs/index.md (when filled) before scanning code. Hooks judge each edit by the project holding the file."
   [ -n "$snaps" ] && add "[ai-sdlc] Context was compacted. Snapshots taken just before:$snaps"
   add_context SessionStart "$L"
   exit 0
@@ -50,7 +50,12 @@ fi
 
 if [ -d "$ROOT/ai-sdlc/specs" ]; then
   ns="$(find "$ROOT/ai-sdlc/specs" -name '*.md' ! -name index.md | wc -l | tr -d ' ')"
-  add "[ai-sdlc] Specs: $ns module spec(s) — read the ones covering your code: bash ai-sdlc/bin/sdlc specs <paths>; record what you learn (draft) before hand-off."
+  nf="$(find "$ROOT/ai-sdlc/specs" -name '*.md' ! -name index.md | while IFS= read -r f; do awk 'NR==1&&$0!="---"{exit} NR>1&&$0=="---"{exit} /^status:[[:space:]]*(draft|confirmed)/{print 1; exit}' "$f"; done | wc -l | tr -d ' ')"
+  if [ "${nf:-0}" -gt 0 ]; then
+    add "[ai-sdlc] Specs: $nf module spec(s) — for SRS analysis, planning, business Q&A, or when unsure which files a feature touches, read ai-sdlc/specs/index.md and matching module specs first to map rules & paths:, then verify in code (bash ai-sdlc/bin/sdlc specs <paths>); record what you learn (draft) before hand-off."
+  else
+    add "[ai-sdlc] Specs: $ns module spec(s) (0 filled) — read the code and record what you learn (draft) before hand-off: bash ai-sdlc/bin/sdlc specs <paths>."
+  fi
 fi
 
 # G0 quick check: reuse the gate packs, collect only failures.

@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.32.0 — 2026-12-06
+- **Specs-first triage for SRS analysis, planning, and business Q&A (`ai-sdlc/specs/index.md` → targeted code verification).** Previously,
+  `SessionStart` and `INTAKE` only told agents to run `sdlc specs <paths>`, creating a chicken-and-egg gap when starting from an SRS or
+  business request whose file paths are not yet known (agents skipped `specs/` and scanned the whole codebase instead). Updated
+  `hooks/scripts/session-start.sh`, `skills/run/SKILL.md`, `skills/run/references/intake.md`, `templates/project/antigravity-rule.md`,
+  `bin/sdlc`, and `docs/survey.vi.md` so whenever a project has filled (`draft` or `confirmed`) module specs, agents read
+  `ai-sdlc/specs/index.md` and matching module specs first to map existing rules, conflicts, and `paths:`, and then verify technical details
+  in the real code at those paths (keeping "code is truth" intact; projects with 0 filled specs get no extra prompt noise).
+- Checks: `test-hooks.sh` +3 for `SessionStart` specs-first guidance (`empty` placeholder specs vs filled `draft`/`confirmed` specs across Claude
+  Code and Antigravity, plus parent-folder workspace mode).
+
 ## 0.31.0 — 2026-12-04
 - **Lightweight progress checkpoints for LIGHT tasks (`sdlc progress`) and zero-command cross-platform resume.** Added
   `sdlc progress [show | set <STEP> "<plan>" | step <STEP> ["<note>"] | fail "<approach — why>" | done]` storing a compact, gitignored checkpoint

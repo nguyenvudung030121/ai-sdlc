@@ -457,4 +457,16 @@ has "PreCompact snapshots active LIGHT progress into precompact.md" "$(cat "$C/a
 out="$(ev "$C" SessionStart '{"source": "startup"}' | bash "$H/session-start.sh")"
 case "$out" in *"Active LIGHT task"*) echo "FAIL  SessionStart still surfaced DONE LIGHT task"; rc=1 ;; *) echo "PASS  DONE LIGHT task is not surfaced on SessionStart" ;; esac
 
+# ── Specs-first SRS/planning guidance: only when at least one non-empty (draft/confirmed) module spec exists ──
+mkdir -p "$C/ai-sdlc/specs"
+printf '%s\n' '---' 'status: empty' 'paths: src/' '---' '# placeholder' > "$C/ai-sdlc/specs/app-empty.md"
+out="$(ev "$C" SessionStart '{"source": "startup"}' | bash "$H/session-start.sh")"
+has "SessionStart with only empty placeholder specs reports 0 filled" "$out" "(0 filled)"
+case "$out" in *"specs/index.md"*) echo "FAIL  SessionStart pointed to specs/index.md when 0 specs are filled"; rc=1 ;; *) echo "PASS  SessionStart skips specs/index.md hint when 0 specs are filled" ;; esac
+printf '%s\n' '---' 'status: confirmed' 'paths: src/' '---' '# orders' > "$C/ai-sdlc/specs/app-orders.md"
+out="$(ev "$C" SessionStart '{"source": "startup"}' | bash "$H/session-start.sh")"
+has "SessionStart with filled specs directs SRS/planning to ai-sdlc/specs/index.md first" "$out" "Specs: 1 module spec(s)" "ai-sdlc/specs/index.md" "verify in code"
+out="$(ev "$P" SessionStart '{"source": "startup"}' | bash "$H/session-start.sh")"
+has "parent-folder SessionStart mentions ai-sdlc/specs/index.md for SRS analysis or planning" "$out" "ai-sdlc/specs/index.md"
+
 exit $rc

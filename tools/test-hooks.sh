@@ -489,5 +489,14 @@ out="$(ev "$C" PreToolUse '{"tool_name":"Bash","tool_input":{"command":"uv pip i
 win_path="$(printf '%s' "$C/src/a.py" | tr '/' '\\')"
 out="$(python3 -c 'import json,sys; print(json.dumps({"cwd": sys.argv[1], "hook_event_name": "PreToolUse", "tool_name": "Edit", "tool_input": {"file_path": sys.argv[2]}}))' "$C" "$win_path" | bash "$H/guard-edit.sh")"
 has "guard-edit normalizes Windows backslash file paths and blocks edits on protected branch" "$out" '"permissionDecision": "deny"' "On protected branch 'main'"
+out="$(python3 -c 'import json,sys; print(json.dumps({"cwd": sys.argv[1], "hookEventName": "PreToolUse", "toolCall": {"name": "read_file", "args": {"Path": sys.argv[2]}}}))' "$C" 'C:\repo\.env' | SDLC_HOST=antigravity bash "$H/guard-read.sh")"
+has "Antigravity guard-read normalizes Windows backslash path and denies reading .env" "$out" '"decision": "deny"' "Reading .env"
+out="$(python3 -c 'import json,sys; print(json.dumps({"cwd": sys.argv[1], "hook_event_name": "BeforeTool", "tool_name": "run_shell_command", "tool_input": {"command": "uv add opensearch-py"}}))' "$C" | SDLC_HOST=gemini bash "$H/guard-bash.sh")"
+has "Gemini CLI guard-bash asks before uv add" "$out" '"decision": "ask"' "Adding a dependency"
+out="$(python3 -c 'import json,sys; print(json.dumps({"cwd": sys.argv[1], "hookEventName": "PreToolUse", "toolCall": {"name": "run_command", "args": {"CommandLine": "Remove-Item -Recurse -Force C:\\"}}}))' "$C" | SDLC_HOST=antigravity bash "$H/guard-bash.sh")"
+has "Antigravity guard-bash denies PowerShell Remove-Item -Recurse" "$out" '"decision": "deny"' "Refusing a recursive PowerShell delete"
+( cd "$C" && git checkout -q feat/light-handoff )
+out="$(python3 -c 'import json,sys; print(json.dumps({"cwd": sys.argv[1], "hookEventName": "PreToolUse", "toolCall": {"name": "edit_file", "args": {"Path": sys.argv[2], "Replacement": "\"polars>=1.0\""}}}))' "$C" "$C/pyproject.toml" | SDLC_HOST=antigravity bash "$H/guard-edit.sh")"
+has "Antigravity guard-edit asks before adding dependency to pyproject.toml" "$out" '"decision": "ask"' "pyproject.toml"
 
 exit $rc

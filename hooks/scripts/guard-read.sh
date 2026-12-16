@@ -13,9 +13,11 @@ tool="$(jget tool_name)"; [ -z "$tool" ] && tool="$(jget toolCall.name)"
 case "$tool" in
   Read|read_file)
     f="$(jget tool_input.file_path)"; [ -z "$f" ] && f="$(jget tool_input.path)"; [ -z "$f" ] && f="$(jget toolCall.args.Path)"
+    [ -n "$f" ] && f="$(norm_path "$f")"
     is_secret_name "$(basename "$f")" && deny "Reading $(basename "$f") would put secrets into the transcript. Refer to variable names only, or ask the user for the value." ;;
   Grep|grep_search|glob)
     p="$(jget tool_input.path)"; [ -z "$p" ] && p="$(jget tool_input.dir_path)"
+    [ -n "$p" ] && p="$(norm_path "$p")"
     g="$(jget tool_input.glob)"; [ -z "$g" ] && g="$(jget tool_input.include)"; [ -z "$g" ] && g="$(jget tool_input.pattern)"
     is_secret_name "$(basename "${p:-.}")" && deny "Searching $(basename "$p") would print secrets. Search other files, or ask the user."
     case "$g" in *.env*|*.pem|*.p12) deny "A glob that targets secret files would print secrets. Search other files, or ask the user." ;; esac ;;

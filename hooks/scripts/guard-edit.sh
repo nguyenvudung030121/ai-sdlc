@@ -15,10 +15,10 @@ in_root() { local pr; pr="$(proj_rel)"; printf '%s' "${pr:+cd $pr && }"; }   # h
 
 if ! hook_off DEPS; then
   case "$(basename "$REL")" in
-    package.json|pubspec.yaml|build.gradle|build.gradle.kts|libs.versions.toml|Podfile|Package.swift|requirements.txt|go.mod|Gemfile)
+    package.json|pubspec.yaml|build.gradle|build.gradle.kts|libs.versions.toml|Podfile|Package.swift|pyproject.toml|requirements*.txt|go.mod|Gemfile)
       NEWD="$(jget tool_input.new_string)$(jget tool_input.content)$(jget toolCall.args.Replacement)$(jget toolCall.args.Content)"
-      if printf '%s\n' "$NEWD" | grep -vE '"(version|name|engines|node)"' \
-         | grep -qE '"[@a-z0-9/_.-]+"[[:space:]]*:[[:space:]]*"[~^<>=*]?[0-9]|^[[:space:]]+[a-z_0-9]+:[[:space:]]*[\^<>=]?[0-9]|(implementation|api|kapt|ksp|classpath|testImplementation|androidTestImplementation)[[:space:]("]|^[a-z0-9-]+[[:space:]]*=[[:space:]]*"[0-9]|^[[:space:]]*pod[[:space:]]|\.package\(|^[a-z0-9_.-]+(==|>=)[0-9]'; then
+      if printf '%s\n' "$NEWD" | grep -vE '"(version|name|engines|node|requires-python)"' | grep -vE '^[[:space:]]*(version|name|requires-python)[[:space:]]*=' \
+         | grep -qE '"[@a-z0-9/_.-]+"[[:space:]]*:[[:space:]]*"[~^<>=*]?[0-9]|^[[:space:]]+[a-z_0-9]+:[[:space:]]*[\^<>=]?[0-9]|(implementation|api|kapt|ksp|classpath|testImplementation|androidTestImplementation)[[:space:]("]|^[a-z0-9_.-]+[[:space:]]*=[[:space:]]*["'\''][\^~<>=]?[0-9]|^[[:space:]]*pod[[:space:]]|\.package\(|^[a-z0-9_.-]+(==|>=|<=|~=)[0-9]|["'\''][A-Za-z0-9_.-]+(\[[^]]+\])?[[:space:]]*(==|>=|<=|~=|!=|>|<)[[:space:]]*[0-9]'; then
         want_ask "Adding or changing a dependency in $(basename "$REL") needs the user's OK. Say which package, why, and what already in the repo does not cover it."
       fi ;;
   esac

@@ -74,6 +74,53 @@ if [ -n "$ROOT" ] && [ -f "$ROOT/ai-sdlc/sdlc.config.sh" ]; then
   # shellcheck source=/dev/null
   . "$ROOT/ai-sdlc/sdlc.config.sh"; SDLC_ACTIVE=1
 fi
+is_foreign_workspace() { # <dir> — 0 when outside ai-sdlc and inside a foreign DFIR/Valhuntir workspace (never block evidence reads or collide with vhir)
+  local d; d="$(norm_path "$1")"
+  [ "${SDLC_FOREIGN_WORKSPACE:-0}" = 1 ] && return 0
+  while [ -n "$d" ] && [ "$d" != "/" ]; do
+    [ "$d" = "$(norm_path "$HOME")" ] && break
+    [ -f "$d/ai-sdlc/sdlc.config.sh" ] && return 1
+    if [ -f "$d/.claude/hooks/forensic-audit.sh" ] || [ -f "$d/FORENSIC_DISCIPLINE.md" ] \
+       || [ -f "$d/CASE.yaml" ] || [ -f "$d/evidence.json" ]; then
+      return 0
+    fi
+    case "$d" in [A-Za-z]:) break ;; */*) d="${d%/*}" ;; *) d="" ;; esac
+  done
+  return 1
+}
+FOREIGN_WORKSPACE=0
+if [ "$SDLC_ACTIVE" = 0 ]; then
+  if is_foreign_workspace "$ANCHOR" || { [ "$ANCHOR" != "$CWD" ] && is_foreign_workspace "$CWD"; }; then
+    FOREIGN_WORKSPACE=1
+  fi
+fi
+foreign_global_claude_conflict() { # prints a 1-line warning when global Claude settings carry Valhuntir/foreign hooks or sandbox
+  local gs="${SDLC_GLOBAL_CLAUDE_SETTINGS:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json}"
+  [ -r "$gs" ] || return 1
+  if grep -qE 'forensic-audit\.sh|case-data-guard\.sh|/\.vhir/hooks/' "$gs" 2>/dev/null; then
+    printf 'Global Claude settings (%s) loads Valhuntir forensic hooks/sandbox — to code cleanly without touching vhir, run dev sessions with: CLAUDE_CONFIG_DIR=~/.claude-dev claude' "$gs"
+    return 0
+  fi
+  return 1
+}
+night_audit() { # <tool> <target> — lightweight JSONL audit trail during unattended /ai-sdlc:night runs (no-op otherwise)
+  [ "${SDLC_NIGHT:-0}" = 1 ] && [ -n "${SDLC_NIGHT_AUDIT_LOG:-}" ] || return 0
+  mkdir -p "$(dirname "$SDLC_NIGHT_AUDIT_LOG")" 2>/dev/null || return 0
+  SDLC_AUD_TOOL="$1" SDLC_AUD_TGT="$2" SDLC_AUD_BR="${BRANCH:-}" "$PY_BIN" -c '
+import datetime, json, os, re
+tgt = re.sub(r"\s+", " ", os.environ.get("SDLC_AUD_TGT", "")).strip()
+tgt = re.sub(r"(?i)((?:token|password|passphrase|secret|api[_-]?key|authorization)[=:\s]+)\S+", r"\1***", tgt)
+rec = {
+    "ts": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+    "task": os.environ.get("SDLC_NIGHT_TASK", ""),
+    "branch": os.environ.get("SDLC_AUD_BR", ""),
+    "tool": os.environ.get("SDLC_AUD_TOOL", ""),
+    "target": tgt[:200],
+}
+with open(os.environ["SDLC_NIGHT_AUDIT_LOG"], "a", encoding="utf-8") as f:
+    f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+' 2>/dev/null || true
+}
 STATE_DIR="${ROOT:+$ROOT/ai-sdlc/.state}"
 BRANCH="$( [ -n "$ROOT" ] && git -C "$ROOT" rev-parse --abbrev-ref HEAD 2>/dev/null || true)"
 is_protected() { printf ' %s ' "${SDLC_PROTECTED_BRANCHES:-main master}" | grep -qF " $1 "; }

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # PreToolUse(Bash|PowerShell): deny gate-bypassing, secret-leaking or irreversible commands; ask the user (permission prompt) for decisions that are theirs to make.
 . "$(dirname "$0")/lib.sh"
+[ "$FOREIGN_WORKSPACE" = 1 ] && allow
 hook_off BASH && allow
 c="$(jget tool_input.command)"; [ -z "$c" ] && c="$(jget tool_input.script)"; [ -z "$c" ] && c="$(jget toolCall.args.CommandLine)"; [ -z "$c" ] && allow
 S='[[:space:]]'; E='([[:space:]]|$)'
@@ -42,7 +43,11 @@ tdir="$(printf '%s' "$c" | sed -nE 's/^[[:space:]]*cd[[:space:]]+("([^"]+)"|\x27
 [ -z "$tdir" ] && tdir="$(printf '%s' "$c" | grep -oE 'git[[:space:]]+-C[[:space:]]+[^[:space:]]+' | head -1 | awk '{print $3}')"
 if [ -n "$tdir" ]; then
   case "$tdir" in "~"*) tdir="$HOME${tdir#\~}" ;; /*) ;; *) tdir="$CWD/$tdir" ;; esac
-  [ -d "$tdir" ] && retarget "$(cd "$tdir" && pwd)"
+  if [ -d "$tdir" ]; then
+    _tdir_abs="$(cd "$tdir" && pwd)"
+    retarget "$_tdir_abs"
+    [ "$SDLC_ACTIVE" = 0 ] && is_foreign_workspace "$_tdir_abs" && allow
+  fi
 fi
 
 # ── gate bypass & history rewriting ──────────────────────────────────────────

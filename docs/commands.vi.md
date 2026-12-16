@@ -139,8 +139,18 @@ Chỉ `run` được agent tự dùng. Các lệnh còn lại chỉ chạy khi b
 | `night start` | Kiểm tra rồi chạy nền. Vẫn chạy sau khi đóng chat | Bạn, hoặc Agent khi bạn bảo |
 | `night run` | Chính lượt chạy, ở foreground (lệnh `start` gọi lệnh này) | — |
 | `night status` / `night stop [--now]` | Đang chạy task nào / dừng sau task hiện tại (`--now`: dừng luôn) | Bạn |
-| `night report` | Báo cáo của lần chạy gần nhất (gồm cả model/CLI đã chạy từng task, trạng thái `oom-exceeded` nếu chạm trần RAM) | Bạn, hoặc `/ai-sdlc:night morning` |
+| `night report` | Báo cáo của lần chạy gần nhất (gồm cả model/CLI đã chạy từng task, trạng thái `oom-exceeded`, `audit.jsonl` nếu có, và mọi `SDLC_CHECKPOINTS` cần chạy tay trước khi merge) | Bạn, hoặc `/ai-sdlc:night morning` |
 | `memcap check \| <MB> [--timeout <s\>] [--strict] -- <lệnh>` | Bọc lệnh trong giới hạn RAM vật lý cấp hệ điều hành (Linux cgroup v2 `systemd-run --user --scope`, Windows Win32 Job Objects + IOCP `tools/run_capped_win.py`, macOS advisory); `check` báo backend và cảnh báo WSL2 `OOMPolicy=stop` | Agent (`night`), Bạn |
+
+### Checkpoints ngoài & chung sống với workspace khác (vd. Valhuntir / `vhir`)
+
+| Cách gọi | Làm gì | Ai chạy |
+|---|---|---|
+| `checkpoints [--stage INTAKE\|VERIFY\|HANDOFF] [--brief] [--check] [<paths...>]` | So khớp diff hiện tại với `SDLC_CHECKPOINTS` trong `ai-sdlc/sdlc.config.sh`; in runbook hướng dẫn rõ lúc nào cần kích hoạt tool ngoài (vd. `vhir` trên SIFT VM, thiết bị thật), làm những bước nào và làm xong báo gì để tiếp tục | Agent (`INTAKE`/`VERIFY`/`HAND-OFF`, tự nhắc ở `gate --full`, `sdlc ready` và `night report`), Bạn |
+| `checkpoints new <name>` | Tạo runbook mẫu `ai-sdlc/checkpoints/<name>.md` từ khuôn và in dòng cấu hình mẫu cho `SDLC_CHECKPOINTS` | Bạn hoặc Agent |
+
+- **Tự rút lui trong workspace ngoại lai (`vhir` / DFIR):** Khi `SDLC_ACTIVE=0` và thư mục làm việc thuộc workspace DFIR/Valhuntir (`CASE.yaml`, `evidence.json`, `FORENSIC_DISCIPLINE.md`, `.claude/hooks/forensic-audit.sh`), toàn bộ hook `ai-sdlc` tự đứng sang một bên (`allow`/`done_empty`) để không bao giờ chặn việc đọc evidence.
+- **Cảnh báo xung đột global settings (SIFT VM):** Khi code trong repo có `ai-sdlc`, `SessionStart`, `sdlc preflight` và `sdlc doctor` tự kiểm tra xem `~/.claude/settings.json` có hook/sandbox toàn cục của `vhir` hay không; nếu có sẽ nhắc tách phiên dev bằng `CLAUDE_CONFIG_DIR=~/.claude-dev claude` mà không đụng tới `vhir`.
 
 ## 3. Công cụ ngoài sdlc: `ai-sdlc-sync` (hai tài khoản Claude)
 

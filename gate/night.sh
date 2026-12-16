@@ -224,7 +224,7 @@ run_task() { # <id> — sets TASK_COST, and HALT_NIGHT when the night must end
   set -m   # claude/gemini and the watchdog each get their own process group: a time limit ends the agent with everything it started
   ( unset CLAUDECODE CLAUDE_CODE_ENTRYPOINT CLAUDE_CODE_SESSION_ID CLAUDE_CODE_CHILD_SESSION CLAUDE_CODE_SESSION_ATTENDED \
           CLAUDE_CODE_MESSAGING_SOCKET CLAUDE_CODE_MESSAGING_TOKEN CLAUDE_CODE_EXECPATH CLAUDE_PID CLAUDE_EFFORT CLAUDE_AGENT_SDK_VERSION
-    export SDLC_ASK_MODE=deny SDLC_NIGHT=1 SDLC_NIGHT_TASK="$id"
+    export SDLC_ASK_MODE=deny SDLC_NIGHT=1 SDLC_NIGHT_TASK="$id" SDLC_NIGHT_AUDIT_LOG="$RD/audit.jsonl"
     [ -n "$t_mem" ] && export SDLC_NIGHT_MAX_MEM_MB="$t_mem"
     if [ "$t_cli" = gemini ]; then
       if [ -n "$t_mem" ]; then
@@ -300,20 +300,38 @@ run_task() { # <id> — sets TASK_COST, and HALT_NIGHT when the night must end
 decisions_of() { # <branch> <agent|ask> → this run's log lines for that branch, as markdown list items
   awk -F'|' -v b="$1" -v w="$2" -v s="$START_TS" '$2 == b && $3 == w && $1 >= s { printf "  - %s%s\n", $4, ($5 != "" ? " — " $5 : "") }' ai-sdlc/decisions.log 2>/dev/null
 }
+checkpoints_of() { # <branch> → brief "STAGE | title | guide" lines for files changed on $BASE...<branch>
+  local br="$1" files
+  [ -n "${SDLC_CHECKPOINTS:-}" ] || return 0
+  files="$(git diff --name-only "$BASE...$br" 2>/dev/null | grep -vE '^ai-sdlc/' || true)"
+  [ -n "$files" ] || return 0
+  ( set -- ; while IFS= read -r _f; do [ -n "$_f" ] && set -- "$@" "$_f"; done <<< "$files"
+    [ $# -gt 0 ] && bash "$SDLC" checkpoints --stage VERIFY,HANDOFF --brief "$@" 2>/dev/null ) | grep -v '^none$' || true
+}
 write_report() {
-  local f="$RD/report.md" ended counts id st br cm cost turns mins sid note said unchecked tcli tmod asks agent n=0 stat
+  local f="$RD/report.md" ended counts id st br cm cost turns mins sid note said unchecked tcli tmod asks agent cps n=0 stat
   ended="$(date '+%Y-%m-%d %H:%M')"
   counts="$(awk -F'|' '{ n[$2]++ } END { for (s in n) printf "%s%d %s", (c++ ? " · " : ""), n[s], s }' "$RD/results")"
   {
     printf '# Night run %s\n\n' "$RUN"
     printf -- '- %s to %s · %s · estimated cost $%s (list price; on a subscription this is usage, not a bill)\n' "$START_TS" "$ended" "${counts:-no task}" "$SPENT"
-    printf -- '- Plan as approved: `%s/plan.md` · logs: `%s/`\n' "$RD" "$RD"
+    printf -- '- Plan as approved: `%s/plan.md` · logs: `%s/`%s\n' "$RD" "$RD" "$([ -f "$RD/audit.jsonl" ] && printf ' · audit: `%s/audit.jsonl`' "$RD")"
     [ -n "$HALT" ] && printf -- '- Ended early: %s\n' "$HALT"
     printf '\n## Needs you\n\n'
     while IFS='|' read -r id st br cm cost turns mins sid note said unchecked tcli tmod; do
       asks="$(decisions_of "$br" ask)"
       case "$st" in done|no-change|skipped) ;; *) printf -- '- **%s** %s: %s\n' "$id" "$st" "$note"; n=$((n + 1)) ;; esac
       [ -n "$asks" ] && { printf -- '- **%s** decide:\n%s\n' "$id" "$asks"; n=$((n + 1)); }
+      case "$st" in skipped|no-change) ;; *)
+        cps="$(checkpoints_of "$br")"
+        if [ -n "$cps" ]; then
+          while IFS='|' read -r _cst _ct _cg; do
+            [ -n "$_ct" ] || continue
+            printf -- '- **%s** external checkpoint: %s (`%s`)\n' "$id" "$(printf '%s' "$_ct" | sed 's/^ //; s/ $//')" "$(printf '%s' "$_cg" | sed 's/^ //; s/ $//')"
+            n=$((n + 1))
+          done <<< "$cps"
+        fi ;;
+      esac
     done < "$RD/results"
     [ "$n" = 0 ] && printf 'Nothing.\n'
     printf '\n| Task | Result | Branch | Commit | Min | Cost | Turns |\n|---|---|---|---|---|---|---|\n'
@@ -327,9 +345,16 @@ write_report() {
       [ -n "$said" ] && printf -- '- Agent: %s\n' "$said"
       [ -n "$unchecked" ] && printf -- '- Not checked: %s\n' "$unchecked"
       [ "$st" = skipped ] && continue
-      agent="$(decisions_of "$br" agent)"; asks="$(decisions_of "$br" ask)"
+      agent="$(decisions_of "$br" agent)"; asks="$(decisions_of "$br" ask)"; cps="$(checkpoints_of "$br")"
       [ -n "$agent" ] && printf -- '- Decided alone:\n%s\n' "$agent"
       [ -n "$asks" ] && printf -- '- Left for you:\n%s\n' "$asks"
+      if [ -n "$cps" ]; then
+        printf -- '- External checkpoint(s) before merge:\n'
+        while IFS='|' read -r _cst _ct _cg; do
+          [ -n "$_ct" ] || continue
+          printf -- '  - %s (`%s`)\n' "$(printf '%s' "$_ct" | sed 's/^ //; s/ $//')" "$(printf '%s' "$_cg" | sed 's/^ //; s/ $//')"
+        done <<< "$cps"
+      fi
       stat="$(git diff --shortstat "$BASE...$br" 2>/dev/null | sed 's/^ *//')"
       [ -n "$cm" ] && printf -- '- Branch `%s` at `%s`: %s · see it: `git diff %s...%s`\n' "$br" "$cm" "${stat:-no change}" "$BASE" "$br"
       [ -n "$sid" ] && printf -- '- That conversation: `%s --resume %s`\n' "${tcli:-$NCLI}" "$sid"

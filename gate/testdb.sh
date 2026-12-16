@@ -349,6 +349,9 @@ case "$sub" in
     safe_target || exit 1
     echo "$app: $LABEL $(U="$TEST_URL" url mask) ($PROVIDER), from $VAR in $ENVF"
     migrate_seed "$app" || exit 1
+    # Atomic 0600 creation (no world-readable window before chmod, same-dir rename)
+    _env_dir="$(dirname "$TEST_ENV")"; mkdir -p "$_env_dir"
+    _env_tmp="$(umask 077 && mktemp "$_env_dir/.sdlc-env.XXXXXX")" || exit 1
     { if [ "$PURPOSE" = int ]; then
         printf '# Test database for integration tests — written by `sdlc testdb create --int`, local only. Run tests on it with:\n'
         printf '#   bash ai-sdlc/bin/sdlc testdb run %s --int -- <test command>\n' "$app"
@@ -357,8 +360,8 @@ case "$sub" in
         printf '#   bash ai-sdlc/bin/sdlc testdb run %s -- %s\n' "$app" "$(start_cmd "$app")"
       fi
       printf "%s='%s'\n" "$VAR" "$(printf '%s' "$TEST_URL" | sed "s/'/'\\\\''/g")"
-      [ -z "$DVAR" ] || printf "%s='%s'\n" "$DVAR" "$(printf '%s' "$TEST_DIRECT" | sed "s/'/'\\\\''/g")"; } > "$TEST_ENV"
-    chmod 600 "$TEST_ENV"
+      [ -z "$DVAR" ] || printf "%s='%s'\n" "$DVAR" "$(printf '%s' "$TEST_DIRECT" | sed "s/'/'\\\\''/g")"; } > "$_env_tmp"
+    chmod 600 "$_env_tmp" && mv -f "$_env_tmp" "$TEST_ENV" || { rm -f "$_env_tmp"; exit 1; }
     git check-ignore -q "$TEST_ENV" 2>/dev/null || { printf '%s\n' "/$TEST_ENV" >> "$(git rev-parse --git-path info/exclude)"; echo "  $TEST_ENV added to .git/info/exclude"; }
     record_rows "$app"
     if [ "$PURPOSE" = int ]; then   # integration tests run in-process (G11): no server, no e2e settings

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # SessionStart: short, dynamic project state instead of large static docs.
 . "$(dirname "$0")/lib.sh"
+[ "$FOREIGN_WORKSPACE" = 1 ] && done_empty
 hook_off SESSION && done_empty
 L=""; add() { L="$L$1
 "; }
@@ -68,6 +69,8 @@ for p in "$CORE"/gate/packs/*.sh; do . "$p"; done   # shellcheck source=/dev/nul
   done; printf '%s' "$G0" ) > "$STATE_DIR/g0" 2>/dev/null
 G0="$(cat "$STATE_DIR/g0" 2>/dev/null)"
 [ -n "$G0" ] && add "[ai-sdlc] G0 ENV is red${G0} — fix the environment before trusting any type/lint/test error."
+fc_warn="$(foreign_global_claude_conflict || true)"
+[ -n "$fc_warn" ] && add "[ai-sdlc] WARN $fc_warn"
 
 # Team-owned files excluded from auto-load: report once when they change.
 for f in ${SDLC_WATCH_FILES:-}; do

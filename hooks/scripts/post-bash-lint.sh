@@ -3,6 +3,9 @@
 # never sees (in real sessions about as many source edits went through Bash as through Edit/Write). Files changed since the last check
 # (ai-sdlc/.state/lint-mark: SessionStart sets it, this hook and post-edit-lint move it); apps whose LINT takes {files}. Non-blocking.
 . "$(dirname "$0")/lib.sh"
+[ "$FOREIGN_WORKSPACE" = 1 ] && exit 0
+_aud_cmd="$(jget tool_input.command)"; [ -z "$_aud_cmd" ] && _aud_cmd="$(jget tool_input.script)"; [ -z "$_aud_cmd" ] && _aud_cmd="$(jget toolCall.args.CommandLine)"
+[ -n "$_aud_cmd" ] && night_audit "Bash" "$_aud_cmd"
 hook_off POSTLINT && exit 0
 
 lint_since_mark() { # the project in ROOT → the lint report for its files changed since the mark (nothing when clean); moves the mark

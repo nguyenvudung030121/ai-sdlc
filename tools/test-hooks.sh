@@ -499,4 +499,40 @@ has "Antigravity guard-bash denies PowerShell Remove-Item -Recurse" "$out" '"dec
 out="$(python3 -c 'import json,sys; print(json.dumps({"cwd": sys.argv[1], "hookEventName": "PreToolUse", "toolCall": {"name": "edit_file", "args": {"Path": sys.argv[2], "Replacement": "\"polars>=1.0\""}}}))' "$C" "$C/pyproject.toml" | SDLC_HOST=antigravity bash "$H/guard-edit.sh")"
 has "Antigravity guard-edit asks before adding dependency to pyproject.toml" "$out" '"decision": "ask"' "pyproject.toml"
 
+# ── Coexistence with foreign DFIR/Valhuntir workspaces, global conflict warning, and night audit JSONL (0.38.0) ──
+VH="$(mktemp -d)"
+mkdir -p "$VH/evidence" "$VH/.claude/hooks"
+printf 'case_id: INC-2026-01\n' > "$VH/CASE.yaml"
+printf 'SECRET=from_compromised_host\n' > "$VH/evidence/.env"
+printf 'PRIVATE\n' > "$VH/evidence/id_ed25519"
+out="$(ev "$VH" PreToolUse "{\"tool_name\":\"Read\",\"tool_input\":{\"file_path\":\"$VH/evidence/.env\"}}" | bash "$H/guard-read.sh")"
+[ -z "$out" ] && echo "PASS  guard-read stands down in foreign DFIR/Valhuntir workspace (allows reading evidence .env)" || { echo "FAIL  guard-read blocked evidence in foreign workspace: $out"; rc=1; }
+out="$(ev "$VH" PreToolUse "{\"tool_name\":\"Read\",\"tool_input\":{\"file_path\":\"$VH/evidence/id_ed25519\"}}" | bash "$H/guard-read.sh")"
+[ -z "$out" ] && echo "PASS  guard-read stands down in foreign DFIR workspace (allows reading evidence id_ed25519)" || { echo "FAIL  guard-read blocked evidence key in foreign workspace: $out"; rc=1; }
+out="$(ev "$VH" PreToolUse '{"tool_name":"Bash","tool_input":{"command":"cat evidence/.env"}}' | bash "$H/guard-bash.sh")"
+[ -z "$out" ] && echo "PASS  guard-bash stands down in foreign DFIR workspace (allows inspecting evidence .env)" || { echo "FAIL  guard-bash blocked evidence in foreign workspace: $out"; rc=1; }
+out="$(ev "$VH" SessionStart '{"source":"startup"}' | bash "$H/session-start.sh")"
+[ -z "$out" ] && echo "PASS  session-start stands down cleanly in foreign DFIR workspace" || { echo "FAIL  session-start spoke in foreign workspace: $out"; rc=1; }
+rm -rf "$VH"
+# Active ai-sdlc repo NEVER stands down even if a subdirectory has evidence.json
+mkdir -p "$C/tests/fixtures" && printf '{}\n' > "$C/tests/fixtures/evidence.json"
+out="$(ev "$C" PreToolUse "{\"tool_name\":\"Read\",\"tool_input\":{\"file_path\":\"$C/.env\"}}" | bash "$H/guard-read.sh")"
+has "guard-read still denies .env inside active ai-sdlc repo even with evidence.json fixture" "$out" '"permissionDecision": "deny"' "Reading .env"
+rm -rf "$C/tests/fixtures"
+# SessionStart warns when global Claude settings carry Valhuntir forensic hooks/sandbox
+cat > "$T/global-vhir-settings.json" <<'EOF'
+{"hooks":{"PostToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"~/.vhir/hooks/forensic-audit.sh"}]}]}}
+EOF
+out="$(ev "$C" SessionStart '{"source":"startup"}' | SDLC_GLOBAL_CLAUDE_SETTINGS="$T/global-vhir-settings.json" bash "$H/session-start.sh")"
+has "SessionStart warns when global Claude settings carry Valhuntir hooks" "$out" "CLAUDE_CONFIG_DIR=~/.claude-dev" "Valhuntir forensic hooks"
+# Night audit JSONL: records redacted Bash/Edit actions only when SDLC_NIGHT=1
+AUD="$T/night-audit.jsonl"
+ev "$C" PostToolUse '{"tool_name":"Bash","tool_input":{"command":"curl -H Authorization: Bearer_abc123 https://localhost:9200"}}' \
+  | SDLC_NIGHT=1 SDLC_NIGHT_TASK=N1 SDLC_NIGHT_AUDIT_LOG="$AUD" bash "$H/post-bash-lint.sh" >/dev/null
+ev "$C" PostToolUse "{\"tool_name\":\"Edit\",\"tool_input\":{\"file_path\":\"$C/src/a.py\"}}" \
+  | SDLC_NIGHT=1 SDLC_NIGHT_TASK=N1 SDLC_NIGHT_AUDIT_LOG="$AUD" bash "$H/post-edit-lint.sh" >/dev/null
+aud_txt="$(cat "$AUD" 2>/dev/null || true)"
+has "night audit JSONL records Bash and Edit actions with secret redaction" "$aud_txt" '"task": "N1"' '"tool": "Bash"' 'Authorization: ***' '"tool": "Edit"' '"target": "src/a.py"'
+case "$aud_txt" in *Bearer_abc123*) echo "FAIL  night audit leaked Bearer token"; rc=1 ;; *) echo "PASS  night audit redacted secret value" ;; esac
+
 exit $rc

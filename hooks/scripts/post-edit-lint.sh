@@ -2,6 +2,8 @@
 # PostToolUse(Edit|Write|MultiEdit): lint the edited file right away (G3, shifted left). Non-blocking.
 HOOK_FILE_TOOL=1   # lib.sh takes the project from the edited file
 . "$(dirname "$0")/lib.sh"
+[ "$FOREIGN_WORKSPACE" = 1 ] && exit 0
+night_audit "Edit" "${HOOK_FILE#"$ROOT"/}"
 hook_off POSTLINT && exit 0
 [ "$SDLC_ACTIVE" = 1 ] || exit 0
 [ -f "$STATE_DIR/lint-mark" ] && touch "$STATE_DIR/lint-mark"   # this edit is linted here, so the Bash lint hook does not report it again

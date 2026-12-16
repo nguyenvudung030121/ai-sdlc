@@ -267,4 +267,29 @@ check "sdlc memcap linux-cgroup-v2 configures MemoryHigh=870M, MemoryMax=1024M, 
 out="$(python3 "$CORE/tools/run_capped_win.py" --selftest 2>&1)"; ec=$?
 check "tools/run_capped_win.py --selftest succeeds cleanly" "$( [ "$ec" = 0 ] && has "$out" 'run_capped_win ok .* oom_exit=137'; echo $?)" "$out"
 
+# ── Night audit log & SDLC_CHECKPOINTS surfaced in morning report (0.38.0) ──
+cat >> ai-sdlc/sdlc.config.sh <<'EOF'
+SDLC_CHECKPOINTS='
+VERIFY,HANDOFF|^n18\.txt$|vhir SIFT smoke test|ai-sdlc/checkpoints/vhir-smoke.md
+'
+EOF
+cat > ai-sdlc/night/plan.md <<'EOF'
+# Night plan
+
+## N18 Checkpoint and audit trail task
+- Branch: feat/n18-checkpoint
+- Level: LIGHT
+- Goal: touch a checkpoint-covered file during night run
+EOF
+cat > "$FAKE/N18.sh" <<'EOF'
+echo hi > n18.txt
+[ -n "${SDLC_NIGHT_AUDIT_LOG:-}" ] && printf '{"tool":"Bash","target":"pytest"}\n' >> "$SDLC_NIGHT_AUDIT_LOG"
+EOF
+night approve
+night run
+rep="$(cat ai-sdlc/night/report.md)"
+e18="$(cat "$FAKE/N18.env")"
+check "night exports SDLC_NIGHT_AUDIT_LOG and links audit.jsonl in report.md" "$( has "$e18" '^SDLC_NIGHT_AUDIT_LOG=.*audit\.jsonl$' && has "$rep" 'audit: `.*audit\.jsonl`'; echo $?)" "$rep"
+check "night surfaces triggered SDLC_CHECKPOINTS under Needs you in report.md" "$( has "$rep" '\*\*N18\*\* external checkpoint: vhir SIFT smoke test \(`ai-sdlc/checkpoints/vhir-smoke\.md`\)' && has "$rep" 'External checkpoint\(s\) before merge:'; echo $?)" "$rep"
+
 exit $rc

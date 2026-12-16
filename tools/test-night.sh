@@ -188,4 +188,83 @@ check "SDLC_NIGHT_CLI=gemini runs gemini -p with auto_edit and marks ready work 
 $ga
 $rep"
 
+# ── Per-task model / CLI / budget / turns / memory routing + OOM exit 137 containment (0.35.0) ──
+plan_raw() { mkdir -p ai-sdlc/night; cat > ai-sdlc/night/plan.md; }
+plan_raw <<'EOF'
+## N13 Bad override
+- Branch: feat/n13-bad
+- Budget: notanumber
+- Memory: 0
+EOF
+night approve
+check "approve rejects invalid per-task Budget and Memory overrides" "$( [ "$ec" = 1 ] && has "$out" 'invalid Budget' && has "$out" 'invalid Memory'; echo $?)" "$out"
+
+echo 'echo "## Opus task" >> docs/readme.md' > "$FAKE/N14.sh"
+echo 'echo "## Gemini mixed task" >> docs/readme.md' > "$FAKE/N15.sh"
+cat > "$FAKE/N16.sh" <<'EOF'
+echo "partial" >> docs/readme.md
+exit 137
+EOF
+echo 'echo "## After OOM" >> docs/readme.md' > "$FAKE/N17.sh"
+plan <<'EOF'
+## N14 Per-task Claude Opus with tighter budget and turns
+- Branch: feat/n14-opus
+- CLI: claude
+- Model: opus
+- Budget: $2.50
+- Turns: 45
+- Minutes: 20
+
+## N15 Mixed plan Gemini Flash task
+- Branch: feat/n15-gem
+- CLI: gemini
+- Model: gemini-2.5-flash
+
+## N16 OOM killed under memcap
+- Branch: feat/n16-oom
+- Memory: 512M
+
+## N17 Continues cleanly after OOM
+- Branch: feat/n17-after
+EOF
+# Fake claude exits 137 when N16.sh exits 137 (simulating cgroup/Job Object OOM kill)
+cat > "$T/bin/claude" <<'EOF'
+#!/usr/bin/env bash
+t="${SDLC_NIGHT_TASK:-none}"
+printf '%s\n' "$@" > "$FAKE/$t.args"; env > "$FAKE/$t.env"
+if [ -f "$FAKE/$t.sh" ]; then bash "$FAKE/$t.sh" > /dev/null; src=$?; [ "$src" = 137 ] && exit 137; fi
+if [ -f "$FAKE/$t.json" ]; then cat "$FAKE/$t.json"
+else printf '{"type":"result","subtype":"success","is_error":false,"num_turns":5,"total_cost_usd":0.50,"session_id":"s-%s","terminal_reason":"completed","permission_denials":[],"result":"done\\nSDLC_RESULT: DONE feat/x abc"}\n' "$t"; fi
+EOF
+chmod +x "$T/bin/claude"
+SDLC_MEMCAP_BACKEND=advisory night run
+r="$(results)"; rep="$(cat ai-sdlc/night/report.md)"
+a14="$(cat "$FAKE/N14.args")"; ga15="$(cat "$FAKE/N15.gargs")"; e16="$(cat "$FAKE/N16.env")"
+check "per-task Model/Budget/Turns pass through to claude -p" "$( has "$a14" '^--model$' && has "$a14" '^opus$' && has "$a14" '^--max-budget-usd$' && has "$a14" '^2\.50$' && has "$a14" '^--max-turns$' && has "$a14" '^45$'; echo $?)" "$a14"
+check "per-task CLI=gemini + Model passes through in a mixed night plan" "$( has "$r" '^N15\|done\|feat/n15-gem\|' && has "$ga15" '^--model$' && has "$ga15" '^gemini-2\.5-flash$' && has "$rep" 'gemini --resume g-N15'; echo $?)" "$r
+$ga15
+$rep"
+check "per-task Memory exports SDLC_MEMCAP_MB via memcap.sh" "$( has "$e16" '^SDLC_MEMCAP_MB=512$'; echo $?)" "$e16"
+check "exit 137 under Memory cap records stopped (oom-exceeded) with WIP commit and continues night" "$( has "$r" '^N16\|stopped\|feat/n16-oom\|.*oom-exceeded: killed at 512 MB.*WIP commit' && has "$r" '^N17\|done\|feat/n17-after\|'; echo $?)" "$r"
+check "report records per-task runner/model and OOM in Needs you" "$( has "$rep" '\*\*N16\*\* stopped: oom-exceeded' && has "$rep" 'Runner: `claude` · model `opus`' && has "$rep" 'Runner: `gemini` · model `gemini-2\.5-flash`'; echo $?)" "$rep"
+
+# sdlc memcap: check, WSL2 OOMPolicy=stop warning, strict advisory refusal, linux-cgroup-v2 args, and Windows helper selftest
+printf 'Linux version 6.6.0-microsoft-standard-WSL2\n' > "$T/proc_version"
+out="$(SDLC_MEMCAP_BACKEND=advisory SDLC_PROC_VERSION_FILE="$T/proc_version" SDLC_WSL_OOM_POLICY=stop bash "$SDLC" memcap check 2>&1)"; ec=$?
+check "sdlc memcap check warns on WSL2 init.scope OOMPolicy=stop" "$( [ "$ec" = 0 ] && has "$out" 'WARN WSL2 init\.scope has OOMPolicy=stop'; echo $?)" "$out"
+out="$(SDLC_MEMCAP_BACKEND=advisory bash "$SDLC" memcap 256 --strict -- true 2>&1)"; ec=$?
+check "sdlc memcap --strict exits 3 when no OS hard cap is available" "$( [ "$ec" = 3 ] && has "$out" 'strict mode refused'; echo $?)" "$out"
+cat > "$T/bin/systemd-run" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$@" > "$FAKE/systemd.args"
+exit 0
+EOF
+chmod +x "$T/bin/systemd-run"
+out="$(SDLC_MEMCAP_BACKEND=linux-cgroup-v2 bash "$SDLC" memcap 1024 -- echo hi 2>&1)"; ec=$?
+sa="$(cat "$FAKE/systemd.args" 2>/dev/null || true)"
+check "sdlc memcap linux-cgroup-v2 configures MemoryHigh=870M, MemoryMax=1024M, MemorySwapMax=0, OOMPolicy=kill" \
+  "$( [ "$ec" = 0 ] && has "$sa" '^MemoryHigh=870M$' && has "$sa" '^MemoryMax=1024M$' && has "$sa" '^MemorySwapMax=0$' && has "$sa" '^OOMPolicy=kill$'; echo $?)" "$sa"
+out="$(python3 "$CORE/tools/run_capped_win.py" --selftest 2>&1)"; ec=$?
+check "tools/run_capped_win.py --selftest succeeds cleanly" "$( [ "$ec" = 0 ] && has "$out" 'run_capped_win ok .* oom_exit=137'; echo $?)" "$out"
+
 exit $rc

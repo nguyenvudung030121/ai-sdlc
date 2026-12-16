@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.35.0 — 2026-12-16
+- **Per-task model, CLI, budget, turns, minutes, and memory routing in `/ai-sdlc:night`** (`gate/night.sh`, `templates/night/plan.md`, `skills/night/SKILL.md`):
+  - Tasks in `ai-sdlc/night/plan.md` can override `- CLI: claude|gemini`, `- Model: <id>` (passed to both `claude -p` and `gemini -p`), `- Budget: <usd>`, `- Turns: <n>`, `- Minutes: <min>`, and `- Memory: <MiB|off>` while falling back to `SDLC_NIGHT_*` defaults.
+  - `night approve` and `preflight` validate every per-task override before starting; `report.md` records the exact runner/model and emits `<cli> --resume <session>` for mixed Claude/Gemini plans.
+- **OS-level physical memory containment (`sdlc memcap`, `gate/memcap.sh`, `tools/run_capped_win.py`)** avoiding `ulimit -m` (Linux no-op) and `ulimit -v` (breaks PyArrow/Polars `mmap`):
+  - Linux: rootless cgroup v2 via `systemd-run --user --scope --quiet --collect` (`MemoryHigh=85%`, `MemoryMax`, `MemorySwapMax=0`, `OOMPolicy=kill`) + WSL2 `init.scope` `OOMPolicy=stop` warning in `sdlc memcap check` and `sdlc doctor`.
+  - Windows: pure-stdlib `ctypes` Win32 Job Object + IOCP watchdog (`tools/run_capped_win.py`: `CREATE_SUSPENDED` → `AssignProcessToJobObject` → `ResumeThread`, `JOB_OBJECT_LIMIT_JOB_MEMORY | JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`, exit `137` on OOM, `124` on timeout); mirrored into `ai-sdlc/.core/tools/` by `sdlc host-setup` for Antigravity workspace sandboxes.
+  - Night tasks wrapped with `SDLC_NIGHT_MAX_MEM_MB` / `- Memory:` that hit OOM (exit `137`) are recorded as `stopped (oom-exceeded)`, keep any partial work as a WIP commit, and let the night continue safely to the next task.
+- Docs: documented `sdlc memcap` and per-task night overrides in `docs/commands.vi.md` and `templates/project/sdlc.config.sh`.
+- Checks: extended `tools/test-night.sh` (+10 tests for per-task Model/CLI/Budget/Turns/Memory overrides, invalid override validation, exit-137 OOM classification, `sdlc memcap` Linux/advisory/strict/WSL2 checks, and `run_capped_win.py --selftest`).
+
 ## 0.34.0 — 2026-12-16
 - **Expert review checklists for Python Data/IO, OpenSearch/ECS, and untrusted archive/data ingestion** (shared across Claude Code, Antigravity IDE, and Gemini CLI via `sdlc checklist` & `sdlc checklists-for-diff`):
   - Added `skills/run/checklists/python-data-io.md` (`PA-01..05`, `XP-01..05`): blocks unbounded materialization (`pq.read_table`/`ds.to_table`/`.to_pandas()`/eager `.collect()`), missing Parquet column projection, tiny row groups / missing ZSTD compression, `memory_map=True` handle leaks (`WinError 32`), unbounded DuckDB / Polars 2.0 streaming order assumptions, non-atomic/cross-volume writes, implicit encoding (`PLW1514`), lockfile unlink races, `fork`-only multiprocessing, Windows `csv.field_size_limit` overflow, and unguarded `pytest-memray` markers.

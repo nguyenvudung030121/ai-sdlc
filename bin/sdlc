@@ -29,6 +29,7 @@
 #   audit offer <path ...>    at INTAKE of a FULL task or a bug fix: offer <scope> (ask the user about /ai-sdlc:audit) · report <file> (a recent one covers these paths) · skip (read-only)
 #   perf detect|check|new|run|summary   on-demand performance measurement with k6 (/ai-sdlc:perf; never part of the gate)
 #   night new|approve|start|status|stop [--now]|report   a night run: an approved plan of tasks worked through unattended, a report for the morning (/ai-sdlc:night)
+#   memcap check | <MB> [--timeout <secs>] [--strict] -- <cmd...>   OS-level physical RAM containment (Linux cgroup v2 systemd-run / Windows Win32 Job Objects)
 #   preflight [--allow-protected] [path ...]   branch guard, quick G0 env check, watch files, rules and specs in one call (Antigravity / Gemini parity)
 #   host-setup [--check]      write local git-excluded Antigravity / Gemini CLI adapter files (.agent/ rules & workflows, .antigravityignore, .geminiignore)
 set -uo pipefail
@@ -250,6 +251,7 @@ case "$cmd" in
   testdb) exec bash "$CORE/gate/testdb.sh" "$@" ;;
   upgrade) exec bash "$CORE/gate/upgrade.sh" "$@" ;;
   night) exec bash "$CORE/gate/night.sh" "$@" ;;
+  memcap) exec bash "$CORE/gate/memcap.sh" "$@" ;;
   preflight)   # one-shot session/branch/env/rules/specs check for hosts without PreToolUse/SessionStart hooks (Antigravity), safe everywhere
     [ -f "$CONFIG" ] || { echo "missing $CONFIG — run /ai-sdlc:init first"; exit 2; }
     allow_prot=0; [ "${1:-}" = "--allow-protected" ] && { allow_prot=1; shift; }
@@ -301,6 +303,7 @@ case "$cmd" in
       [ -f "$CORE/.claude-plugin/plugin.json" ] && cp "$CORE/.claude-plugin/plugin.json" "$MDIR.tmp/.claude-plugin/"
       [ -f "$CORE/plugin.json" ] && cp "$CORE/plugin.json" "$MDIR.tmp/"
       [ -f "$CORE/tools/session_report.py" ] && cp "$CORE/tools/session_report.py" "$MDIR.tmp/tools/"
+      [ -f "$CORE/tools/run_capped_win.py" ] && cp "$CORE/tools/run_capped_win.py" "$MDIR.tmp/tools/"
       rm -rf "$MDIR" && mv "$MDIR.tmp" "$MDIR"
       chmod +x "$MDIR/bin/sdlc" 2>/dev/null || true
       echo "synced ai-sdlc/.core/ (in-workspace sandbox mirror)"
@@ -844,7 +847,8 @@ EOF
       elif [ -n "$mmc" ]; then
         echo "opensearch: vm.max_map_count=$mmc (ok)"
       fi
-    fi ;;
+    fi
+    [ -f "$CORE/gate/memcap.sh" ] && bash "$CORE/gate/memcap.sh" check ;;
   ""|-h|--help|help) awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$0" ;;
   *) echo "unknown command: $cmd"; exit 1 ;;
 esac

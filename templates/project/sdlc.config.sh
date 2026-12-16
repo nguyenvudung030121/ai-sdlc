@@ -149,7 +149,8 @@ SDLC_CHECKLIST_MAP='
 # SDLC_NIGHT_TASK_USD=15           # claude -p --max-budget-usd per task (claude's estimate at list price)
 # SDLC_NIGHT_TOTAL_USD=60          # no new task once the night's estimated cost reaches this (off: no cap)
 # SDLC_NIGHT_UNTIL=06:30           # no new task after this time
-# SDLC_NIGHT_MODEL=                # claude -p --model (empty: Claude Code's default)
+# SDLC_NIGHT_MODEL=                # claude/gemini -p --model (empty: CLI default; overridable per task via '- Model:' in plan.md)
+# SDLC_NIGHT_MAX_MEM_MB=           # optional hard physical RAM cap in MiB per night task via `sdlc memcap` (Linux cgroup v2 / Windows Job Objects; overridable via '- Memory:')
 
 # ── extra protections ───────────────────────────────────────────────────────
 SDLC_IMMUTABLE_GLOBS=""          # repo-relative globs; committed files matching them cannot be edited

@@ -110,9 +110,11 @@ for rf in sorted(glob.glob(os.path.join(root, "requirements*.txt"))):
         if name in ("memray", "pytest-memray"):
             memray_lines.append(line)
 
-# Parse locked versions from uv.lock (TOML [[package]] blocks)
+# Parse locked versions from uv.lock (app-local uv.lock, or repo-root uv.lock in a uv workspace monorepo)
 locked = {}
 ul = os.path.join(root, "uv.lock")
+if not os.path.isfile(ul) and os.path.isfile("uv.lock"):
+    ul = "uv.lock"
 if os.path.isfile(ul):
     try:
         utxt = open(ul, encoding="utf-8", errors="replace").read()
@@ -173,14 +175,16 @@ pack_python_env() { # <app> <dir>
   local app="$1" dir="$2" has_venv=0 py_cmd report line kind msg fail=0
   [ -f "$dir/pyproject.toml" ] || [ -f "$dir/requirements.txt" ] || { skip "G0 ($app): no pyproject.toml or requirements.txt in $dir"; return 0; }
 
-  # Virtualenv: project-local .venv or venv (Unix bin/ or Windows Scripts/), or an active VIRTUAL_ENV
+  # Virtualenv: app-local .venv/venv, repo-root .venv/venv (uv workspace / Python monorepo), or an active VIRTUAL_ENV
   if [ -x "$dir/.venv/bin/python" ] || [ -x "$dir/.venv/bin/python3" ] || [ -f "$dir/.venv/Scripts/python.exe" ] \
      || [ -x "$dir/venv/bin/python" ] || [ -x "$dir/venv/bin/python3" ] || [ -f "$dir/venv/Scripts/python.exe" ] \
+     || [ -x ".venv/bin/python" ] || [ -x ".venv/bin/python3" ] || [ -f ".venv/Scripts/python.exe" ] \
+     || [ -x "venv/bin/python" ] || [ -x "venv/bin/python3" ] || [ -f "venv/Scripts/python.exe" ] \
      || { [ -n "${VIRTUAL_ENV:-}" ] && [ -d "$VIRTUAL_ENV" ]; }; then
     has_venv=1
   fi
   if [ "$has_venv" = 0 ]; then
-    if [ -f "$dir/uv.lock" ]; then bad "G0 ($app): .venv missing ⇒ cd $dir && uv sync --locked"
+    if [ -f "$dir/uv.lock" ] || [ -f "uv.lock" ]; then bad "G0 ($app): .venv missing ⇒ cd $dir && uv sync --locked"
     elif [ -f "$dir/poetry.lock" ]; then bad "G0 ($app): virtualenv missing ⇒ cd $dir && poetry install"
     elif [ -f "$dir/pyproject.toml" ]; then bad "G0 ($app): .venv missing ⇒ cd $dir && uv sync (or python3 -m venv .venv && .venv/bin/pip install -e '.[dev]')"
     else bad "G0 ($app): .venv missing ⇒ cd $dir && python3 -m venv .venv && .venv/bin/pip install -r requirements.txt"; fi
@@ -188,10 +192,15 @@ pack_python_env() { # <app> <dir>
   fi
 
   # uv lockfile drift: --check verifies uv.lock against pyproject.toml without mutating or skipping drift like --frozen
-  if [ -f "$dir/uv.lock" ] && [ -f "$dir/pyproject.toml" ] && [ "${SDLC_PYTHON_LOCK_CHECK:-on}" != off ]; then
-    if command -v uv >/dev/null 2>&1; then
+  if [ "${SDLC_PYTHON_LOCK_CHECK:-on}" != off ] && command -v uv >/dev/null 2>&1; then
+    if [ -f "$dir/uv.lock" ] && [ -f "$dir/pyproject.toml" ]; then
       if ! (cd "$dir" && uv lock --check >/dev/null 2>&1); then
         bad "G0 ($app): uv.lock is out of sync with pyproject.toml ⇒ cd $dir && uv lock && uv sync --locked"
+        return 1
+      fi
+    elif [ "$dir" != "." ] && [ -f "uv.lock" ] && [ -f "pyproject.toml" ]; then
+      if ! uv lock --check >/dev/null 2>&1; then
+        bad "G0 ($app): root uv.lock is out of sync with workspace pyproject.toml ⇒ uv lock && uv sync --locked"
         return 1
       fi
     fi

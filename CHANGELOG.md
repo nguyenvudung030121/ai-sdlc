@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.39.0 — 2026-12-16
+- **First-class `uv` workspace / Python monorepo support, `.sh`/`.ps1` script review enforcement, expanded `G2` secret detection, and compact debt owner lists:**
+  - `gate/packs/python.sh`, `gate/sdlc-gate.sh` (`run_at_base`), `gate/perf.sh` (`app_python`): support Python monorepos (such as `uv` workspaces with `packages/*`) where a single shared `.venv` and `uv.lock` live at the repository root rather than inside each sub-package directory — `G0` validates the root `.venv` and root `uv.lock` drift/CVE rules, `run_at_base()` links root `.venv` (with Windows NTFS junction fallback) into merge-base worktrees for `G4`/`G5`/`G5 PROOF`, and `sdlc perf` resolves the root `.venv` interpreter.
+  - `bin/sdlc` (`is_src`, `is_code`, `code_changed`, `SECURITY_RE_DEFAULT`): track executable shell and PowerShell scripts (`.sh`, `.bash`, `.ps1`, `.psm1`) as real code changes so `sdlc ready` and `Stop` hooks require a green `gate --full` and recorded review instead of bypassing as docs-only; small helper scripts remain eligible for `self` review while installer/bootstrap scripts (`setup-client-*`, `install*`, `setup*`, `bootstrap*`, `entrypoint*`) automatically route to `gatekeeper` + `security` checklist.
+  - `gate/sdlc-gate.sh` (`G2 SECRET`): detect hardcoded basic-auth credentials (`>=12`-char password, ignoring `${VAR}`/`<placeholder>`/`***`) in HTTP/OpenSearch/PostgreSQL/MySQL/MongoDB/Redis/AMQP URLs as well as PyPI (`pypi-`), HuggingFace (`hf_`), and GitLab (`glpat-`) tokens.
+  - `gate/sdlc-gate.sh` (`type_owners`, `test_owners`): cap inherited debt owner lists at 8 files + `(+N more)` so repos with hundreds of pre-existing type diagnostics keep compact single-line `G4`/`G5` warnings.
+- Checks: added +8 regression tests in `tools/test-gate.sh` and `tools/test-perf.sh`.
+
 ## 0.38.2 — 2026-12-16
 - **Bug fixes & polish caught by 7-case end-to-end Valhuntir simulation:**
   - `gate/perf.sh` (`summarize_io`) & `tools/io_bench_runner.py`: sort Data/IO scales numerically by byte size (e.g. `2m → 15m → 30m` instead of lexical `15m < 2m`) so `sdlc perf summary runs/*.json` always evaluates the true smallest-to-largest scale ladder; exit `2` if a scenario exits `0` without writing `--summary-export`.

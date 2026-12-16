@@ -245,4 +245,16 @@ if [ "$SDLC_ACTIVE" = 1 ] && [ -n "${SDLC_DENY_BASH:-}" ]; then
     [ "$in_dir" = 1 ] && m "$re" && ! viewer_only && deny "$reason"
   done <<< "$SDLC_DENY_BASH"
 fi
+
+# ── snapshot updates: overwriting expected test outputs needs the user's OK (denied in unattended night runs) ──
+SNAP_RE="(^|[[:space:]\"'=(;])(--snapshot-update|--update-snapshots|--updateSnapshot)([[:space:]\"';&|)]|$)"
+SNAP_UNQ="$(printf '%s\n' "$SCAN" | sed -E "s/'[^']*'//g; s/\"[^\"]*\"//g")"
+if ! viewer_only && { printf '%s\n' "$SNAP_UNQ" | grep -qE -- "$SNAP_RE" \
+   || { printf '%s\n' "$SNAP_UNQ" | grep -qE "$INTERP_RE" && m "$SNAP_RE"; }; }; then
+  if [ "${SDLC_NIGHT:-0}" = 1 ]; then
+    deny "Night run: updating test snapshots (--snapshot-update / --update-snapshots) is blocked unattended — fix the code or let the user review snapshot diffs in the morning."
+  else
+    want_ask "Updating test snapshots overwrites expected outputs. Approve only if the new output is genuinely intended (never to hide a failing test)."
+  fi
+fi
 finish

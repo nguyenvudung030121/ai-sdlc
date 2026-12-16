@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.40.0 — 2026-12-16
+- **Lean Python/DFIR runtime hardening, night-run anti-cheat guards, and IPC/OpenSearch/security checklist precision:**
+  - `gate/packs/python.sh` (`G0`): verify `.venv` Python version against `requires-python` in `pyproject.toml` (catching accidental macOS 3.9 `.venv` on `>=3.11` repos) and block CPython `3.14.0–3.14.4` (Incremental GC bug causing ~2.7× peak RSS bloat, reverted in `3.14.5`); extend the supply-chain CVE scanner with `filelock` (`< 3.20.3` symlink TOCTOU `CVE-2025-68146`/`CVE-2026-22701`, and `3.22.0..4.2.0` stale-lock split-brain `GHSA-fq56-3cx3-fjxp`) and `py7zr` (`<= 1.1.2` `CVE-2026-23879`/`55195`/`55206`).
+  - `hooks/scripts/guard-bash.sh` & `gate/sdlc-gate.sh` (`G1`): guard `--snapshot-update` / `--update-snapshots` / `--updateSnapshot` (interactive `ask`, hard `deny` during `SDLC_NIGHT=1`, ignoring quoted commit messages and read-only viewers), and flag newly added `@pytest.mark.xfail` / `pytest.xfail()` in `G1` alongside `skip` warnings.
+  - `skills/run/checklists/{python-data-io,opensearch-ecs,security}.md`: compact additions for BOM (`utf-8-sig`) & `surrogateescape`/NUL sanitization, SMB locking & `fsync(dir_fd)`, `XP-06` subprocess/MCP stdio IPC reliability (concurrent `stderr` drain, OS `fd 1` isolation, process-tree cleanup without multi-threaded `PR_SET_PDEATHSIG`, bounded MCP payload spooling), OpenSearch 3.0+ 512-byte `_id` & `unmapped_type`/no-`delete_all_pits()`/`flat_object` & polymorphic EVTX normalization, Windows `.bat`/`.cmd` BatBadBut (`CVE-2024-24576`) + scrubbed subprocess `env`, and `O_NOFOLLOW | O_NONBLOCK` + `S_ISREG` checks on untrusted files.
+- Checks: added +17 regression tests in `tools/test-gate.sh` and `tools/test-hooks.sh`.
+
 ## 0.39.0 — 2026-12-16
 - **First-class `uv` workspace / Python monorepo support, `.sh`/`.ps1` script review enforcement, expanded `G2` secret detection, and compact debt owner lists:**
   - `gate/packs/python.sh`, `gate/sdlc-gate.sh` (`run_at_base`), `gate/perf.sh` (`app_python`): support Python monorepos (such as `uv` workspaces with `packages/*`) where a single shared `.venv` and `uv.lock` live at the repository root rather than inside each sub-package directory — `G0` validates the root `.venv` and root `uv.lock` drift/CVE rules, `run_at_base()` links root `.venv` (with Windows NTFS junction fallback) into merge-base worktrees for `G4`/`G5`/`G5 PROOF`, and `sdlc perf` resolves the root `.venv` interpreter.

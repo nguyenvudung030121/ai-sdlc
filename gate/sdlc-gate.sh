@@ -283,7 +283,7 @@ added_lines() { # <repo path> → the lines the branch adds to it (every line of
 }
 Q="'"
 FOCUS_RE='(^|[^A-Za-z0-9_$.])((it|test|describe|context|suite)(\.(describe|serial|parallel|concurrent))*\.only|fit|fdescribe)[[:space:]]*\('
-SKIP_RE='(^|[^A-Za-z0-9_$.])((it|test|describe|context|suite)(\.(describe|serial|parallel|concurrent))*\.(skip|todo)[[:space:]]*\([[:space:]]*["`'"$Q"']|(xit|xtest|xdescribe|xcontext|pytest\.skip)[[:space:]]*\(|skip:[[:space:]]*(true|["'"$Q"']))|@(Ignore|Disabled|pytest\.mark\.skip|unittest\.skip)([^A-Za-z0-9_]|$)|XCTSkip'
+SKIP_RE='(^|[^A-Za-z0-9_$.])((it|test|describe|context|suite)(\.(describe|serial|parallel|concurrent))*\.(skip|todo)[[:space:]]*\([[:space:]]*["`'"$Q"']|(xit|xtest|xdescribe|xcontext|pytest\.(skip|xfail))[[:space:]]*\(|skip:[[:space:]]*(true|["'"$Q"']))|@(Ignore|Disabled|pytest\.mark\.(skip|xfail)|unittest\.skip)([^A-Za-z0-9_]|$)|XCTSkip'
 TESTS=""; TTAG=""
 for app in ${SDLC_APPS:-}; do
   for k in TEST_RE INT_RE E2E_RE; do

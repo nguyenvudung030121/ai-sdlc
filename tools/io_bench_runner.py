@@ -139,6 +139,12 @@ def main(argv=None) -> int:
                     scen_data = json.load(fh)
             except Exception:
                 scen_data = {}
+        elif rc == 0:
+            sys.stderr.write(
+                f"io_bench_runner: scenario '{args.scenario}' exited 0 without writing --summary-export "
+                "(check that the script implements the CLI contract from templates/perf/io.py)\n"
+            )
+            return 2
 
         if stats["peak_rss_bytes"] == 0 and ru_after > 0:
             # macOS ru_maxrss is in bytes; Linux ru_maxrss is in KiB.

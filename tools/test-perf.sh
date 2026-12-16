@@ -132,4 +132,14 @@ first_io_json="$(ls ai-sdlc/perf/ingest/runs/*-o1-1m-1.json | head -1)"
 out="$(S summary "$first_io_json")"; ec=$?
 check "summary: auto-detects and prints Data/IO JSON summary" 0 'scale 1m .*memory peak RSS 40\.0 MB' "$ec" "$(printf '%s' "$out" | tr '\n' ' ')"
 
+# 0.38.2: summary sorts scales numerically by bytes (2m before 15m before 30m, not lexical 15m < 2m) and runner rejects missing --summary-export
+printf '{"kind":"io","scale":"15m","scale_bytes":15728640,"wall_ms":10,"mb_per_s":1500,"rows_per_s":1000,"peak_rss_mb":50,"thresholds":{}}\n' > "$T/s_15m.json"
+printf '{"kind":"io","scale":"2m","scale_bytes":2097152,"wall_ms":2,"mb_per_s":1000,"rows_per_s":1000,"peak_rss_mb":20,"thresholds":{}}\n' > "$T/s_2m.json"
+printf '{"kind":"io","scale":"30m","scale_bytes":31457280,"wall_ms":30,"mb_per_s":1000,"rows_per_s":1000,"peak_rss_mb":120,"thresholds":{}}\n' > "$T/s_30m.json"
+out="$(S summary "$T/s_15m.json" "$T/s_2m.json" "$T/s_30m.json")"; ec=$?
+check "summary io: sorts scales numerically (2m -> 15m -> 30m) and detects O(N) over 15.0x input" 0 'scale 2m .*scale 15m .*scale 30m .*crossed — O\(N\) memory growth: 6\.00x .* over 15\.0x input' "$ec" "$(printf '%s' "$out" | tr '\n' ' ')"
+printf 'print("noop")\n' > ai-sdlc/perf/ingest/noop_bad.py
+out="$(S run ingest noop_bad --repeat 1 --scale 1m)"; ec=$?
+check "run io: exits 2 when scenario exits 0 without writing --summary-export" 2 'exited 0 without writing --summary-export' "$ec" "$out"
+
 exit $rc

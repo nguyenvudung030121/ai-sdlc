@@ -222,6 +222,8 @@ for sc in order:
         "crossed": crossed,
     }
 
+order.sort(key=lambda sc: (stats_by_scale[sc]["bytes"], sc))
+
 ladder_note = ""
 ladder_crossed = False
 if len(order) >= 2:

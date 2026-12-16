@@ -28,7 +28,14 @@ the night: a plan good enough that the agent never needs the user.
    will leave that part out and log it). e2e needs running servers: unless `SDLC_E2E_START=agent`, say what the user must start before sleeping.
 5. A task the night is wrong for (no recommended option for its main decision, a result judged by eye, a risky migration): say so and leave
    it out of the plan.
-6. Write the sections (template: one `## <ID> <title>` per task with Branch, Level, Goal, Acceptance, Plan, Decided before the night,
+6. **Pick model, CLI, and memory cap per task** so overnight runs do not exhaust tokens or OOM the VM (applies across Claude Code, Gemini CLI, and Antigravity planning):
+   - **Model routing (`- Model:` / `- CLI:`):**
+     - Standard feature/mapper/parser/bulk/test work (>80% of tasks) → `sonnet` (Claude) or `gemini-2.5-flash` / default (Gemini).
+     - Complex streaming/concurrency architecture, subtle cross-OS bugs, or multi-module refactors → `opus` (Claude) or `gemini-2.5-pro` (Gemini).
+     - Large log/profiler digestion stays on `haiku` via `ai-sdlc:scout`.
+   - **Limits (`- Budget:`, `- Turns:`, `- Minutes:`):** tighten limits for small tasks so a stuck loop cannot burn the night cap.
+   - **Memory cap (`- Memory: <MiB>` or `SDLC_NIGHT_MAX_MEM_MB`):** set a hard RAM ceiling for data/I/O tasks (`sdlc memcap check` shows whether the host uses Linux cgroup v2 `systemd-run`, Windows Job Objects, or advisory mode on macOS). An OOM task exits `137`, is recorded as `stopped (oom-exceeded)`, keeps its WIP commit, and lets the night continue to the next task.
+7. Write the sections (template: one `## <ID> <title>` per task with Branch, Level, optional CLI/Model/Budget/Turns/Minutes/Memory, Goal, Acceptance, Plan, Decided before the night,
    Not to touch), show the whole plan, and ask the user to approve it. On yes: `bash ai-sdlc/bin/sdlc night approve` (a yes/no prompt; logged).
    Any later edit needs a new approve.
 

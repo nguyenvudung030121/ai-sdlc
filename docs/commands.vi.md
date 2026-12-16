@@ -139,7 +139,8 @@ Chỉ `run` được agent tự dùng. Các lệnh còn lại chỉ chạy khi b
 | `night start` | Kiểm tra rồi chạy nền. Vẫn chạy sau khi đóng chat | Bạn, hoặc Agent khi bạn bảo |
 | `night run` | Chính lượt chạy, ở foreground (lệnh `start` gọi lệnh này) | — |
 | `night status` / `night stop [--now]` | Đang chạy task nào / dừng sau task hiện tại (`--now`: dừng luôn) | Bạn |
-| `night report` | Báo cáo của lần chạy gần nhất | Bạn, hoặc `/ai-sdlc:night morning` |
+| `night report` | Báo cáo của lần chạy gần nhất (gồm cả model/CLI đã chạy từng task, trạng thái `oom-exceeded` nếu chạm trần RAM) | Bạn, hoặc `/ai-sdlc:night morning` |
+| `memcap check \| <MB> [--timeout <s\>] [--strict] -- <lệnh>` | Bọc lệnh trong giới hạn RAM vật lý cấp hệ điều hành (Linux cgroup v2 `systemd-run --user --scope`, Windows Win32 Job Objects + IOCP `tools/run_capped_win.py`, macOS advisory); `check` báo backend và cảnh báo WSL2 `OOMPolicy=stop` | Agent (`night`), Bạn |
 
 ## 3. Công cụ ngoài sdlc: `ai-sdlc-sync` (hai tài khoản Claude)
 

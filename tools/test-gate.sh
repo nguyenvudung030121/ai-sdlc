@@ -1811,4 +1811,54 @@ out="$(bash "$CORE/bin/sdlc" review tier 2>&1)"; ec=$?
 check "review tier allows self-review for small non-security helper .sh script" 0 '^self — 2 changed source line' "$ec" "$out"
 rm -f helper_util.sh
 
+# ── Python G0 runtime version & filelock/py7zr CVEs + G1 pytest xfail (0.40.0) ──
+# 1. G0 blocks CPython 3.14.0-3.14.4 Incremental GC bug and accepts 3.14.5
+cp .venv/bin/python .venv/bin/python.bak
+printf '#!/bin/sh\necho "Python 3.14.2"\n' > .venv/bin/python && chmod +x .venv/bin/python
+out="$(bash "$CORE/gate/sdlc-gate.sh" --fast --no-cache 2>&1)"; ec=$?
+check "G0 python blocks CPython 3.14.2 Incremental GC bug" 1 'G0 \(py\): \.venv uses CPython 3\.14\.2.*Incremental GC bug' "$ec" "$out"
+printf '#!/bin/sh\necho "Python 3.14.5"\n' > .venv/bin/python && chmod +x .venv/bin/python
+printf 'note\n' > README.md
+out="$(bash "$CORE/gate/sdlc-gate.sh" --fast --no-cache 2>&1)"; ec=$?
+check "G0 python accepts CPython 3.14.5" 0 'G0 \(py\): Python environment ready' "$ec" "$out"
+# 2. G0 blocks .venv Python below pyproject.toml requires-python
+cp pyproject.toml pyproject.v40bak
+sed -i.bak 's/^version = "0\.1\.0"/version = "0.1.0"\nrequires-python = ">=3.11"/' pyproject.toml && rm -f pyproject.toml.bak
+printf '#!/bin/sh\necho "Python 3.9.6"\n' > .venv/bin/python && chmod +x .venv/bin/python
+out="$(bash "$CORE/gate/sdlc-gate.sh" --fast --no-cache 2>&1)"; ec=$?
+check "G0 python blocks .venv Python 3.9.6 when requires-python is >=3.11" 1 "G0 \(py\): \.venv uses Python 3\.9\.6, which does not satisfy requires-python '>=3\.11'" "$ec" "$out"
+printf '#!/bin/sh\necho "Python 3.12.7"\n' > .venv/bin/python && chmod +x .venv/bin/python
+out="$(bash "$CORE/gate/sdlc-gate.sh" --fast --no-cache 2>&1)"; ec=$?
+check "G0 python accepts .venv Python 3.12.7 for requires-python >=3.11" 0 'G0 \(py\): Python environment ready' "$ec" "$out"
+mv pyproject.v40bak pyproject.toml
+mv .venv/bin/python.bak .venv/bin/python
+# 3. G0 blocks vulnerable filelock (<3.20.3 and 3.22.0..4.2.0) and py7zr (<=1.1.2)
+cp uv.lock uv.lock.v40bak
+printf '\n[[package]]\nname = "filelock"\nversion = "3.20.0"\n' >> uv.lock
+out="$(bash "$CORE/gate/sdlc-gate.sh" --fast --no-cache 2>&1)"; ec=$?
+check "G0 python blocks filelock < 3.20.3 (CVE-2025-68146)" 1 'G0 \(py\): filelock==3\.20\.0 < 3\.20\.3 \(CVE-2025-68146' "$ec" "$out"
+cp uv.lock.v40bak uv.lock
+printf '\n[[package]]\nname = "filelock"\nversion = "3.22.0"\n' >> uv.lock
+out="$(bash "$CORE/gate/sdlc-gate.sh" --fast --no-cache 2>&1)"; ec=$?
+check "G0 python blocks filelock 3.22.0..4.2.0 (GHSA-fq56-3cx3-fjxp)" 1 'G0 \(py\): filelock==3\.22\.0 in 3\.22\.0\.\.4\.2\.0 \(GHSA-fq56-3cx3-fjxp' "$ec" "$out"
+cp uv.lock.v40bak uv.lock
+printf '\n[[package]]\nname = "filelock"\nversion = "4.2.1"\n\n[[package]]\nname = "py7zr"\nversion = "1.1.3"\n' >> uv.lock
+out="$(bash "$CORE/gate/sdlc-gate.sh" --fast --no-cache 2>&1)"; ec=$?
+check "G0 python accepts patched filelock 4.2.1 and py7zr 1.1.3" 0 'G0 \(py\): Python environment ready' "$ec" "$out"
+cp uv.lock.v40bak uv.lock
+printf '\n[[package]]\nname = "py7zr"\nversion = "1.1.2"\n' >> uv.lock
+out="$(bash "$CORE/gate/sdlc-gate.sh" --fast --no-cache 2>&1)"; ec=$?
+check "G0 python blocks py7zr <= 1.1.2 (CVE-2026-23879/55195/55206)" 1 'G0 \(py\): py7zr==1\.1\.2 < 1\.1\.3 \(CVE-2026-23879' "$ec" "$out"
+mv uv.lock.v40bak uv.lock
+rm -f README.md
+# 4. G1 warns on newly added @pytest.mark.xfail and pytest.xfail()
+printf '\n@pytest.mark.xfail(reason="hiding fail")\ndef test_hidden_fail():\n    assert False\n' >> tests/test_parser.py
+out="$(bash "$CORE/gate/sdlc-gate.sh" --fast --no-cache 2>&1)"; ec=$?
+check "G1 warns on newly added @pytest.mark.xfail in changed test file" 0 'WARN \] G1: test\(s\) skipped by this change.*@pytest\.mark\.xfail' "$ec" "$(printf '%s' "$out" | tr '\n' ' ')"
+git checkout -- tests/test_parser.py
+printf '\ndef test_inline_xfail():\n    pytest.xfail("later")\n' >> tests/test_parser.py
+out="$(bash "$CORE/gate/sdlc-gate.sh" --fast --no-cache 2>&1)"; ec=$?
+check "G1 warns on newly added pytest.xfail() in changed test file" 0 'WARN \] G1: test\(s\) skipped by this change.*pytest\.xfail' "$ec" "$(printf '%s' "$out" | tr '\n' ' ')"
+git checkout -- tests/test_parser.py
+
 exit $rc

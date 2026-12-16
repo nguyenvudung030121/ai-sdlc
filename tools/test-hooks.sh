@@ -564,4 +564,20 @@ has "post-edit-lint reports APP_<id>_FORMAT failures right after Edit" "$out" "f
 mv "$T/c-cfg.bak" "$C/ai-sdlc/sdlc.config.sh"
 rm -f "$C/src/fmt_probe.py"
 
+# 0.40.0: snapshot update flags ask interactively, deny during unattended night runs, and do not false-positive in commit messages/grep
+out="$(ev "$C" PreToolUse '{"tool_name":"Bash","tool_input":{"command":"uv run pytest --snapshot-update tests/"}}' | bash "$H/guard-bash.sh")"
+has "guard-bash asks before pytest --snapshot-update interactively" "$out" '"permissionDecision": "ask"' "Updating test snapshots"
+out="$(ev "$C" PreToolUse '{"tool_name":"Bash","tool_input":{"command":"npx playwright test --update-snapshots"}}' | bash "$H/guard-bash.sh")"
+has "guard-bash asks before playwright --update-snapshots interactively" "$out" '"permissionDecision": "ask"' "Updating test snapshots"
+out="$(ev "$C" PreToolUse '{"tool_name":"Bash","tool_input":{"command":"npx jest --updateSnapshot"}}' | bash "$H/guard-bash.sh")"
+has "guard-bash asks before jest --updateSnapshot interactively" "$out" '"permissionDecision": "ask"' "Updating test snapshots"
+out="$(ev "$C" PreToolUse '{"tool_name":"Bash","tool_input":{"command":"bash -c \"pytest --snapshot-update\""}}' | SDLC_NIGHT=1 bash "$H/guard-bash.sh")"
+has "guard-bash denies snapshot-update inside subshell during SDLC_NIGHT=1" "$out" '"permissionDecision": "deny"' "Night run: updating test snapshots"
+out="$(ev "$C" PreToolUse '{"tool_name":"Bash","tool_input":{"command":"uv run pytest --snapshot-update"}}' | SDLC_NIGHT=1 bash "$H/guard-bash.sh")"
+has "guard-bash denies pytest --snapshot-update during SDLC_NIGHT=1" "$out" '"permissionDecision": "deny"' "Night run: updating test snapshots"
+out="$(ev "$C" PreToolUse '{"tool_name":"Bash","tool_input":{"command":"git commit -m \"guard: block --snapshot-update in night runs\""}}' | SDLC_NIGHT=1 bash "$H/guard-bash.sh")"
+[ -z "$out" ] && echo "PASS  guard-bash allows quoted --snapshot-update inside git commit message" || { echo "FAIL  guard-bash false-positived on git commit message: $out"; rc=1; }
+out="$(ev "$C" PreToolUse '{"tool_name":"Bash","tool_input":{"command":"grep --snapshot-update hooks/scripts/guard-bash.sh"}}' | SDLC_NIGHT=1 bash "$H/guard-bash.sh")"
+[ -z "$out" ] && echo "PASS  guard-bash allows viewer-only grep for --snapshot-update" || { echo "FAIL  guard-bash false-positived on grep: $out"; rc=1; }
+
 exit $rc

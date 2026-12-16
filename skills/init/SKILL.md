@@ -18,8 +18,8 @@ every step below run inside it (`cd <repo> && …`) — each gets its own `ai-sd
 3. **Write the adapter** from `../../templates/project/` (next to this skill's plugin root; `${CLAUDE_SKILL_DIR}/../../templates/project/` when set):
    - `ai-sdlc/sdlc.config.sh` — `SDLC_CORE` = a stable checkout of this repo: the user's local clone if they develop the core,
      else `~/.claude/plugins/marketplaces/ai-sdlc-custom` or `~/.gemini/config/plugins/ai-sdlc` (never the versioned `plugins/cache/...` path — it changes on update),
-     one `APP_<id>_*` block per detected app with commands taken from the project's real scripts. **Never** put an
-     auto-fixing lint script in `LINT` — call the linter directly on `{files}` (for Python: `uv run ruff check {files}`, never `--fix` or `--unsafe-fixes`). Give every app with a jest, vitest, flutter or pytest suite a
+     one `APP_<id>_*` block per detected app (skip `scripts-only` and `docs-only` folders) with commands taken from the project's real scripts. **Never** put an
+     auto-fixing lint script in `LINT` or `FORMAT` — call the linter directly on `{files}` (for Python: `uv run ruff check {files}` or `.venv/bin/ruff check {files}`, never `--fix` or `--unsafe-fixes`; if CI also runs `ruff format --check`, set `FORMAT='... ruff format --check {files}'` separately instead of chaining `&&` in `LINT`). Give every app with a jest, vitest, flutter or pytest suite a
      `TEST_SCOPED` (the tests related to the change; examples in the template) and a `TEST_ALL_RE` for its dependency and test-config files;
      `TEST` stays the whole suite. For Python apps, set `PACKS="python"`, `TYPECHECK='uv run ty check --python-platform all'` (or `basedpyright`/`mypy`), `TEST_PARSER='pytest'`, and `TEST_RE='(^|/)(test_[^/]+|[^/]+_test)\.py$'`. When `TEST` is an npm script, set `TEST_FILES='npm test -- {tests}'`. G12 times changed test files by itself
      for vitest, jest, pytest, Flutter and Gradle (`TEST_SLOW_MS`, default 300 ms per test); another runner (iOS/XCTest…) only with a `TEST_TIMED` and its

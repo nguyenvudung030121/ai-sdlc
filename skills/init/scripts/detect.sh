@@ -20,6 +20,16 @@ py_has() { # <dir> <pkg-or-tool> — case-insensitive match in pyproject.toml or
   done
   return 1
 }
+py_docs_only() { # <dir> — true when requirements.txt (with no pyproject.toml) only declares docs-builder packages (mkdocs, sphinx, ...)
+  local d="$1" pkgs
+  has "$d/pyproject.toml" && return 1
+  has "$d/requirements.txt" || return 1
+  sed 's/#.*//' "$d/requirements.txt" 2>/dev/null | grep -qiE '^[[:space:]]*-(r|c|e)[[:space:]]' && return 1
+  pkgs="$(sed 's/#.*//' "$d/requirements.txt" 2>/dev/null | tr -d '\r' | awk 'NF && $1 !~ /^-/ { sub(/[[:space:]]*([=<>!~;@]|\[).*$/, ""); if (NF) print }')"
+  [ -n "$pkgs" ] || return 1
+  printf '%s\n' "$pkgs" | grep -qiEv '^(mkdocs(-[a-z0-9_.-]+)?|sphinx(-[a-z0-9_.-]+)?|sphinx_[a-z0-9_.-]+|pdoc3?|myst-parser|furo|pydata-sphinx-theme|readthedocs-sphinx-ext|pymdown-extensions|mike|mkdocstrings(-[a-z0-9_.-]+)?|griffe|docutils|pygments|jupyter-book)$' && return 1
+  return 0
+}
 
 FLUTTER_DIRS=""
 CANDIDATES="$(find . -maxdepth 3 \( -name node_modules -o -name .git -o -name build -o -name Pods -o -name .dart_tool -o -name ai-sdlc -o -name .venv -o -name venv -o -name __pycache__ -o -name .mypy_cache -o -name .ruff_cache -o -name .pytest_cache \) -prune -o \
@@ -67,10 +77,15 @@ while IFS= read -r f; do
       proj="$(ls -d "$d"/*.xcodeproj 2>/dev/null | head -1)"; [ -n "$proj" ] && info="$info project:$(basename "$proj")"
       echo "app: $d $info" ;;
     */pyproject.toml|*/requirements.txt)
-      SEEN="$SEEN $d"; info="kind=python"
+      SEEN="$SEEN $d"
+      if py_docs_only "$d"; then
+        echo "app: $d kind=docs-only(not an app?)"
+        continue
+      fi
+      info="kind=python"
       if has "$d/uv.lock" || grep -qsE '^\[tool\.uv' "$d/pyproject.toml"; then info="$info pkg:uv"
       elif has "$d/poetry.lock" || grep -qsE '^\[tool\.poetry' "$d/pyproject.toml"; then info="$info pkg:poetry"
-      elif has "$d/requirements.txt"; then info="$info pkg:pip"; fi
+      elif has "$d/requirements.txt" || has "$d/pyproject.toml"; then info="$info pkg:pip"; fi
       has "$d/.venv" && info="$info venv:.venv"
       for t in pytest pytest-memray pytest-benchmark pytest-asyncio pytest-xdist; do py_has "$d" "$t" && info="$info test:$t"; done
       if py_has "$d" ruff || has "$d/ruff.toml" || has "$d/.ruff.toml"; then info="$info lint:ruff"; fi

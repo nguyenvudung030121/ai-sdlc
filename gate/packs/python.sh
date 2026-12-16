@@ -182,7 +182,8 @@ pack_python_env() { # <app> <dir>
   if [ "$has_venv" = 0 ]; then
     if [ -f "$dir/uv.lock" ]; then bad "G0 ($app): .venv missing ⇒ cd $dir && uv sync --locked"
     elif [ -f "$dir/poetry.lock" ]; then bad "G0 ($app): virtualenv missing ⇒ cd $dir && poetry install"
-    else bad "G0 ($app): .venv missing ⇒ cd $dir && uv sync (or python -m venv .venv && pip install -r requirements.txt)"; fi
+    elif [ -f "$dir/pyproject.toml" ]; then bad "G0 ($app): .venv missing ⇒ cd $dir && uv sync (or python3 -m venv .venv && .venv/bin/pip install -e '.[dev]')"
+    else bad "G0 ($app): .venv missing ⇒ cd $dir && python3 -m venv .venv && .venv/bin/pip install -r requirements.txt"; fi
     return 1
   fi
 

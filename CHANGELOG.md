@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.37.0 — 2026-12-16
+- **Python & DFIR/MCP project parity** (validated against real multi-VM Hatchling/pytest/Ruff/OpenSearch Python codebases across Claude Code, Antigravity IDE, and Gemini CLI):
+  - `skills/init/scripts/detect.sh`: classifies docs-only `requirements.txt` directories (e.g. `docs/requirements.txt` declaring only `mkdocs*`/`sphinx*` packages without `pyproject.toml`) as `kind=docs-only(not an app?)` instead of a false-positive Python app, and marks non-uv/non-poetry `pyproject.toml` projects (Hatchling/setuptools) as `pkg:pip`.
+  - `gate/sdlc-gate.sh` (`G3`): added optional `APP_<id>_FORMAT` (e.g. `ruff format --check {files}`, `prettier --check {files}`) running independently of `LINT` so merge-base lint comparison stays intact, recognized `Would reformat:` / `would reformat` in `lint_err_count()`, guarded compound `&&`/`;` commands from broken auto-derived stdin lint, and displayed `FORMAT` in `sdlc doctor`.
+  - `gate/sdlc-gate.sh` (`tests_for`), `gate/speed.sh`, `gate/upgrade.sh`, `gate/packs/python.sh`: extended Python scoped test discovery to match behavioral `test_<stem>_*.py` files (not only `test_<stem>.py`), preserved `.venv/bin/python -m pytest` and Windows `.venv/Scripts/python.exe -m pytest` launchers in `TEST_SCOPED`/`G12`, and refined the `G0` missing-`.venv` hint for `pyproject.toml` repos without `uv.lock` (`pip install -e '.[dev]'`).
+  - `bin/sdlc` & `skills/run/checklists/security.md`: extended `SECURITY_RE_DEFAULT` (`passphrase`, `credential`, `signing`, `sandbox`, and Python `keys`/`ledger`/`controls`/`approve`/`reject`/`execute` modules) and added subprocess (`shell=False`, flag/metacharacter validation), canonical symlink path checking, signed decision ledger / lock integrity, and MCP HITL/adversarial-evidence rules.
+- Docs & templates: updated `templates/project/sdlc.config.sh` and `skills/init/SKILL.md`.
+- Checks: extended `tools/test-gate.sh` (+20 tests covering `docs-only` detection, `G3 FORMAT`, `tests_for` prefix matching, `python -m pytest` launcher extraction, DFIR/crypto security routing, and checklist rules).
+
 ## 0.36.0 — 2026-12-16
 - **Large-File Disk I/O & `O(1)` Memory Scale-Ladder Benchmark mode in `/ai-sdlc:perf` (`kind=io`)** — works identically across Claude Code, Antigravity IDE (`/sdlc-perf`), and Gemini CLI with no `k6` or HTTP server required:
   - Extended `gate/perf.sh` (`detect`, `check`, `new`, `run`, `summary`): detects Python apps (`stacks=data-io`, `checklists=python-data-io opensearch-ecs`), runs `perf check` without `k6`/`PERF_URL` for `kind=io`, scaffolds `templates/perf/io_module.md` and `templates/perf/io.py` (including Linux rootless `os.posix_fadvise(..., POSIX_FADV_DONTNEED)` cold-cache eviction and synthetic generator contract), and adds `skills/perf/references/data-io.md`.

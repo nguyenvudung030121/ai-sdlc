@@ -106,15 +106,16 @@ for p in "$CORE"/gate/packs/*.sh; do . "$p"; done   # shellcheck source=/dev/nul
 
 lint_err_count() { # stdin = linter output → number of errors. Formats: eslint summary "✖ N problems (E errors…", else error rows of
   # eslint stylish "  line:col  error", compiler style "path:line[:col]: error: …" (SwiftLint, swiftc, clang, gcc; "<nopath>:" from stdin),
-  # ruff concise "path:line:col: F401 …" / "invalid-syntax: …" / "error[CODE] …", and dart/flutter analyze "  error • …".
+  # ruff concise "path:line:col: F401 …" / "invalid-syntax: …" / "error[CODE] …", ruff/black format check "Would reformat: …", and dart/flutter analyze "  error • …".
   # 0 = none of these seen — G3 never reads that as clean when the linter failed.
   local t e; t="$(strip_ansi)"
   e="$(printf '%s\n' "$t" | grep -oE '✖ [0-9]+ problems? \([0-9]+ errors?' | tail -1 | grep -oE '\([0-9]+' | tr -d '(')"
-  [ -z "$e" ] && e="$(printf '%s\n' "$t" | grep -cE '^[[:space:]]+[0-9]+:[0-9]+[[:space:]]+error|:[0-9]+(:[0-9]+)?:[[:space:]]*((fatal )?error(\[[^]]+\])?[: ]|invalid-syntax:|[A-Z]+[0-9]+[[:space:]])|^[[:space:]]*error[[:space:]]+•' || true)"
+  [ -z "$e" ] && e="$(printf '%s\n' "$t" | grep -cE '^[[:space:]]+[0-9]+:[0-9]+[[:space:]]+error|:[0-9]+(:[0-9]+)?:[[:space:]]*((fatal )?error(\[[^]]+\])?[: ]|invalid-syntax:|[A-Z]+[0-9]+[[:space:]])|^[[:space:]]*error[[:space:]]+•|^Would reformat:[[:space:]]|^would reformat[[:space:]]' || true)"
   printf '%s' "${e:-0}"
 }
 lint_stdin_cmd() { # <app> <lint cmd> → the command that lints one file read from stdin ({file} = its path), for comparing with the merge base
   local c r; c="$(appvar "$1" LINT_STDIN)"; [ -n "$c" ] && { printf '%s' "$c"; return; }
+  case "$2" in *"&&"*|*";"*|*"||"*) return ;; esac
   case "$2" in
     *eslint*) printf '%s' 'npx eslint --stdin --stdin-filename {file}' ;;
     *swiftlint*"{files}"*) printf '%s' "${2//\{files\}/--use-stdin}" ;;   # same binary and options; .swiftlint.yml is read from the app dir
@@ -399,37 +400,60 @@ else
 hdr "G3 LINT — changed files must be lint-clean (never a --fix script)"
 G3_RAN=0
 for app in ${SDLC_APPS:-}; do
-  cmd="$(appvar "$app" LINT)"; [ -z "$cmd" ] && continue
+  cmd="$(appvar "$app" LINT)"
+  fcmd="$(appvar "$app" FORMAT)"
+  [ -z "$cmd" ] && [ -z "$fcmd" ] && continue
   LF="$(files_in "$app" "$(appvar "$app" SRC_RE)")"; [ -z "$LF" ] && continue
-  case "$cmd" in
-    *"{files}"*) REL="$(printf '%s\n' "$LF" | rel_to_app "$app" | tr '\n' ' ')"; run="${cmd//\{files\}/$REL}" ;;
-    *) [ "$MODE" = "--fast" ] && { skip "G3 ($app): whole-project lint skipped in --fast"; continue; }; run="$cmd" ;;
-  esac
-  G3_RAN=1; LOG="/tmp/sdlc-g3-$app.log"
-  if (cd "$(app_dir "$app")" && eval "$run" >"$LOG" 2>&1); then ok "G3 ($app): $(printf '%s\n' "$LF" | grep -c .) file(s) lint-clean"
-  else
-    # Lint errors exist. Fail only for errors this change ADDED: compare each changed file with its version at the merge base.
-    # A file that did not exist at the base must be clean. No stdin linter configured / no merge base ⇒ the old strict rule.
-    stdin_cmd="$(lint_stdin_cmd "$app" "$cmd")"
-    NEWERR=""; OLDERR=""; ADIR="$(app_dir "$app")"
-    if [ -n "$stdin_cmd" ] && [ -n "$MERGE_BASE" ] && case "$cmd" in *"{files}"*) true ;; *) false ;; esac; then
-      while IFS= read -r rf; do
-        [ -z "$rf" ] && continue
-        arel="$(printf '%s\n' "$rf" | rel_to_app "$app")"
-        out_cur="$( (cd "$ADIR" && eval "${cmd//\{files\}/$arel}") 2>&1 )"; rc_cur=$?; ec="$(printf '%s' "$out_cur" | lint_err_count)"
-        if [ "$ec" -eq 0 ]; then
-          # exit 0: this file is clean. Failing with no error line G3 can count: an output it cannot read — unknown, so it fails.
-          [ "$rc_cur" = 0 ] || NEWERR="${NEWERR} ${rf}(linter exited ${rc_cur} but printed no error line G3 can count — use a format listed at lint_err_count, or make it exit 0 on warnings)"
-          continue
-        fi
-        if git cat-file -e "$MERGE_BASE:$rf" 2>/dev/null; then
-          out_base="$(git show "$MERGE_BASE:$rf" | (cd "$ADIR" && eval "${stdin_cmd//\{file\}/$arel}") 2>&1 )"; eb="$(printf '%s' "$out_base" | lint_err_count)"
-        else eb=0; fi
-        if [ "$ec" -gt "$eb" ]; then NEWERR="${NEWERR} ${rf}(${eb} -> ${ec} errors)"; else OLDERR="${OLDERR} ${rf}(${ec} errors)"; fi
-      done <<< "$LF"
-    else NEWERR="(cannot compare with the base: set APP_${app}_LINT_STDIN) see $LOG"; fi
-    if [ -n "$NEWERR" ]; then bad "G3 ($app): lint errors ADDED by this change:$NEWERR — $LOG"
-    else warn "G3 ($app): lint errors in changed files, none added by this change (already at the base):$OLDERR"; fi
+  if [ -n "$cmd" ]; then
+    run=""
+    case "$cmd" in
+      *"{files}"*) REL="$(printf '%s\n' "$LF" | rel_to_app "$app" | tr '\n' ' ')"; run="${cmd//\{files\}/$REL}" ;;
+      *) if [ "$MODE" = "--fast" ]; then skip "G3 ($app): whole-project lint skipped in --fast"; else run="$cmd"; fi ;;
+    esac
+    if [ -n "$run" ]; then
+      G3_RAN=1; LOG="/tmp/sdlc-g3-$app.log"
+      if (cd "$(app_dir "$app")" && eval "$run" >"$LOG" 2>&1); then ok "G3 ($app): $(printf '%s\n' "$LF" | grep -c .) file(s) lint-clean"
+      else
+        # Lint errors exist. Fail only for errors this change ADDED: compare each changed file with its version at the merge base.
+        # A file that did not exist at the base must be clean. No stdin linter configured / no merge base ⇒ the old strict rule.
+        stdin_cmd="$(lint_stdin_cmd "$app" "$cmd")"
+        NEWERR=""; OLDERR=""; ADIR="$(app_dir "$app")"
+        if [ -n "$stdin_cmd" ] && [ -n "$MERGE_BASE" ] && case "$cmd" in *"{files}"*) true ;; *) false ;; esac; then
+          while IFS= read -r rf; do
+            [ -z "$rf" ] && continue
+            arel="$(printf '%s\n' "$rf" | rel_to_app "$app")"
+            out_cur="$( (cd "$ADIR" && eval "${cmd//\{files\}/$arel}") 2>&1 )"; rc_cur=$?; ec="$(printf '%s' "$out_cur" | lint_err_count)"
+            if [ "$ec" -eq 0 ]; then
+              # exit 0: this file is clean. Failing with no error line G3 can count: an output it cannot read — unknown, so it fails.
+              [ "$rc_cur" = 0 ] || NEWERR="${NEWERR} ${rf}(linter exited ${rc_cur} but printed no error line G3 can count — use a format listed at lint_err_count, or make it exit 0 on warnings)"
+              continue
+            fi
+            if git cat-file -e "$MERGE_BASE:$rf" 2>/dev/null; then
+              out_base="$(git show "$MERGE_BASE:$rf" | (cd "$ADIR" && eval "${stdin_cmd//\{file\}/$arel}") 2>&1 )"; eb="$(printf '%s' "$out_base" | lint_err_count)"
+            else eb=0; fi
+            if [ "$ec" -gt "$eb" ]; then NEWERR="${NEWERR} ${rf}(${eb} -> ${ec} errors)"; else OLDERR="${OLDERR} ${rf}(${ec} errors)"; fi
+          done <<< "$LF"
+        else NEWERR="(cannot compare with the base: set APP_${app}_LINT_STDIN) see $LOG"; fi
+        if [ -n "$NEWERR" ]; then bad "G3 ($app): lint errors ADDED by this change:$NEWERR — $LOG"
+        else warn "G3 ($app): lint errors in changed files, none added by this change (already at the base):$OLDERR"; fi
+      fi
+    fi
+  fi
+  if [ -n "$fcmd" ]; then
+    frun=""
+    case "$fcmd" in
+      *"{files}"*) REL="$(printf '%s\n' "$LF" | rel_to_app "$app" | tr '\n' ' ')"; frun="${fcmd//\{files\}/$REL}" ;;
+      *) if [ "$MODE" = "--fast" ]; then skip "G3 format ($app): whole-project format check skipped in --fast"; else frun="$fcmd"; fi ;;
+    esac
+    if [ -n "$frun" ]; then
+      G3_RAN=1; FLOG="/tmp/sdlc-g3-fmt-$app.log"
+      if (cd "$(app_dir "$app")" && eval "$frun" >"$FLOG" 2>&1); then
+        ok "G3 format ($app): $(printf '%s\n' "$LF" | grep -c .) file(s) format-clean"
+      else
+        bad "G3 format ($app): formatting required in changed file(s) — $FLOG"
+        head -5 "$FLOG" | cut -c1-240 | sed 's/^/        ↳ /'
+      fi
+    fi
   fi
 done
 [ "$G3_RAN" = 0 ] && skip "G3: no lintable source files in the diff"
@@ -485,7 +509,7 @@ tests_for() { # <app> → app-relative test files for the change: changed test f
         [ -z "$t" ] && continue
         b="$(basename "$t")"
         for sfx in .spec. .test. _test. -test. Test. Tests.; do case "$b" in "$stem$sfx"*) printf '%s\n' "$t"; break ;; esac; done
-        case "$b" in "test_${stem}."*) printf '%s\n' "$t" ;; esac
+        case "$b" in "test_${stem}."*|"test_${stem}_"*) printf '%s\n' "$t" ;; esac
       done
     done
   } | grep -v '^$' | INT="$(appvar "$app" INT_RE)" awk 'ENVIRON["INT"] == "" || $0 !~ ENVIRON["INT"]' | sort -u | rel_to_app "$app"

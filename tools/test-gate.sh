@@ -1404,6 +1404,16 @@ if grep -q 'NEEDS_V2' $files 2>/dev/null && ! grep -q 'V2_IMPL' src/parser.py 2>
   echo "========================= 1 failed in 0.02s ========================="
   exit 1
 fi
+if grep -q 'EDGE_MARKER' $files 2>/dev/null && grep -q 'BREAK_EDGE' src/parser.py 2>/dev/null; then
+  echo "FAILED tests/test_parser_edge.py::test_edge - AssertionError: edge broken"
+  echo "========================= 1 failed in 0.02s ========================="
+  exit 1
+fi
+if grep -q 'PLURAL_MARKER' $files 2>/dev/null && grep -q 'BREAK_PLURAL' src/parser.py 2>/dev/null; then
+  echo "FAILED tests/test_parsers.py::test_plural - AssertionError: plural broken"
+  echo "========================= 1 failed in 0.02s ========================="
+  exit 1
+fi
 echo "========================= 2 passed in 0.03s ========================="
 exit 0
 EOF
@@ -1571,5 +1581,106 @@ check "doctor warns when vm.max_map_count < 262144 for OpenSearch projects" 0 'o
 printf '262144\n' > "$T/max_map_count_ok"
 out="$(SDLC_MAX_MAP_COUNT_FILE="$T/max_map_count_ok" bash "$CORE/bin/sdlc" doctor 2>&1)"; ec=$?
 check "doctor reports ok when vm.max_map_count >= 262144 for OpenSearch projects" 0 'opensearch: vm\.max_map_count=262144 \(ok\)' "$ec" "$out"
+
+# ── Valhuntir / Python parity (0.37.0): detect docs-only, G3 FORMAT, tests_for prefix, python -m pytest, DFIR security ──
+# 1. detect.sh classifies docs/requirements.txt (mkdocs/sphinx) as docs-only, real pip dir + hatchling pyproject as pkg:pip
+mkdir -p docs worker
+printf 'mkdocs>=1.6.1\nmkdocs-material>=9.7.7\n' > docs/requirements.txt
+printf 'requests>=2.31\n' > worker/requirements.txt
+mv uv.lock uv.lock.bak
+out="$(bash "$CORE/skills/init/scripts/detect.sh" 2>&1)"; ec=$?
+check "detect.sh marks docs/requirements.txt (mkdocs) as docs-only" 0 'app: docs kind=docs-only\(not an app\?\)' "$ec" "$out"
+check "detect.sh still detects real pip sub-app requirements.txt" 0 'app: worker kind=python pkg:pip' "$ec" "$out"
+check "detect.sh detects pyproject.toml without uv.lock as pkg:pip" 0 'app: \. kind=python pkg:pip' "$ec" "$out"
+# G0 missing .venv hint for pyproject.toml without uv.lock mentions pip install -e '.[dev]'
+mv .venv .venv.bak
+out="$(bash "$CORE/gate/sdlc-gate.sh" --fast --no-cache 2>&1)"; ec=$?
+check "G0 python hint for pyproject.toml without uv.lock mentions pip install -e" 1 "pip install -e '\.\[dev\]'" "$ec" "$out"
+mv .venv.bak .venv
+mv uv.lock.bak uv.lock
+rm -rf docs worker
+
+# 2. G3 FORMAT runs independently of LINT (keeps base-lint comparison intact) and catches unformatted files
+cat > fake_fmt.sh <<'EOF'
+#!/usr/bin/env bash
+bad=0
+for f in "$@"; do
+  case "$f" in -*) continue ;; esac
+  if grep -q 'NEEDS_FMT' "$f" 2>/dev/null; then
+    echo "Would reformat: $f"
+    bad=1
+  fi
+done
+exit "$bad"
+EOF
+chmod +x fake_fmt.sh
+cp ai-sdlc/sdlc.config.sh ai-sdlc/sdlc.config.bak
+echo "APP_py_FORMAT='bash fake_fmt.sh --check {files}'" >> ai-sdlc/sdlc.config.sh
+printf '# fmt clean touch\n' >> src/parser.py
+out="$(bash "$CORE/gate/sdlc-gate.sh" --fast --no-cache 2>&1)"; ec=$?
+check "G3 FORMAT passes on formatted file while LINT base-compare still warns" 0 'G3 format \(py\): 1 file\(s\) format-clean' "$ec" "$out"
+printf '# NEEDS_FMT\n' >> src/parser.py
+out="$(bash "$CORE/gate/sdlc-gate.sh" --fast --no-cache 2>&1)"; ec=$?
+check "G3 FORMAT fails on unformatted changed file with Would reformat output" 1 'G3 format \(py\): formatting required.*Would reformat: src/parser\.py' "$ec" "$(printf '%s' "$out" | tr '\n' ' ')"
+# doctor shows FORMAT field
+out="$(bash "$CORE/bin/sdlc" doctor 2>&1)"; ec=$?
+check "doctor displays APP_py_FORMAT" 0 'py[[:space:]]+FORMAT[[:space:]]+bash fake_fmt\.sh' "$ec" "$out"
+mv ai-sdlc/sdlc.config.bak ai-sdlc/sdlc.config.sh
+git checkout -- src/parser.py
+rm -f fake_fmt.sh
+
+# 3. tests_for() matches behavioral test_<stem>_*.py files (and ignores test_<stem>s.py) when ONLY src/parser.py changes
+cat > tests/test_parser_edge.py <<'EOF'
+def test_edge():
+    # EDGE_MARKER
+    assert True
+EOF
+cat > tests/test_parsers.py <<'EOF'
+def test_unrelated_plural():
+    # PLURAL_MARKER
+    assert True
+EOF
+cp ai-sdlc/sdlc.config.sh ai-sdlc/sdlc.config.bak
+sed -i.bak 's/^SDLC_BASE_BRANCH=main$/SDLC_BASE_BRANCH=feat\/py-pack/' ai-sdlc/sdlc.config.sh && rm -f ai-sdlc/sdlc.config.sh.bak
+git add tests/test_parser_edge.py tests/test_parsers.py fake_pytest.sh && git commit -qm "add prefix tests"
+git checkout -qb feat/py-prefix
+printf '# BREAK_EDGE\n' >> src/parser.py
+out="$(bash "$CORE/gate/sdlc-gate.sh" --full --no-cache 2>&1)"; ec=$?
+check "G5 scoped tests_for matches test_<stem>_*.py on source-only edit" 1 'G5 \(py.*1 failing test\(s\) ADDED.*test_parser_edge\.py > test_edge' "$ec" "$(printf '%s' "$out" | tr '\n' ' ')"
+git checkout -- src/parser.py
+printf '# BREAK_PLURAL\n' >> src/parser.py
+out="$(bash "$CORE/gate/sdlc-gate.sh" --full --no-cache 2>&1)"; ec=$?
+check "G5 scoped tests_for does not falsely match test_<stem>s.py" 0 'G5 \(py · related tests\): 2 passed' "$ec" "$out"
+git checkout -- src/parser.py
+git checkout -q feat/py-pack && git branch -qD feat/py-prefix
+mv ai-sdlc/sdlc.config.bak ai-sdlc/sdlc.config.sh
+
+# 4. upgrade.sh and speed.sh handle .venv/bin/python -m pytest and Windows .venv/Scripts/python.exe -m pytest
+cat > "$T/py-venv-mod.config.sh" <<'EOF'
+SDLC_APPS="py pywin"
+APP_py_DIR=.
+APP_py_TEST='.venv/bin/python -m pytest tests/ -v'
+APP_py_TEST_PARSER='pytest'
+APP_pywin_DIR=.
+APP_pywin_TEST='.venv/Scripts/python.exe -m pytest tests/'
+APP_pywin_TEST_PARSER='pytest'
+EOF
+out="$(SDLC_CONFIG="$T/py-venv-mod.config.sh" bash "$CORE/gate/upgrade.sh" 2>&1)"; ec=$?
+check "upgrade.sh preserves .venv/bin/python -m pytest launcher in TEST_SCOPED" 0 "APP_py_TEST_SCOPED='\.venv/bin/python -m pytest \{tests\}'" "$ec" "$out"
+check "upgrade.sh preserves .venv/Scripts/python.exe -m pytest launcher in TEST_SCOPED" 0 "APP_pywin_TEST_SCOPED='\.venv/Scripts/python\.exe -m pytest \{tests\}'" "$ec" "$out"
+check "upgrade.sh reports G12 timed command with .venv/bin/python -m pytest" 0 '\.venv/bin/python -m pytest -o addopts= -o junit_family=xunit1' "$ec" "$out"
+
+# 5. SECURITY_RE_DEFAULT catches DFIR/crypto/execution modules and security checklist has subprocess/MCP/ledger rules
+mkdir -p src/commands
+for sf in src/passphrase.py src/keys.py src/ledger.py src/ledger_verify.py src/credentials.py src/controls.py src/commands/approve.py src/commands/execute.py; do
+  printf 'x = 1\n' > "$sf"
+  out="$(bash "$CORE/bin/sdlc" review tier 2>&1)"; ec=$?
+  check "SECURITY_RE_DEFAULT routes $sf to gatekeeper" 3 "risky path: $sf \(SDLC_SECURITY_RE\)" "$ec" "$out"
+  rm -f "$sf"
+done
+rmdir src/commands 2>/dev/null || true
+out="$(bash "$CORE/bin/sdlc" checklist security 2>&1)"; ec=$?
+check "checklist security includes subprocess shell=False and signed ledger rules" 0 'shell=False' "$ec" "$out"
+check "checklist security includes signed decision ledger integrity rule" 0 'signed decision ledgers' "$ec" "$out"
 
 exit $rc

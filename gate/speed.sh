@@ -43,6 +43,7 @@ g12_timed_cmd() { # <app> → the command G12 runs: {files} (app-relative test f
         "poetry run pytest"*) launch="poetry run pytest" ;;
         "python3 -m pytest"*) launch="python3 -m pytest" ;;
         "python -m pytest"*) launch="python -m pytest" ;;
+        *"/python -m pytest"*|*"/python3 -m pytest"*|*"/python.exe -m pytest"*) launch="${t%%-m pytest*}-m pytest" ;;
         *"/pytest"|*"/pytest "*) launch="${t%%pytest*}pytest" ;;
       esac
       printf '%s' "$launch -o addopts= -o junit_family=xunit1 --junitxml={out}/junit.xml {files}"; return ;;

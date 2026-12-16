@@ -37,6 +37,12 @@ Untrusted data & archive ingestion — BLOCK if:
 - Reading untrusted Parquet files without bounding Thrift metadata (`thrift_string_size_limit`, `thrift_container_size_limit`) or schema nesting depth, or introducing banned/vulnerable parsers (`orjson` CVE-2026-120505/120506/111182, `pyarrow < 14.0.1` CVE-2023-47248).
 - Passing credentials, API keys, or tokens via `subprocess` CLI arguments (exposed in `/proc/<pid>/cmdline` and Windows process command lines) instead of environment variables, stdin, or `0600` temp files.
 
+Subprocess, MCP tool execution & cryptographic/audit integrity — BLOCK if:
+- Running external binaries or OS commands via `subprocess` with `shell=True`, or concatenating user/evidence/LLM arguments into a shell string instead of passing an argv list with `shell=False` and rejecting shell metacharacters, response-file syntax (`@file`), and dangerous exec/in-place flags (including combined short options such as `sed -i.bak` or `find -exec`).
+- Validating or modifying paths against protected case, evidence, audit, or control directories without resolving symlinks and canonical paths first (allowing path traversal or symlink overwrite of read-only/evidence files).
+- Writing or verifying signed decision ledgers, hash chains, approval state, or key material without holding the case/resource lock from load to save, breaking backward-compatible verification of earlier signed records, or leaking unwrapped private keys / passphrases into logs, backups, exports, or shared pending-review files.
+- Exposing an MCP tool that bypasses a human-in-the-loop approval gate, or returning untrusted evidence/artifact text to an LLM without provenance / untrusted-data boundaries.
+
 Flag:
 - New endpoint without a test proving the forbidden case is forbidden.
 - CORS widened, cookies without `HttpOnly`/`Secure`/`SameSite` where relevant.

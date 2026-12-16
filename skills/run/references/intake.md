@@ -19,6 +19,9 @@ A question here is cheaper than a rework after review.
 3. Label each component you will touch:
    - **Source-state:** NEW · UPDATE (exists, incomplete) · FIX (exists, wrong) · ENHANCE (non-functional) · REFACTOR · REMOVE · SKIP (already right). Every label except NEW needs `file:line`.
    - **Data-state** (if `SDLC_DATA_STATE=on`, see `ai-sdlc/data-state.md`): MOCK · REAL · PARTIAL (say which part is which) · UNKNOWN (audit first, update data-state.md in the same change).
+   - **Data / Search pipeline contract** (when touching large-file I/O, Parquet/Arrow/Polars/DuckDB, or OpenSearch/ECS): confirm (or read from `ai-sdlc/project.md` / `specs/`) before coding:
+     (1) max single file size & daily volume · (2) worker RAM ceiling · (3) target ECS version/subset & `dynamic` mapping policy ·
+     (4) deterministic `_id` & DLQ/retry contract (`indexed + dlq == total`) · (5) target OS/filesystems (Linux ext4/XFS vs Windows NTFS).
 4. Evidence rules (learned the hard way):
    - A call site proves an API call; a type import does not (`import type` is erased).
    - A wrapper module may hide the HTTP client — follow the call chain to the actual request.

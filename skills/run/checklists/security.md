@@ -31,6 +31,12 @@ Mobile — BLOCK if:
 - After logout or an account switch, the previous account's data stays reachable: cache, local DB, WebView storage, widgets, notifications, background jobs.
 - A token or personal data goes to logs, the clipboard, a notification preview, or storage that the OS backs up or another app can read.
 
+Untrusted data & archive ingestion — BLOCK if:
+- Calling `tar.extractall()`, `tar.extract()`, or `shutil.unpack_archive()` directly on untrusted archives — even with `filter="data"` (`CVE-2025-4517`, `CVE-2026-4360`, `CVE-2026-7774`, `CVE-2026-11940`): require a `safe_extract()` helper that resolves canonical paths under the target directory, rejects symlinks, hardlinks, special/device files, drive letters, UNC paths and `..` segments, and caps entry count plus total extracted bytes.
+- Guarding against Zip Bombs using only `ZipInfo.file_size` header metadata instead of counting actual decompressed bytes streamed from the reader and aborting when the byte budget is exceeded.
+- Reading untrusted Parquet files without bounding Thrift metadata (`thrift_string_size_limit`, `thrift_container_size_limit`) or schema nesting depth, or introducing banned/vulnerable parsers (`orjson` CVE-2026-120505/120506/111182, `pyarrow < 14.0.1` CVE-2023-47248).
+- Passing credentials, API keys, or tokens via `subprocess` CLI arguments (exposed in `/proc/<pid>/cmdline` and Windows process command lines) instead of environment variables, stdin, or `0600` temp files.
+
 Flag:
 - New endpoint without a test proving the forbidden case is forbidden.
 - CORS widened, cookies without `HttpOnly`/`Secure`/`SameSite` where relevant.

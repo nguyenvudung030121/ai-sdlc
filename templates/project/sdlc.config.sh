@@ -131,6 +131,9 @@ SDLC_SUITE_BUDGET=300            # seconds under which G5 runs the whole suite b
                                  # off: related tests unless TEST_ALL_RE / deletion / confirmed spec
 
 # ── review routing: "path-regex|checklist names" (core is always included) ─
+# Python data/search examples:
+#   \.py$|silent-failure python-data-io
+#   (opensearch|elastic|ecs|mapping|search|ingest).*\.py$|opensearch-ecs
 SDLC_CHECKLIST_MAP='
 \.(ts|tsx|js|py|dart|kt|swift)$|silent-failure
 '

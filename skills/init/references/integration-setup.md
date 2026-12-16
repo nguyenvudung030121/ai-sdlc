@@ -28,3 +28,29 @@ Add the project's own sensitive folders to `INT_REQUIRED_RE` (auth, permissions,
 
 ## 4. Verify
 `bash ai-sdlc/bin/sdlc testdb plan` lists the integration DB; `bash ai-sdlc/bin/sdlc gate --full` shows a G11 line for the app.
+
+## 5. Python + OpenSearch (ephemeral `testcontainers`)
+For Python data/search pipelines targeting OpenSearch, run real mapping, bulk/DLQ, and query integration tests in `G11` against an ephemeral container instead of mocking `OpenSearch`:
+- Install `testcontainers[opensearch]` (or `testcontainers`) as a dev dependency and import from **`testcontainers.community.opensearch`** (`testcontainers.opensearch` is deprecated):
+  ```python
+  from testcontainers.community.opensearch import OpenSearchContainer
+
+  with (
+      OpenSearchContainer(
+          image="opensearchproject/opensearch:3.1.0",
+          security_enabled=False,
+          initial_admin_password="Testing!#345",  # required on OpenSearch >= 2.12/3.x even with security disabled
+      )
+      .with_env("OPENSEARCH_JAVA_OPTS", "-Xms512m -Xmx512m")
+      .with_env("search.allow_expensive_queries", "false")
+  ) as container:
+      client = container.get_client(timeout=30, retry_on_timeout=True)
+  ```
+- Isolate indices per test/branch with a unique prefix, give Docker >= 2 GB RAM, and on Linux/WSL2 ensure `vm.max_map_count >= 262144` (`sudo sysctl -w vm.max_map_count=262144`; `sdlc doctor` checks this automatically).
+- Wire into `ai-sdlc/sdlc.config.sh` (keep unit tests excluding `-m integration` so `G5` stays fast):
+  ```bash
+  APP_py_TEST='uv run pytest -m "not integration"'
+  APP_py_INT='uv run pytest -m integration {tests}'
+  APP_py_INT_RE='(^|/)tests/integration/.*\.py$|\.int_test\.py$'
+  APP_py_INT_REQUIRED_RE='(ingest|bulk|mapping|ecs|opensearch|search|extract|archive).*\.py$'
+  ```

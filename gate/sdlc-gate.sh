@@ -933,6 +933,20 @@ else
   [ "$G10_ANY" = 0 ] && skip "G10: no app has e2e configured"
 fi
 
+# ── CHECKPOINTS (informational external / manual hand-off steps, SDLC_CHECKPOINTS) ──
+if [ "$MODE" = "--full" ] && [ -n "${SDLC_CHECKPOINTS:-}" ] && [ -n "${FILES:-}" ]; then
+  CP_HITS="$( ( set -- ; while IFS= read -r _cf; do [ -n "$_cf" ] && set -- "$@" "$_cf"; done <<< "$FILES"; bash "$CORE/bin/sdlc" checkpoints --stage VERIFY,HANDOFF --brief "$@" ) 2>/dev/null || true )"
+  if [ -n "$CP_HITS" ] && [ "$CP_HITS" != "none" ]; then
+    hdr "CHECKPOINTS — external / manual steps triggered by this diff (informational)"
+    while IFS='|' read -r _cst _ctitle _cguide; do
+      [ -n "$_ctitle" ] || continue
+      _ctitle="$(printf '%s' "$_ctitle" | sed 's/^ //; s/ $//')"
+      _cguide="$(printf '%s' "$_cguide" | sed 's/^ //; s/ $//')"
+      printf '[ NOTE ] %s (%s) ⇒ bash ai-sdlc/bin/sdlc checkpoints\n' "$_ctitle" "$_cguide"
+    done <<< "$CP_HITS"
+  fi
+fi
+
 # ── summary ────────────────────────────────────────────────────────────────────
 printf '\n── SUMMARY: ran %s · FAIL %s · WARN %s\n' "$RAN" "$FAILS" "$WARNS"
 if [ "$RESET_BASELINE" = 1 ] && [ -n "$CHANGED_BL" ]; then . "$CORE/gate/decisions.sh"; decision_log user "baseline reset (existing debt accepted):$CHANGED_BL"; fi   # shellcheck source=/dev/null

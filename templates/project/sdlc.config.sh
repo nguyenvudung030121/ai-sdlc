@@ -157,6 +157,13 @@ SDLC_CHECKLIST_MAP='
 # ── extra protections ───────────────────────────────────────────────────────
 SDLC_IMMUTABLE_GLOBS=""          # repo-relative globs; committed files matching them cannot be edited
 SDLC_SECRET_EXTRA_RE=""          # extra regex alternatives for G2
+# External / manual hand-off checkpoints: lines "<stage>|<path-regex>|<title>|<runbook-or-note>"
+# stages: INTAKE · VERIFY · HANDOFF · ANY (or comma-separated, e.g. VERIFY,HANDOFF). Scaffold a runbook: bash ai-sdlc/bin/sdlc checkpoints new <name>
+# Example (Valhuntir / external VM verification):
+#   SDLC_CHECKPOINTS='
+#   VERIFY,HANDOFF|(^|/)(client_setup|controls|ledger|keys|passphrase)\.py$|^setup-client-|vhir SIFT smoke test|ai-sdlc/checkpoints/vhir-smoke.md
+#   '
+SDLC_CHECKPOINTS=''
 # Bash denies: lines "dir|regex|reason" — dir is an app DIR or * (anywhere). The regex names what must not run (deploy\.sh|npm run deploy);
 # a command line that only shows text (cat, grep, git log …) is never denied by it, and a heredoc body is text unless code reads it.
 SDLC_DENY_BASH='

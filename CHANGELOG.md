@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.38.0 — 2026-12-16
+- **Zero-conflict coexistence with external / DFIR workspaces (such as Valhuntir / `vhir`) without touching them:**
+  - `hooks/scripts/lib.sh` + all hooks (`guard-read`, `guard-bash`, `guard-edit`, `session-start`, `stop-gate`, `post-*-lint`): when outside an `ai-sdlc` project (`SDLC_ACTIVE=0`) and inside a foreign DFIR/Valhuntir workspace (`CASE.yaml`, `evidence.json`, `FORENSIC_DISCIPLINE.md`, `.claude/hooks/forensic-audit.sh`, or `SDLC_FOREIGN_WORKSPACE=1`), all `ai-sdlc` hooks automatically stand down (`allow`/`done_empty`) so forensic evidence reads are never blocked. Inside an active `ai-sdlc` repo (`SDLC_ACTIVE=1`), secret guards remain enforced.
+  - `hooks/scripts/session-start.sh`, `bin/sdlc` (`doctor`, `preflight`): automatically detect when global Claude settings (`~/.claude/settings.json` / `$CLAUDE_CONFIG_DIR/settings.json`) carry Valhuntir/foreign hooks or sandbox (e.g. on a SIFT VM) and emit an actionable isolation hint (`CLAUDE_CONFIG_DIR=~/.claude-dev claude`).
+- **Control hardening & observability adopted from Valhuntir:**
+  - `templates/project/settings.local.json`: added 2-layer native Claude Code deny rules `Edit(ai-sdlc/baseline.env)` and `Edit(ai-sdlc/.state/**)` (Claude Code's `Edit(...)` covers both Edit and Write).
+  - `gate/testdb.sh`: switched `.env.e2e` / `.env.int` creation to atomic `umask 077` temp file + rename (no world-readable window before `chmod 600`).
+  - `bin/sdlc` (`doctor`): added `controls:` drift self-check (`SDLC_HOOKS`, `.claude/settings.local.json` deny rules, global settings conflicts, configured checkpoints count).
+  - `gate/night.sh` + `hooks/scripts/lib.sh` (`post-bash-lint.sh`, `post-edit-lint.sh`): lightweight secret-redacted JSONL audit log (`SDLC_NIGHT_AUDIT_LOG` → `audit.jsonl`) during unattended `/ai-sdlc:night` runs, linked in `report.md`.
+- **Generic Project External / Manual Checkpoints (`SDLC_CHECKPOINTS` + `sdlc checkpoints`):**
+  - Added `templates/project/checkpoint.md` (4-section structured hand-off runbook: when to activate, prepare/switch context, exact steps, what to report back) and `sdlc checkpoints [--stage INTAKE|VERIFY|HANDOFF] [--brief] [--check] [<paths...>]` / `sdlc checkpoints new <name>`.
+  - Wired triggered checkpoints into `gate --full` (non-blocking `[ NOTE ]` after `G10`), `sdlc ready` (`checks:` line before `ready:   yes`), `sdlc preflight`, `gate/night.sh` (`report.md` under `## Needs you` for morning review), `skills/run/SKILL.md` (`INTAKE`/`VERIFY`/`HAND-OFF` + `External:` line in Status card), `templates/project/sdlc.config.sh`, and `docs/commands.vi.md`.
+- Checks: added +23 regression tests across `tools/test-hooks.sh`, `tools/test-gate.sh`, `tools/test-night.sh`, and `tools/test-testdb.sh`.
+
 ## 0.37.0 — 2026-12-16
 - **Python & DFIR/MCP project parity** (validated against real multi-VM Hatchling/pytest/Ruff/OpenSearch Python codebases across Claude Code, Antigravity IDE, and Gemini CLI):
   - `skills/init/scripts/detect.sh`: classifies docs-only `requirements.txt` directories (e.g. `docs/requirements.txt` declaring only `mkdocs*`/`sphinx*` packages without `pyproject.toml`) as `kind=docs-only(not an app?)` instead of a false-positive Python app, and marks non-uv/non-poetry `pyproject.toml` projects (Hatchling/setuptools) as `pkg:pip`.

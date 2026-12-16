@@ -1683,4 +1683,50 @@ out="$(bash "$CORE/bin/sdlc" checklist security 2>&1)"; ec=$?
 check "checklist security includes subprocess shell=False and signed ledger rules" 0 'shell=False' "$ec" "$out"
 check "checklist security includes signed decision ledger integrity rule" 0 'signed decision ledgers' "$ec" "$out"
 
+# ── Coexistence, doctor controls drift, and SDLC_CHECKPOINTS (0.38.0) ──
+# 1. checkpoints new scaffolds runbook template
+out="$(bash "$CORE/bin/sdlc" checkpoints new vhir-smoke 2>&1)"; ec=$?
+check "sdlc checkpoints new scaffolds ai-sdlc/checkpoints/vhir-smoke.md" 0 'created ai-sdlc/checkpoints/vhir-smoke\.md' "$ec" "$out"
+check "checkpoint runbook template contains 4 structured sections" 0 'Khi nào cần kích hoạt' 0 "$(cat ai-sdlc/checkpoints/vhir-smoke.md)"
+
+# 2. Configure SDLC_CHECKPOINTS and test matching by stage, --brief, --check, gate --full NOTE, and sdlc ready
+cp ai-sdlc/sdlc.config.sh ai-sdlc/sdlc.config.cpbak
+cat >> ai-sdlc/sdlc.config.sh <<'EOF'
+SDLC_CHECKPOINTS='
+INTAKE|src/parser\.py$|parser design note|Verify schema contract first
+VERIFY,HANDOFF|src/parser\.py$|vhir SIFT smoke test|ai-sdlc/checkpoints/vhir-smoke.md
+'
+EOF
+out="$(bash "$CORE/bin/sdlc" checkpoints --stage INTAKE src/parser.py 2>&1)"; ec=$?
+check "sdlc checkpoints matches INTAKE stage rule" 0 'CHECKPOINT \[INTAKE\]: parser design note' "$ec" "$out"
+out="$(bash "$CORE/bin/sdlc" checkpoints --stage VERIFY --check src/parser.py 2>&1)"; ec=$?
+check "sdlc checkpoints --check exits 3 when VERIFY checkpoint matches and embeds runbook" 3 'CHECKPOINT \[VERIFY,HANDOFF\]: vhir SIFT smoke test' "$ec" "$out"
+check "sdlc checkpoints embeds runbook body from ai-sdlc/checkpoints/vhir-smoke.md" 0 'Làm xong thì làm gì tiếp' 0 "$out"
+out="$(bash "$CORE/bin/sdlc" checkpoints --stage VERIFY --check src/unrelated.py 2>&1)"; ec=$?
+check "sdlc checkpoints --check exits 0 (none) when no checkpoint matches" 0 '^none$' "$ec" "$out"
+
+# 3. gate --full prints non-blocking CHECKPOINTS NOTE (stays green!) and sdlc ready keeps 'ready:   yes' as last line
+printf '# cp touch\n' >> src/parser.py
+out="$(bash "$CORE/gate/sdlc-gate.sh" --full --no-cache 2>&1)"; ec=$?
+check "gate --full prints non-blocking CHECKPOINTS NOTE when diff matches SDLC_CHECKPOINTS" 0 '\[ NOTE \] vhir SIFT smoke test \(ai-sdlc/checkpoints/vhir-smoke\.md\)' "$ec" "$out"
+SDLC_CALLER=gatekeeper bash "$CORE/bin/sdlc" review mark PASS >/dev/null 2>&1
+out="$(bash "$CORE/bin/sdlc" ready 2>&1)"; ec=$?
+check "sdlc ready surfaces matching external checkpoints" 0 'checks:  external checkpoint\(s\) apply: vhir SIFT smoke test' "$ec" "$out"
+check "sdlc ready preserves 'ready:   yes' on final line" 0 '^ready:   yes$' 0 "$(printf '%s\n' "$out" | tail -1)"
+
+# 4. doctor checks controls drift, global Valhuntir conflict, and configured checkpoints count
+mkdir -p .claude && cp "$CORE/templates/project/settings.local.json" .claude/settings.local.json
+cat > "$T/global-vhir.json" <<'EOF'
+{"hooks":{"PostToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"~/.vhir/hooks/forensic-audit.sh"}]}]}}
+EOF
+out="$(SDLC_GLOBAL_CLAUDE_SETTINGS="$T/global-vhir.json" bash "$CORE/bin/sdlc" doctor 2>&1)"; ec=$?
+check "doctor reports controls ok when settings.local.json has deny rules" 0 'controls: ok' "$ec" "$out"
+check "doctor warns on global Valhuntir hooks conflict with CLAUDE_CONFIG_DIR tip" 0 'conflict: WARN global Claude settings.*CLAUDE_CONFIG_DIR=~/.claude-dev' "$ec" "$out"
+check "doctor reports configured SDLC_CHECKPOINTS count" 0 'checks:   2 external checkpoint rule\(s\) configured' "$ec" "$out"
+out="$(SDLC_HOOKS=off bash "$CORE/bin/sdlc" doctor 2>&1)"; ec=$?
+check "doctor warns when SDLC_HOOKS=off" 0 'controls: WARN SDLC_HOOKS=off' "$ec" "$out"
+mv ai-sdlc/sdlc.config.cpbak ai-sdlc/sdlc.config.sh
+git checkout -- src/parser.py
+rm -rf .claude ai-sdlc/checkpoints
+
 exit $rc

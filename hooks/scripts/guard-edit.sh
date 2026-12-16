@@ -2,6 +2,7 @@
 # PreToolUse(Edit|Write|MultiEdit|NotebookEdit): secrets, baseline ratchet, immutable files, protected branch.
 HOOK_FILE_TOOL=1
 . "$(dirname "$0")/lib.sh"
+[ "$FOREIGN_WORKSPACE" = 1 ] && allow
 hook_off EDIT && allow
 FILE="$HOOK_FILE"; [ -z "$FILE" ] && allow
 case "$(basename "$FILE")" in

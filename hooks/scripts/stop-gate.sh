@@ -2,6 +2,7 @@
 # Stop: (1) applicable e2e never attempted on the current code ⇒ block once; (1b) source changed with no review of this code ⇒ block once;
 # (2) code changed after the last gate run ⇒ ask once to run the gate; (3) a finished task in a long conversation ⇒ a /clear note for the user.
 . "$(dirname "$0")/lib.sh"
+[ "$FOREIGN_WORKSPACE" = 1 ] && done_empty
 hook_off STOPGATE && done_empty
 { [ "$(jget stop_hook_active)" = "true" ] || [ "$(jget continuationActive)" = "true" ]; } && done_empty
 

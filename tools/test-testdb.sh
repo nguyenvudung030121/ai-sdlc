@@ -440,6 +440,8 @@ rm -f backend/.env.e2e; : > "$NPX_LOG"
 grep -v '^SDLC_E2E_NOTE=' ai-sdlc/sdlc.config.sh > "$T/cfg" && cat "$T/cfg" > ai-sdlc/sdlc.config.sh && echo 'SDLC_E2E_NOTE="own servers, see SD-x"' >> ai-sdlc/sdlc.config.sh
 out="$(bash "$CORE/gate/testdb.sh" create backend 2>&1)"; ec=$?
 check "directUrl: create migrates through the test direct URL" 0 'migrate deploy .*\| direct=postgresql://app:pw@localhost:5432/shop_e2e$' "$ec" "$(cat "$NPX_LOG")"
+perm="$(stat -c %a backend/.env.e2e 2>/dev/null || stat -f %OLp backend/.env.e2e 2>/dev/null)"
+check "create writes .env.e2e atomically with 600 permissions" 0 '^600$' 0 "$perm"
 check "directUrl: the test env file sets both URLs" 0 "^DIRECT_URL='postgresql://app:pw@localhost:5432/shop_e2e'$" 0 "$(cat backend/.env.e2e)"
 check "directUrl: the pooled URL keeps its own port and params" 0 "^DATABASE_URL='postgresql://app:pw@localhost:6543/shop_e2e\?pgbouncer=true'$" 0 "$(cat backend/.env.e2e)"
 check "create keeps an e2e note the project wrote" 0 '^SDLC_E2E_NOTE="own servers, see SD-x"$' 0 "$(grep SDLC_E2E_NOTE ai-sdlc/sdlc.config.sh)"

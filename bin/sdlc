@@ -6,6 +6,8 @@
 #   checklist <name>          print one review checklist
 #   checklists                list checklist names
 #   checklists-for-diff       checklist names relevant to the current diff (SDLC_CHECKLIST_MAP, SDLC_SECURITY_RE, a FULL task's risk)
+#   checkpoints [--stage ...] [--brief] [--check] [<paths...>]  external/manual hand-off checkpoints matching the diff (SDLC_CHECKPOINTS)
+#   checkpoints new <name>    scaffold ai-sdlc/checkpoints/<name>.md from template
 #   report [session|--list|--compare A B|--since T --until T]   measure a real session: time, tokens, redundant test/gate runs
 #   review status|tier|self "<checked>"|mark <PASS|BLOCK>   remember which exact code was last reviewed; `diff --since-review` shows only what changed after it
 #   ready [--head|--push]     may this code be pushed / go to a PR: a green gate --full and a review measured exactly it (reads state, runs nothing; exit 0 yes, 1 no)
@@ -240,6 +242,42 @@ MAX_ROUNDS="${SDLC_REVIEW_MAX_ROUNDS:-3}"
 block_rounds() { awk -F'|' -v b="$br" '$4 == b && $2 == "BLOCK"' "$RL" 2>/dev/null | grep -c . || true; }   # gatekeeper BLOCKs on this branch
 hm() { date -r "$1" '+%H:%M' 2>/dev/null || date -d "@$1" '+%H:%M' 2>/dev/null; }
 suite_time() { [ -f "$ROOT/ai-sdlc/.state/suite-time-$1" ] && awk '{print $1; exit}' "$ROOT/ai-sdlc/.state/suite-time-$1"; }
+foreign_global_claude_conflict() { # prints warning if global Claude settings carry Valhuntir/foreign hooks
+  local gs="${SDLC_GLOBAL_CLAUDE_SETTINGS:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json}"
+  [ -r "$gs" ] || return 1
+  if grep -qE 'forensic-audit\.sh|case-data-guard\.sh|/\.vhir/hooks/' "$gs" 2>/dev/null; then
+    printf 'global Claude settings (%s) loads Valhuntir forensic hooks/sandbox — isolate dev sessions without touching vhir: CLAUDE_CONFIG_DIR=~/.claude-dev claude' "$gs"
+    return 0
+  fi
+  return 1
+}
+match_checkpoints() { # <stage-filter-csv-or-ALL> <newline-separated-paths> → unique "stage|title|guide" lines matching SDLC_CHECKPOINTS
+  local filt="$1" paths="$2" raw line st re title guide s_ok ft ct seen=""
+  [ -n "${SDLC_CHECKPOINTS:-}" ] && [ -n "$paths" ] || return 0
+  filt="$(printf '%s' "${filt:-ALL}" | tr '[:lower:]' '[:upper:]' | tr -d ' ')"
+  while IFS= read -r raw; do
+    line="$(printf '%s' "$raw" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')"
+    case "$line" in ""|"#"*) continue ;; esac
+    IFS='|' read -r st re title guide <<< "$line"
+    st="$(printf '%s' "${st:-ANY}" | tr '[:lower:]' '[:upper:]' | tr -d ' ')"
+    [ -n "$re" ] && [ -n "$title" ] || continue
+    s_ok=0
+    if [ "$filt" = ALL ] || [ "$st" = ANY ] || [ -z "$st" ]; then s_ok=1
+    else
+      for ft in $(printf '%s' "$filt" | tr ',' ' '); do
+        for ct in $(printf '%s' "$st" | tr ',' ' '); do
+          [ "$ft" = "$ct" ] && { s_ok=1; break 2; }
+        done
+      done
+    fi
+    [ "$s_ok" = 1 ] || continue
+    if printf '%s\n' "$paths" | grep -qE -- "$re" 2>/dev/null; then
+      case "$seen" in *"|$title|$guide|"*) continue ;; esac
+      seen="${seen}|$title|$guide|"
+      printf '%s|%s|%s\n' "$st" "$title" "$guide"
+    fi
+  done <<< "$SDLC_CHECKPOINTS"
+}
 
 cmd="${1:-}"; shift || true
 case "$cmd" in
@@ -285,7 +323,13 @@ case "$cmd" in
       printf '%s' "$now" > "$key"
     done
     echo "── rules ──"; bash "$0" rules "$@"
-    echo "── specs ──"; bash "$0" specs "$@" ;;
+    echo "── specs ──"; bash "$0" specs "$@"
+    fc_warn="$(foreign_global_claude_conflict || true)"
+    [ -n "$fc_warn" ] && echo "WARN:    $fc_warn"
+    if [ -n "${SDLC_CHECKPOINTS:-}" ]; then
+      cp_pre="$(bash "$0" checkpoints --stage INTAKE --brief "$@" 2>/dev/null || true)"
+      [ -n "$cp_pre" ] && [ "$cp_pre" != "none" ] && { echo "── checkpoints ──"; printf '%s\n' "$cp_pre"; }
+    fi ;;
   host-setup)   # local git-excluded Antigravity & Gemini CLI files (.agent/ rules & workflows, .antigravityignore, .geminiignore, in-workspace .core/ mirror)
     if [ "${1:-}" = "--check" ]; then
       [ -f "$ROOT/.agent/rules/ai-sdlc.md" ] && [ -f "$ROOT/.agent/workflows/sdlc-status.md" ] \
@@ -436,6 +480,13 @@ EOF
         *) echo "review:  BLOCK on this code ⇒ fix the must-fix items, then a delta review (round $(block_rounds) of $MAX_ROUNDS)"; ok=0 ;;
       esac
     else echo "review:  none on this code ⇒ bash ai-sdlc/bin/sdlc review tier"; ok=0; fi
+    if [ -n "${SDLC_CHECKPOINTS:-}" ]; then
+      cp_r="$(match_checkpoints "VERIFY,HANDOFF" "$(changed_files | grep -vE '^ai-sdlc/')")"
+      if [ -n "$cp_r" ]; then
+        cp_titles="$(printf '%s\n' "$cp_r" | cut -d'|' -f2 | paste -sd ',' - | sed 's/,/, /g')"
+        echo "checks:  external checkpoint(s) apply: $cp_titles ⇒ bash ai-sdlc/bin/sdlc checkpoints"
+      fi
+    fi
     [ "$ok" = 1 ] && { echo "ready:   yes"; exit 0; }
     echo "ready:   NO"
     [ "$push" = 1 ] && echo "         work in progress? a human may push it anyway: SKIP_SDLC_GATE=1 git push (agents cannot)"
@@ -451,6 +502,55 @@ EOF
     f="$CL_DIR/${1:?checklist name}.md"; [ -f "$f" ] || { echo "no checklist '$1' — available: $(ls "$CL_DIR" | sed 's/\.md$//' | tr '\n' ' ')"; exit 1; }
     cat "$f" ;;
   checklists) ls "$CL_DIR" | sed 's/\.md$//' ;;
+  checkpoints)
+    if [ "${1:-}" = "new" ]; then
+      nm="${2:?usage: sdlc checkpoints new <name>}"
+      nm="$(printf '%s' "$nm" | tr '[:upper:] ' '[:lower:]-' | tr -cd 'a-z0-9._-')"
+      [ -n "$nm" ] || { echo "invalid checkpoint name"; exit 2; }
+      dst="$ROOT/ai-sdlc/checkpoints/$nm.md"
+      mkdir -p "$ROOT/ai-sdlc/checkpoints"
+      if [ -f "$dst" ]; then echo "keep    ai-sdlc/checkpoints/$nm.md"
+      else sed "s/__NAME__/$nm/g" "$CORE/templates/project/checkpoint.md" > "$dst"; echo "created ai-sdlc/checkpoints/$nm.md"; fi
+      echo "add to SDLC_CHECKPOINTS in ai-sdlc/sdlc.config.sh:"
+      echo "  VERIFY|<path-regex>|$nm|ai-sdlc/checkpoints/$nm.md"
+      exit 0
+    fi
+    cp_stage="ALL"; cp_brief=0; cp_check=0; cp_args=""
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        --stage) cp_stage="${2:?missing stage}"; shift 2 ;;
+        --brief) cp_brief=1; shift ;;
+        --check) cp_check=1; shift ;;
+        --) shift; break ;;
+        -*) echo "usage: sdlc checkpoints [--stage INTAKE|VERIFY|HANDOFF] [--brief] [--check] [<paths...>] | new <name>"; exit 2 ;;
+        *) cp_args="$cp_args$1"$'\n'; shift ;;
+      esac
+    done
+    while [ $# -gt 0 ]; do cp_args="$cp_args$1"$'\n'; shift; done
+    if [ -n "$cp_args" ]; then cp_paths="$cp_args"; else cp_paths="$(changed_files | grep -vE '^ai-sdlc/')"; fi
+    cp_hits="$(match_checkpoints "$cp_stage" "$cp_paths")"
+    if [ -z "$cp_hits" ]; then echo "none"; exit 0; fi
+    if [ "$cp_brief" = 1 ]; then
+      while IFS='|' read -r st title guide; do
+        [ -n "$title" ] || continue
+        printf '%s | %s | %s\n' "$st" "$title" "${guide:--}"
+      done <<< "$cp_hits"
+    else
+      while IFS='|' read -r st title guide; do
+        [ -n "$title" ] || continue
+        printf '=== CHECKPOINT [%s]: %s ===\n' "$st" "$title"
+        if [ -n "$guide" ] && [ -f "$ROOT/$guide" ]; then
+          printf 'runbook: %s\n\n' "$guide"
+          cat "$ROOT/$guide"
+          printf '\n'
+        elif [ -n "$guide" ]; then
+          printf 'guidance: %s\n\n' "$guide"
+        fi
+      done <<< "$cp_hits"
+      echo "next: tell the user (1) what external tool/environment to activate now, (2) the steps above, and (3) what to report back once done."
+    fi
+    [ "$cp_check" = 1 ] && exit 3
+    exit 0 ;;
   review)
     case "${1:-status}" in
       mark)
@@ -837,6 +937,21 @@ EOF
       elif [ "$h" = pre-push ] && ! grep -q 'ready --push' "$p"; then echo "git hook $h: outdated — it does not check sdlc ready (bash ai-sdlc/bin/sdlc install-git-hooks)"
       else echo "git hook $h: installed"; fi
     done
+    # Controls & drift check (inspired by Valhuntir's settings_applied / controls truth table)
+    c_notes=""
+    [ "${SDLC_HOOKS:-on}" = off ] && c_notes="$c_notes SDLC_HOOKS=off(WARN);"
+    sl="$ROOT/.claude/settings.local.json"
+    if [ ! -f "$sl" ]; then c_notes="$c_notes .claude/settings.local.json missing;"
+    else
+      grep -qF 'Read(.env)' "$sl" 2>/dev/null || c_notes="$c_notes settings.local.json lacks Read(.env) deny;"
+      grep -qF 'Edit(ai-sdlc/baseline.env)' "$sl" 2>/dev/null || c_notes="$c_notes settings.local.json lacks Edit(ai-sdlc/baseline.env) deny;"
+    fi
+    if [ -n "$c_notes" ]; then echo "controls: WARN${c_notes%;}"
+    else echo "controls: ok (SDLC_HOOKS=on · settings.local.json deny rules present)"; fi
+    fc_warn="$(foreign_global_claude_conflict || true)"
+    [ -n "$fc_warn" ] && echo "conflict: WARN $fc_warn"
+    cp_cnt="$(printf '%s\n' "${SDLC_CHECKPOINTS:-}" | sed 's/^[[:space:]]*//' | grep -vE '^(#|$)' | grep -c . || true)"
+    [ "${cp_cnt:-0}" -gt 0 ] && echo "checks:   $cp_cnt external checkpoint rule(s) configured (SDLC_CHECKPOINTS · sdlc checkpoints)"
     # Linux / WSL2 OpenSearch host requirement: vm.max_map_count >= 262144
     mmc_file="${SDLC_MAX_MAP_COUNT_FILE:-/proc/sys/vm/max_map_count}"
     if [ -r "$mmc_file" ] && ( grep -qiE 'opensearch' "$CONFIG" 2>/dev/null && exit 0

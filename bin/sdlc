@@ -27,7 +27,7 @@
 #   log [--all] | log <user|agent|ask> "<what>" ["<why>"]   decisions on this branch: what the user approved, what the agent decided alone, what it left for the user
 #   debt [path ...]           the `shortcut: <limit>, <when to upgrade>` comments in the code, one line each; no-trigger = nothing says when to upgrade (read-only)
 #   audit offer <path ...>    at INTAKE of a FULL task or a bug fix: offer <scope> (ask the user about /ai-sdlc:audit) · report <file> (a recent one covers these paths) · skip (read-only)
-#   perf detect|check|new|run|summary   on-demand performance measurement with k6 (/ai-sdlc:perf; never part of the gate)
+#   perf detect|check|new|run|summary   on-demand performance measurement (k6 HTTP/browser or Python Data/IO + scale ladder; /ai-sdlc:perf; never part of the gate)
 #   night new|approve|start|status|stop [--now]|report   a night run: an approved plan of tasks worked through unattended, a report for the morning (/ai-sdlc:night)
 #   memcap check | <MB> [--timeout <secs>] [--strict] -- <cmd...>   OS-level physical RAM containment (Linux cgroup v2 systemd-run / Windows Win32 Job Objects)
 #   preflight [--allow-protected] [path ...]   branch guard, quick G0 env check, watch files, rules and specs in one call (Antigravity / Gemini parity)
@@ -304,6 +304,7 @@ case "$cmd" in
       [ -f "$CORE/plugin.json" ] && cp "$CORE/plugin.json" "$MDIR.tmp/"
       [ -f "$CORE/tools/session_report.py" ] && cp "$CORE/tools/session_report.py" "$MDIR.tmp/tools/"
       [ -f "$CORE/tools/run_capped_win.py" ] && cp "$CORE/tools/run_capped_win.py" "$MDIR.tmp/tools/"
+      [ -f "$CORE/tools/io_bench_runner.py" ] && cp "$CORE/tools/io_bench_runner.py" "$MDIR.tmp/tools/"
       rm -rf "$MDIR" && mv "$MDIR.tmp" "$MDIR"
       chmod +x "$MDIR/bin/sdlc" 2>/dev/null || true
       echo "synced ai-sdlc/.core/ (in-workspace sandbox mirror)"
@@ -327,7 +328,7 @@ case "$cmd" in
       "learn:Capture session lessons into project.md, rules, or specs" \
       "survey:Map modules and write behavior specs from the running code" \
       "testdb:Create or manage a dedicated test database for e2e/integration" \
-      "perf:Measure module performance with k6 and propose verified fixes" \
+      "perf:Measure module performance (k6 HTTP/browser or Python Data/IO) and propose verified fixes" \
       "audit:Audit existing code for bugs, security risks, load limits, and test gaps" \
       "night:Plan, start, check, stop, or review an unattended night run"; do
       wn="${pair%%:*}"; wd="${pair#*:}"

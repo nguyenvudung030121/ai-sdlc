@@ -65,4 +65,71 @@ out="$(FAKE_K6_EXIT=107 S run orders list --label broken --repeat 1)"; ec=$?; ch
 printf '// docs: https://grafana.com/docs/k6/\nimport http from "k6/http";\nexport default function () { http.get("https://api.example.com/orders"); }\n' > ai-sdlc/perf/orders/prod.js
 out="$(S run orders prod --repeat 1)"; ec=$?; check "run: a hard-coded host outside SDLC_PERF_HOSTS is refused (comments may cite docs)" 3 'REFUSED: .*api.example.com' "$ec" "$out"
 
+# ── Data & Disk I/O mode (0.36.0): detect, check without k6, new io, run, scale-ladder O(1) vs O(N), max-rss-mb, summary ──
+mkdir -p pipe
+printf '[project]\nname = "pipe"\ndependencies = ["pyarrow", "opensearch-py"]\n' > pipe/pyproject.toml
+cat >> ai-sdlc/sdlc.config.sh <<'EOF'
+SDLC_APPS="api web mobile pipe"
+APP_pipe_DIR=pipe
+EOF
+out="$(S detect pipe/src/ingest.py)"; check "detect: a Python OpenSearch app is data-io with python-data-io and opensearch-ecs checklists" 0 'app=pipe dir=pipe stacks=data-io url= checklists=opensearch-ecs python-data-io$' 0 "$out"
+out="$(PATH="/usr/bin:/bin" bash ai-sdlc/bin/sdlc perf check pipe 2>&1)"; ec=$?
+check "check: data-io app is ready without k6 or PERF_URL" 0 'python: Python 3' "$ec" "$out"
+out="$(S new ingest io parse pipe)"; ec=$?
+check "new io: scaffolds io_module.md and parse.py" 0 'created ai-sdlc/perf/ingest\.md.*created ai-sdlc/perf/ingest/parse\.py \(io\)' "$ec" "$(printf '%s' "$out" | tr '\n' ' ')"
+out="$(S new ingest io parse pipe)"; ec=$?
+check "new io: never overwrites existing scenario" 0 'keep +ai-sdlc/perf/ingest/parse\.py' "$ec" "$out"
+
+# Constant-memory O(1) scenario across 1m -> 10m ladder passes
+cat > ai-sdlc/perf/ingest/stream_ok.py <<'PY'
+import argparse, json
+from pathlib import Path
+p = argparse.ArgumentParser()
+p.add_argument("--scale", default="1m")
+p.add_argument("--cold-cache", action="store_true")
+p.add_argument("--summary-export", required=True)
+a = p.parse_args()
+b = 10 * 1024 * 1024 if a.scale == "10m" else 1 * 1024 * 1024
+Path(a.summary_export).write_text(json.dumps({
+    "wall_ms": 50.0 if a.scale == "10m" else 5.0,
+    "bytes_processed": b,
+    "rows_processed": b // 100,
+    "peak_rss_mb": 42.0 if a.scale == "10m" else 40.0,
+    "peak_uss_mb": 31.0 if a.scale == "10m" else 30.0,
+    "thresholds": {},
+}), encoding="utf-8")
+PY
+out="$(S run ingest stream_ok --label o1 --repeat 1 --ladder 1m,10m --cold-cache)"; ec=$?
+check "run io --ladder: O(1) memory passes and records scale ladder held" 0 'scale ladder +O\(1\) held: 1\.03x .* over 10\.0x input' "$ec" "$out"
+check "run io --ladder: appends Data/IO markdown rows to ingest.md" 0 '\| o1 \| stream_ok \| [0-9a-f]+\+? \| 10m \| 50\.0 \| 200\.0 \| .* \| 42\.0 \| 31\.0 \| .* \| ok \|' 0 "$(tail -1 ai-sdlc/perf/ingest.md)"
+
+# Linear-memory O(N) scenario across 1m -> 10m ladder crosses O(N) threshold (exit 1)
+cat > ai-sdlc/perf/ingest/leaky.py <<'PY'
+import argparse, json
+from pathlib import Path
+p = argparse.ArgumentParser()
+p.add_argument("--scale", default="1m")
+p.add_argument("--cold-cache", action="store_true")
+p.add_argument("--summary-export", required=True)
+a = p.parse_args()
+b = 10 * 1024 * 1024 if a.scale == "10m" else 1 * 1024 * 1024
+Path(a.summary_export).write_text(json.dumps({
+    "wall_ms": 100.0 if a.scale == "10m" else 10.0,
+    "bytes_processed": b,
+    "rows_processed": b // 100,
+    "peak_rss_mb": 320.0 if a.scale == "10m" else 40.0,
+    "peak_uss_mb": 300.0 if a.scale == "10m" else 30.0,
+    "thresholds": {},
+}), encoding="utf-8")
+PY
+out="$(S run ingest leaky --label leak --repeat 1 --ladder 1m,10m)"; ec=$?
+check "run io --ladder: O(N) memory growth exits 1 and flags crossed" 1 'scale ladder +crossed — O\(N\) memory growth: 10\.00x' "$ec" "$out"
+check "run io --ladder: records crossed (O(N) memory growth) in ingest.md" 0 '\| crossed \(O\(N\) memory growth\) \|' 0 "$(tail -1 ai-sdlc/perf/ingest.md)"
+
+out="$(S run ingest stream_ok --label cap --repeat 1 --scale 1m --max-rss-mb 20)"; ec=$?
+check "run io --max-rss-mb: flags crossed when peak memory exceeds ceiling" 1 'crossed: peak_mem>20MB' "$ec" "$out"
+first_io_json="$(ls ai-sdlc/perf/ingest/runs/*-o1-1m-1.json | head -1)"
+out="$(S summary "$first_io_json")"; ec=$?
+check "summary: auto-detects and prints Data/IO JSON summary" 0 'scale 1m .*memory peak RSS 40\.0 MB' "$ec" "$(printf '%s' "$out" | tr '\n' ' ')"
+
 exit $rc

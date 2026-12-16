@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.36.0 — 2026-12-16
+- **Large-File Disk I/O & `O(1)` Memory Scale-Ladder Benchmark mode in `/ai-sdlc:perf` (`kind=io`)** — works identically across Claude Code, Antigravity IDE (`/sdlc-perf`), and Gemini CLI with no `k6` or HTTP server required:
+  - Extended `gate/perf.sh` (`detect`, `check`, `new`, `run`, `summary`): detects Python apps (`stacks=data-io`, `checklists=python-data-io opensearch-ecs`), runs `perf check` without `k6`/`PERF_URL` for `kind=io`, scaffolds `templates/perf/io_module.md` and `templates/perf/io.py` (including Linux rootless `os.posix_fadvise(..., POSIX_FADV_DONTNEED)` cold-cache eviction and synthetic generator contract), and adds `skills/perf/references/data-io.md`.
+  - Added `tools/io_bench_runner.py` (mirrored into `ai-sdlc/.core/tools/` by `sdlc host-setup` for Antigravity sandboxes): runs each repeat in a fresh child process, samples process-tree Peak RSS/USS & disk I/O every 50 ms via `psutil` (falling back to stdlib `resource.getrusage`), supports optional `--memcap <MiB>` hard containment, and evaluates `--ladder <s1>,<s2>[,...]` — automatically flagging **`crossed (O(N) memory growth)`** (exit `1`) when input grows ≥ 3× while Peak USS/RSS grows above `--max-rss-ratio` (default `1.8×`).
+- Docs: updated `skills/perf/SKILL.md`, `bin/sdlc`, and `docs/commands.vi.md` for `kind=io` + `--ladder`.
+- Checks: extended `tools/test-perf.sh` (+8 tests for Python `detect`, `check` without `k6`, `new io`, single `run`, `--ladder` `O(1)` pass, `--ladder` `O(N)` `crossed`, `--max-rss-mb` `crossed`, and `summary` on IO JSON).
+
 ## 0.35.0 — 2026-12-16
 - **Per-task model, CLI, budget, turns, minutes, and memory routing in `/ai-sdlc:night`** (`gate/night.sh`, `templates/night/plan.md`, `skills/night/SKILL.md`):
   - Tasks in `ai-sdlc/night/plan.md` can override `- CLI: claude|gemini`, `- Model: <id>` (passed to both `claude -p` and `gemini -p`), `- Budget: <usd>`, `- Turns: <n>`, `- Minutes: <min>`, and `- Memory: <MiB|off>` while falling back to `SDLC_NIGHT_*` defaults.

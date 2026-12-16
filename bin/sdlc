@@ -122,7 +122,7 @@ PY
 # ── review tier: a small, low-risk diff gets the agent's own checklist review instead of a gatekeeper run (the costliest step of a LIGHT task) ──
 RISK_RE_DEFAULT='(payment|billing|invoice|migration|schema\.prisma|\.sql$|(^|/)(package\.json|pubspec\.yaml|build\.gradle(\.kts)?|Podfile|Package\.swift|go\.mod|pyproject\.toml|uv\.lock|poetry\.lock|requirements[^/]*\.txt)$)'
 # security paths: they go to the gatekeeper whatever their size, and add the security checklist at every level (SDLC_SECURITY_RE=off: none)
-SECURITY_RE_DEFAULT='(auth|login|permission|rbac|role|guard|polic|secret|token|crypt|password|session|keychain|keystore|biometric|secure_?storage|(^|/)AndroidManifest\.xml$|(^|/)Info\.plist$|\.entitlements$|network_security_config\.xml$|deep_?link|app_?link|universal_?link|web_?view|(^|/)((safe_)?extract|archive|unpack|untar|unzip|ingest|untrusted)[^/]*\.py$)'
+SECURITY_RE_DEFAULT='(auth|login|permission|rbac|role|guard|polic|secret|token|crypt|password|passphrase|credential|signing|sandbox|session|keychain|keystore|biometric|secure_?storage|(^|/)AndroidManifest\.xml$|(^|/)Info\.plist$|\.entitlements$|network_security_config\.xml$|deep_?link|app_?link|universal_?link|web_?view|(^|/)((safe_)?extract|archive|unpack|untar|unzip|ingest|untrusted)[^/]*\.py$|(^|/)(keys?|ledger(_verify)?|controls|approv(e|al[^/]*)|reject|execute)\.py$)'
 security_paths() { # <paths> → those matching SDLC_SECURITY_RE (case-insensitive)
   [ "${SDLC_SECURITY_RE:-}" = off ] && return 0
   printf '%s\n' "$1" | grep -iE "${SDLC_SECURITY_RE:-$SECURITY_RE_DEFAULT}" || true
@@ -809,7 +809,7 @@ EOF
     echo "config:  $CONFIG $([ -f "$CONFIG" ] && echo ok || echo MISSING)"
     echo "apps:    ${SDLC_APPS:-<none>} · base=${SDLC_BASE_BRANCH:-?} · protected=${SDLC_PROTECTED_BRANCHES:-?} · pr=${SDLC_PR:-manual}"
     for app in ${SDLC_APPS:-}; do
-      for f in DIR PACKS LINT TYPECHECK TEST TEST_PARSER TEST_SCOPED TEST_ALL_RE START; do eval "v=\${APP_${app}_$f:-}"; printf '  %-10s %-12s %s\n' "$app" "$f" "${v:-—}"; done
+      for f in DIR PACKS LINT FORMAT TYPECHECK TEST TEST_PARSER TEST_SCOPED TEST_ALL_RE START; do eval "v=\${APP_${app}_$f:-}"; printf '  %-10s %-12s %s\n' "$app" "$f" "${v:-—}"; done
     done
     if [ -d "$ROOT/ai-sdlc/rules" ]; then
       echo "rules:   $(find "$ROOT/ai-sdlc/rules" -name '*.md' | while IFS= read -r f; do rule_status "$f"; done | sort | uniq -c | awk '{printf "%s %s · ", $1, $2}')(sdlc rules status)"

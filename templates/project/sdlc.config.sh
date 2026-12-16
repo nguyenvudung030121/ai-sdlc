@@ -18,15 +18,16 @@ SDLC_APPS="app"                           # space-separated app ids; each needs 
 # SRC_RE       regex of lintable source files (repo-relative path)
 # LINT         lint command run inside DIR; {files} = changed files relative to DIR (no {files} ⇒ whole app, skipped in --fast). NEVER an auto-fix script.
 #              LINT_STDIN lints one file from stdin ({file} = its path) so G3 can compare with the merge base; derived for eslint, swiftlint and ruff, set it for other linters
-#              G3 counts errors from eslint, ruff concise, "path:line:col: error:" (SwiftLint, swiftc, clang) and "error •" (dart/flutter analyze) output; a failing linter
+#              G3 counts errors from eslint, ruff concise, ruff/black format ("Would reformat:"), "path:line:col: error:" (SwiftLint, swiftc, clang) and "error •" (dart/flutter analyze) output; a failing linter
 #              with nothing it can count fails G3
+# FORMAT       optional format-check command run inside DIR at G3 (e.g. 'uv run ruff format --check {files}', 'npx prettier --check {files}'); NEVER an auto-fix command. Runs independently of LINT so base-lint comparison stays intact.
 # TYPECHECK    command run inside DIR; TYPECHECK_ERR_RE counts error lines (empty ⇒ exit code only)
 # BASE_LINKS   folders linked into the merge-base worktree where G4/G5 tell old errors and failing tests from new ones (default .venv for python, else node_modules; Next.js: 'node_modules .next')
 #              (TYPECHECK_BASE_LINKS is the older name and still read)
 # TEST         the app's whole suite, run inside DIR; TEST_PARSER: jest | vitest | flutter | pytest | exit (exit gives no test names: failures cannot be compared with the base)
 # TEST_SCOPED  optional: only the tests related to the change — what G5 runs at --full (TEST runs with --all-tests, a TEST_ALL_RE change, or a deleted source file)
 #              {files} = changed files relative to DIR (for runners that follow imports: jest --findRelatedTests, vitest related)
-#              {tests} = changed test files + tests named after a changed source file (orders.service.ts → orders.service.spec.ts, parser.py → test_parser.py, bar.dart → bar_test.dart)
+#              {tests} = changed test files + tests named after a changed source file (orders.service.ts → orders.service.spec.ts, parser.py → test_parser.py & test_parser_*.py, bar.dart → bar_test.dart)
 # TEST_ALL_RE  repo-relative regex: changing a matching file runs the whole suite (dependencies, test config, shared setup)
 # TEST_FILES   runs given test files ({tests}); G5 uses it on the merge base for the tests that fail now. Default: TEST_SCOPED if it takes {tests}, else TEST + " {tests}"
 #              (set it when TEST is an npm script: 'npm test -- {tests}')
@@ -70,7 +71,7 @@ APP_app_TEST_RE='\.(spec|test)\.(ts|tsx)$'
 # APP_app_INT_REQUIRED_RE='\.(controller|guard|decorator|pipe|interceptor|middleware|dto)\.ts$|prisma/schema\.prisma$'
 
 # ── examples for other stacks (copy, rename the app id) ─────────────────────
-# Python:   PACKS=python · SRC_RE='\.py$' · LINT='uv run ruff check {files}' (never --fix / --unsafe-fixes)
+# Python:   PACKS=python · SRC_RE='\.py$' · LINT='uv run ruff check {files}' · FORMAT='uv run ruff format --check {files}' (never --fix / --unsafe-fixes; omit FORMAT if CI does not check formatting)
 #           TYPECHECK='uv run ty check --python-platform all' · TYPECHECK_ERR_RE='error\[[a-z0-9-]+\]'  (mypy: ': error:' · pyright: ' - error:')
 #           TEST='uv run pytest' · TEST_PARSER=pytest · TEST_SCOPED='uv run pytest {tests}'
 #           TEST_ALL_RE='(^|/)(pyproject\.toml|uv\.lock|poetry\.lock|requirements[^/]*\.txt|conftest\.py|pytest\.ini)$' · TEST_RE='(^|/)(test_[^/]+|[^/]+_test)\.py$'
@@ -122,8 +123,9 @@ SDLC_SELF_REVIEW_MAX_FILES=2     # changed source files a self-review may cover
 # SDLC_REVIEW_RISK_RE='…'        # changed paths that always go to the gatekeeper (default: payment, billing, invoice, migration, schema.prisma, *.sql,
                                  # dependency manifests) — the security paths below go there too
 # SDLC_SECURITY_RE='…'           # security paths: always the gatekeeper, and the security checklist at every level (default: auth, login, permission,
-                                 # role, guard, policy, secret, token, crypt, password, session, keychain/keystore, biometric, secure storage,
-                                 # AndroidManifest.xml, Info.plist, *.entitlements, network_security_config.xml, deep/app/universal link, webview) · off: none
+                                 # role, guard, policy, secret, token, crypt, password, passphrase, credential, signing, sandbox, session, keychain/keystore,
+                                 # biometric, secure storage, AndroidManifest.xml, Info.plist, *.entitlements, network_security_config.xml, deep/app/universal link,
+                                 # webview, archive/ingest *.py, keys/ledger/controls/approve/reject/execute *.py) · off: none
 SDLC_REVIEW_MAX_ROUNDS=3         # gatekeeper BLOCKs on a branch before the agent stops and asks the user
 
 # ── how much G5 tests: the gate times each whole suite; within the budget it runs whole at every gate --full, slower ⇒ related tests unless a signal ──

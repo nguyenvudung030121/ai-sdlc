@@ -57,6 +57,7 @@ for app in ${SDLC_APPS:-}; do
           "poetry run pytest"*) add "APP_${app}_TEST_SCOPED" "poetry run pytest {tests}" ;;
           "python3 -m pytest"*) add "APP_${app}_TEST_SCOPED" "python3 -m pytest {tests}" ;;
           "python -m pytest"*) add "APP_${app}_TEST_SCOPED" "python -m pytest {tests}" ;;
+          *"/python -m pytest"*|*"/python3 -m pytest"*|*"/python.exe -m pytest"*) add "APP_${app}_TEST_SCOPED" "${t%%-m pytest*}-m pytest {tests}" ;;
           *"/pytest"|*"/pytest "*) add "APP_${app}_TEST_SCOPED" "${t%%pytest*}pytest {tests}" ;;
           *) add "APP_${app}_TEST_SCOPED" "pytest {tests}" ;;
         esac ;;

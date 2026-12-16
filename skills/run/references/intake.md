@@ -11,7 +11,7 @@ A question here is cheaper than a rework after review.
    Also `bash ai-sdlc/bin/sdlc specs <paths>`: what the product is already known to do there (`confirmed` binding · `draft` verify in code; a `docs:` line
    names repo documents to read only where the code is unclear — never the truth). When starting from an SRS, business request, or planning task where `<paths>` are not yet known, read `ai-sdlc/specs/index.md` and the matching module specs **first** to identify current rules, conflicts, and `paths:`, then inspect the real code at those paths instead of scanning the whole repo. The user's current
    instruction beats any spec. Nothing covers the area ⇒ you learn it from the user and the code, and record it at step 5.
-   Then `bash ai-sdlc/bin/sdlc e2e plan`: which end-to-end suites run for this change and which specs cover it. A user flow changes but no spec covers it ⇒ at FULL
+   Unless `SDLC_E2E=off`, then run `bash ai-sdlc/bin/sdlc e2e plan`: which end-to-end suites run for this change and which specs cover it. A user flow changes but no spec covers it ⇒ at FULL
    add an e2e subtask; at LIGHT add or extend a spec yourself. e2e runs automatically at VERIFY — plan its needs now (data/seed, servers) and tell the user if something must be started.
 2. Read the **real code** of the area: entry points, the service/data layer, the schema, the client API wrapper. Do not conclude from README/CLAUDE.md.
    FULL level or a bug fix: then `bash ai-sdlc/bin/sdlc audit offer <paths>` and follow `references/audit-offer.md` (an audit of the area first, a recent

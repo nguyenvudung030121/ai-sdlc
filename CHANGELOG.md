@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.41.0 — 2026-12-16
+- **Empirical workflow refinements validated against a 300-test-file / 13,585-test Python DFIR codebase (Valhuntir):**
+  - `gate/sdlc-gate.sh` (`tests_for`, `py_import_tests`): for Python apps (`PACKS=python`), scoped `G5` test discovery now scans for test files that directly import changed Python modules (`from pkg.mod import ...`, `import pkg.mod`, `from pkg import mod`) in addition to name-matched `test_<stem>*.py` files — closing an 85–98% blind spot on large behavioral Python test suites while staying fast via `SDLC_PYTHON_TEST_IMPORT_MAX` (default `25`, `0`/`off` disables, `all` uncapped).
+  - `bin/sdlc` & `agents/gatekeeper.md`: added one-shot `sdlc review context` bundling `gate --full --quiet`, `review status`, `diff --stat` (or delta stat), `checklists-for-diff`, `rules`, `specs`, `e2e status` (skipped when `SDLC_E2E=off`), and `checkpoints` — cutting gatekeeper startup from 6–7 sequential LLM tool-call rounds down to 1 with zero loss of information.
+  - `skills/run/references/levels.md`, `skills/run/SKILL.md`, `skills/run/references/intake.md`, `skills/run/references/test-layers.md`: refined `LIGHT` vs `FULL` so contained single-surface security/AI fixes stay `LIGHT` (still enforced by independent `gatekeeper` + `security`/`ai-features` checklists without forcing FULL paperwork or 17-minute `--all-tests` loops), skipped redundant `e2e plan`/`E2E:` calls when `SDLC_E2E=off`, added Data/Search/MCP/CLI boundary layer `D1–D5` + `sdlc perf run --ladder` `O(1)` verification reminder, and documented `APP_<id>_TEST_SLOW_MS=1500` in `templates/project/sdlc.config.sh` and `skills/init/SKILL.md` for Python crypto/KDF/Arrow/I-O suites.
+  - `gate/perf.sh`: auto-create missing `ai-sdlc/perf/<module>/runs/` directory before executing ad-hoc scenarios written directly without `sdlc perf new`.
+- Checks: added +7 regression tests in `tools/test-gate.sh` and `tools/test-perf.sh`.
+
 ## 0.40.0 — 2026-12-16
 - **Lean Python/DFIR runtime hardening, night-run anti-cheat guards, and IPC/OpenSearch/security checklist precision:**
   - `gate/packs/python.sh` (`G0`): verify `.venv` Python version against `requires-python` in `pyproject.toml` (catching accidental macOS 3.9 `.venv` on `>=3.11` repos) and block CPython `3.14.0–3.14.4` (Incremental GC bug causing ~2.7× peak RSS bloat, reverted in `3.14.5`); extend the supply-chain CVE scanner with `filelock` (`< 3.20.3` symlink TOCTOU `CVE-2025-68146`/`CVE-2026-22701`, and `3.22.0..4.2.0` stale-lock split-brain `GHSA-fq56-3cx3-fjxp`) and `py7zr` (`<= 1.1.2` `CVE-2026-23879`/`55195`/`55206`).

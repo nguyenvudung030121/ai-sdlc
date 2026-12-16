@@ -1861,4 +1861,41 @@ out="$(bash "$CORE/gate/sdlc-gate.sh" --fast --no-cache 2>&1)"; ec=$?
 check "G1 warns on newly added pytest.xfail() in changed test file" 0 'WARN \] G1: test\(s\) skipped by this change.*pytest\.xfail' "$ec" "$(printf '%s' "$out" | tr '\n' ' ')"
 git checkout -- tests/test_parser.py
 
+# ── Python import-aware tests_for & one-shot sdlc review context (0.41.0) ──
+# 1. tests_for for Python includes indirect test files that import a changed module, respects SDLC_PYTHON_TEST_IMPORT_MAX cap & off
+cat > "$T/py-imp-pytest.sh" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$*" > "$IMP_ARGS_FILE"
+echo "========================= 2 passed in 0.02s ========================="
+exit 0
+EOF
+chmod +x "$T/py-imp-pytest.sh"
+cp ai-sdlc/sdlc.config.sh ai-sdlc/sdlc.config.impbak
+printf 'from parser import parse\ndef test_consumer_a():\n    assert parse(1) == 1\n' > tests/test_alpha_consumer.py
+printf 'import parser\ndef test_consumer_b():\n    assert parser.parse(2) == 2\n' > tests/test_beta_consumer.py
+printf 'def test_unrelated():\n    assert True\n' > tests/test_unrelated_other.py
+git add tests/test_alpha_consumer.py tests/test_beta_consumer.py tests/test_unrelated_other.py && git commit -qm "add indirect consumer tests"
+sed -i.bak 's/^SDLC_BASE_BRANCH=main$/SDLC_BASE_BRANCH=feat\/py-pack/' ai-sdlc/sdlc.config.sh && rm -f ai-sdlc/sdlc.config.sh.bak
+sed -i.bak "s|APP_py_TEST_SCOPED=.*|APP_py_TEST_SCOPED='bash $T/py-imp-pytest.sh {tests}'|" ai-sdlc/sdlc.config.sh && rm -f ai-sdlc/sdlc.config.sh.bak
+git checkout -qb feat/py-imp
+printf '# import probe\n' >> src/parser.py
+out="$(IMP_ARGS_FILE="$T/imp-args.txt" bash "$CORE/gate/sdlc-gate.sh" --full --no-cache 2>&1)"; ec=$?
+imp_args="$(cat "$T/imp-args.txt" 2>/dev/null || true)"
+check "G5 Python tests_for includes indirect test files importing changed module" 0 'tests/test_alpha_consumer\.py' "$ec" "$imp_args"
+check "G5 Python tests_for includes 'import mod' test files too" 0 'tests/test_beta_consumer\.py' 0 "$imp_args"
+case "$imp_args" in *test_unrelated_other.py*) echo "FAIL  G5 Python tests_for falsely included unrelated test file: $imp_args"; rc=1 ;; *) echo "PASS  G5 Python tests_for excludes unrelated test files" ;; esac
+out="$(SDLC_PYTHON_TEST_IMPORT_MAX=1 IMP_ARGS_FILE="$T/imp-args.txt" bash "$CORE/gate/sdlc-gate.sh" --full --no-cache 2>&1)"; ec=$?
+check "G5 Python tests_for caps extra importers at SDLC_PYTHON_TEST_IMPORT_MAX=1 and notes overflow" 0 'G5 python import scan: matched 2 test file\(s\), running first 1 \(SDLC_PYTHON_TEST_IMPORT_MAX=1' "$ec" "$out"
+out="$(SDLC_PYTHON_TEST_IMPORT_MAX=off IMP_ARGS_FILE="$T/imp-args.txt" bash "$CORE/gate/sdlc-gate.sh" --full --no-cache 2>&1)"; ec=$?
+imp_off="$(cat "$T/imp-args.txt" 2>/dev/null || true)"
+case "$imp_off" in *test_alpha_consumer.py*) echo "FAIL  SDLC_PYTHON_TEST_IMPORT_MAX=off still included importer: $imp_off"; rc=1 ;; *) echo "PASS  SDLC_PYTHON_TEST_IMPORT_MAX=off reverts to name matching only" ;; esac
+
+# 2. sdlc review context bundles gate, review status, diff --stat, checklists, rules, specs, and e2e in one command
+out="$(IMP_ARGS_FILE="$T/imp-args.txt" bash "$CORE/bin/sdlc" review context 2>&1)"; ec=$?
+check "sdlc review context exits 0 and prints gate + review status + diff + checklists + rules + specs + e2e" 0 '── gate ──.*gate exit: 0.*── review status ──.*── diff --stat ──.*src/parser\.py.*── checklists ──.*── rules ──.*── specs ──.*── e2e ──.*off \(SDLC_E2E=off\)' "$ec" "$(printf '%s' "$out" | tr '\n' ' ')"
+git checkout -- src/parser.py
+git checkout -q feat/py-pack && git branch -qD feat/py-imp
+rm -f "$T/imp-args.txt"
+mv ai-sdlc/sdlc.config.impbak ai-sdlc/sdlc.config.sh
+
 exit $rc

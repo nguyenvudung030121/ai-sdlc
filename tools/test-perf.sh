@@ -148,4 +148,10 @@ out="$(S check pipe)"; ec=$?
 check "check io: sub-app uses repo-root .venv/bin/python in a uv workspace monorepo" 0 '\.venv/bin/python\)' "$ec" "$out"
 rm -rf .venv
 
+# 0.41.0: perf run auto-creates missing runs/ dir for ad-hoc scenarios written without perf new
+mkdir -p ai-sdlc/perf/adhoc_io
+cp ai-sdlc/perf/ingest/stream_ok.py ai-sdlc/perf/adhoc_io/direct.py
+out="$(S run adhoc_io direct --repeat 1 --scale 1m)"; ec=$?
+check "run io: auto-creates missing runs/ directory for ad-hoc scenario" 0 'thresholds: ok' "$ec" "$out"
+
 exit $rc

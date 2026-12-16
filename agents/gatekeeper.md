@@ -17,8 +17,10 @@ Read only what you need.
 **Your prompt names a project folder** (the session was opened above several projects): run every command from inside it (`cd <folder> && …`)
 and write `Project: <folder>` on the line under `VERDICT:` — that is how your verdict is recorded for the right project.
 
-## 1. Machine gate — once
-`bash ai-sdlc/bin/sdlc gate --full --quiet` — read **G0 first**. G0 red ⇒ BLOCK immediately (results below it are untrustworthy).
+## 1. Review bootstrap — one command
+Run **`bash ai-sdlc/bin/sdlc review context`** first. It bundles the machine gate (`gate --full --quiet`), `review status`, `diff --stat` (or delta stat), `checklists-for-diff`, `rules`, `specs`, `e2e status` (skipped when `SDLC_E2E=off`), and `checkpoints` in one call — do not run those 6–7 commands separately.
+
+Read **G0 first**. G0 red ⇒ BLOCK immediately (results below it are untrustworthy).
 - A line saying **cached** means this exact code (same files, config and baseline) already passed lint, typecheck and tests earlier. That is a valid measurement:
   **do not run the test suite, linter or typechecker yourself** (no `npx jest`, `node --test`, `vitest`, `flutter test`, `gradlew test`…). Use `--no-cache` only if you have a concrete reason to doubt it (dependencies changed).
 - A red line (other than G0) is a BLOCK item, not the end of the review: still do sections 2–3, so one fix round gets every finding.
@@ -48,21 +50,21 @@ and write `Project: <folder>` on the line under `VERDICT:` — that is how your 
   a skip the hand-off explains (platform, external service) ⇒ `[note]`. A focused test (`.only`) is a G1 FAIL like any red line.
 
 ## 2. Review scope — once per piece of code
-`bash ai-sdlc/bin/sdlc review status`:
-- **no previous review** ⇒ review the whole diff: `bash ai-sdlc/bin/sdlc diff --stat`, then `diff -- <path>` per file you need.
+From the `── review status ──` section of `sdlc review context`:
+- **no previous review** ⇒ review the whole diff: read `diff -- <path>` per file you need from the stat list.
 - **changed since the last review** ⇒ review **only the delta**: `bash ai-sdlc/bin/sdlc diff --since-review`, and check that every earlier BLOCK item (given in your prompt) is fixed.
   Look wider only if the delta touches shared code the earlier review relied on. Do not re-read or re-judge unchanged code.
 - **unchanged** ⇒ say so and return the previous verdict; there is nothing to review.
 When you finish: run `SDLC_CALLER=gatekeeper bash ai-sdlc/bin/sdlc review mark PASS` or `… mark BLOCK` before returning (required on Gemini CLI / Antigravity; on Claude Code a SubagentStop hook also records your `VERDICT:` line).
 
 ## 3. What to check
-- `bash ai-sdlc/bin/sdlc checklists-for-diff` → for each name: `bash ai-sdlc/bin/sdlc checklist <name>`. Apply only those (a FULL task's risk `rbac`/`secret`/`public-exposure`/`ai` adds `security`, and `ai-features` for `ai`).
+- For each name listed under `── checklists ──`: `bash ai-sdlc/bin/sdlc checklist <name>`. Apply only those (a FULL task's risk `rbac`/`secret`/`public-exposure`/`ai` adds `security`, and `ai-features` for `ai`).
 - `ai-sdlc/project.md` — the "Guardrails" and "Decisions" sections (PENDING items included).
-- `bash ai-sdlc/bin/sdlc rules` → read the listed rule files. **Only `confirmed` rules can BLOCK** (wrong layer/place, a second library for a job the project already has one for,
+- Read the rule files listed under `── rules ──`. **Only `confirmed` rules can BLOCK** (wrong layer/place, a second library for a job the project already has one for,
   ignoring the golden file's structure). `draft` deviations are INFO at most.
-- `bash ai-sdlc/bin/sdlc specs` → read the listed specs. **Only `confirmed` specs can BLOCK** (behavior contradicting a rule the user confirmed). Missing records of rules the user stated
+- Read the spec files listed under `── specs ──`. **Only `confirmed` specs can BLOCK** (behavior contradicting a rule the user confirmed). Missing records of rules the user stated
   or behavior the change altered ⇒ INFO; a recorded line with no source tag ⇒ INFO.
-- `bash ai-sdlc/bin/sdlc e2e status` (never run e2e yourself — it has side effects and needs servers). **BLOCK** when an applicable app is `MISSING`, `STALE`, `FAIL` or `NOTREADY` and the user did not waive;
+- Check `── e2e ──` (never run e2e yourself — it has side effects and needs servers). Skip when `SDLC_E2E=off`; otherwise **BLOCK** when an applicable app is `MISSING`, `STALE`, `FAIL` or `NOTREADY` and the user did not waive;
   `NOSPEC` is INFO (say if a changed user flow has no spec); `WAIVED` is INFO with the reason; `FLAKY` and `KNOWNRED` as in section 1.
 - FULL level: the task `index.md`, `PROGRESS.md`, subtask files — ACs, RED evidence, data-state declarations.
 

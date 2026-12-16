@@ -9,7 +9,7 @@
 #   checkpoints [--stage ...] [--brief] [--check] [<paths...>]  external/manual hand-off checkpoints matching the diff (SDLC_CHECKPOINTS)
 #   checkpoints new <name>    scaffold ai-sdlc/checkpoints/<name>.md from template
 #   report [session|--list|--compare A B|--since T --until T]   measure a real session: time, tokens, redundant test/gate runs
-#   review status|tier|self "<checked>"|mark <PASS|BLOCK>   remember which exact code was last reviewed; `diff --since-review` shows only what changed after it
+#   review status|tier|context|self "<checked>"|mark <PASS|BLOCK>   remember which exact code was last reviewed; `context` bundles gate+status+diff --stat+checklists+rules+specs+e2e in one call; `diff --since-review` shows only what changed after it
 #   ready [--head|--push]     may this code be pushed / go to a PR: a green gate --full and a review measured exactly it (reads state, runs nothing; exit 0 yes, 1 no)
 #   diff [git-diff-args]      diff of this branch vs base (committed + working tree), e.g. diff --stat
 #   rules [path ...]          rule files relevant to the given paths (default: current diff), with status
@@ -601,7 +601,41 @@ EOF
         else echo "last review: $verdict · changed since then:"; git -C "$ROOT" diff --stat "$old" "$cur" | sed 's/^/  /'; echo "review only that delta: bash ai-sdlc/bin/sdlc diff --since-review"; fi
         n="$(block_rounds)"; [ "$n" -gt 0 ] && echo "gatekeeper BLOCK rounds on this branch: $n of $MAX_ROUNDS"
         exit 0 ;;
-      *) echo "usage: review status | review tier | review self \"<what you checked>\" | review mark <PASS|BLOCK> (gatekeeper only) | review needed"; exit 1 ;;
+      context)   # one-shot bundle for gatekeeper startup: replaces 6-7 sequential commands without dropping any check
+        echo "── gate ──"
+        bash "$CORE/gate/sdlc-gate.sh" --full --quiet; grc=$?
+        echo "gate exit: $grc"
+        echo "── review status ──"
+        bash "$0" review status
+        echo "── diff --stat ──"
+        if [ -f "$RF" ] && [ "$(cut -d'|' -f4 "$RF")" = "$br" ] && [ "$(cut -d'|' -f1 "$RF")" != "$(tree_hash "$ROOT")" ]; then
+          bash "$0" diff --since-review --stat
+        else
+          bash "$0" diff --stat
+        fi
+        echo "── checklists ──"
+        bash "$0" checklists-for-diff
+        echo "── rules ──"
+        bash "$0" rules
+        echo "── specs ──"
+        bash "$0" specs
+        if [ "${SDLC_E2E:-auto}" = off ]; then
+          echo "── e2e ──"
+          echo "off (SDLC_E2E=off)"
+        else
+          echo "── e2e ──"
+          e2e_s="$(bash "$0" e2e status 2>&1 || true)"
+          if [ -n "$e2e_s" ]; then printf '%s\n' "$e2e_s"; else echo "(no e2e configured)"; fi
+        fi
+        if [ -n "${SDLC_CHECKPOINTS:-}" ]; then
+          cp_s="$(bash "$0" checkpoints --stage VERIFY,HANDOFF --brief 2>/dev/null || true)"
+          if [ -n "$cp_s" ] && [ "$cp_s" != "none" ]; then
+            echo "── checkpoints ──"
+            printf '%s\n' "$cp_s"
+          fi
+        fi
+        exit 0 ;;
+      *) echo "usage: review status | review tier | review context | review self \"<what you checked>\" | review mark <PASS|BLOCK> (gatekeeper only) | review needed"; exit 1 ;;
     esac ;;
   diff)
     cd "$ROOT" || exit 2

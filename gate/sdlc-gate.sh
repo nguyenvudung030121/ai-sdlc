@@ -538,15 +538,78 @@ else
 fi
 
 # ── G5 TEST (ratchet) ──────────────────────────────────────────────────────────
-tests_for() { # <app> → app-relative test files for the change: changed test files + tests named after a changed source file
-  # (orders.service.ts → orders.service.spec.ts / .test.ts, bar.dart → bar_test.dart, Foo.kt → FooTest.kt)
-  # Integration specs (INT_RE) are G11's: they need their own DB and command, so they never go to the unit runner.
-  local app="$1" re src all f t b stem sfx
-  re="$(appvar "$app" TEST_RE)"; [ -n "$re" ] || return 0
-  src="$(appvar "$app" SRC_RE)"
-  all="$(git ls-files -co --exclude-standard -- "$(app_dir "$app")" 2>/dev/null | grep -E "$re" || true)"
+py_import_tests() { # <app_dir> <changed_src_files_nl> <all_test_files_nl> → repo-relative test files directly importing a changed Python module
+  local py="" p pp max_imp="${SDLC_PYTHON_TEST_IMPORT_MAX:-25}"
+  case "$max_imp" in 0|off) return 0 ;; esac
+  for p in "${SDLC_PYTHON:-}" python3 python; do
+    [ -n "$p" ] || continue
+    pp="$(command -v "$p" 2>/dev/null || true)"
+    [ -n "$pp" ] || continue
+    case "$pp" in *WindowsApps*) continue ;; esac
+    py="$pp"; break
+  done
+  [ -n "$py" ] || return 0
+  "$py" - "$1" "$max_imp" "$2" "$3" <<'PY'
+import os, re, sys
+
+adir, max_s, changed_nl, tests_nl = sys.argv[1:5]
+cap = None if max_s == "all" else (int(max_s) if max_s.isdigit() else 25)
+changed = [c.strip() for c in changed_nl.splitlines() if c.strip().endswith(".py")]
+tests = [t.strip() for t in tests_nl.splitlines() if t.strip().endswith(".py")]
+if not changed or not tests:
+    sys.exit(0)
+
+# Build import regexes for each changed Python module (handling both src/<pkg>/... and flat layouts)
+patterns = []
+for f in changed:
+    rel = f
+    if adir != "." and rel.startswith(adir + "/"):
+        rel = rel[len(adir) + 1:]
+    for prefix in ("src/", "lib/"):
+        if rel.startswith(prefix):
+            rel = rel[len(prefix):]
+            break
+    mod = rel[:-3]
+    if mod.endswith("/__init__"):
+        mod = mod[:-9]
+    if not mod or mod.endswith("__main__"):
+        continue
+    dotted = mod.replace("/", ".")
+    parts = dotted.split(".")
+    leaf = parts[-1]
+    parent = ".".join(parts[:-1])
+    # Matches: "from pkg.mod import ...", "import pkg.mod", "from pkg import ..., mod"
+    p_list = [
+        rf"(?:^|\n)[ \t]*from[ \t]+{re.escape(dotted)}(?:\.[A-Za-z0-9_]+)?[ \t]+import\b",
+        rf"(?:^|\n)[ \t]*import[ \t]+[^\n#]*\b{re.escape(dotted)}\b",
+    ]
+    if parent:
+        p_list.append(rf"(?:^|\n)[ \t]*from[ \t]+{re.escape(parent)}[ \t]+import[ \t]+[^\n#]*\b{re.escape(leaf)}\b")
+    patterns.append(re.compile("|".join(p_list)))
+
+if not patterns:
+    sys.exit(0)
+
+hits = []
+for t in tests:
+    try:
+        txt = open(t, encoding="utf-8", errors="replace").read()
+    except OSError:
+        continue
+    if any(p.search(txt) for p in patterns):
+        hits.append(t)
+
+if cap is not None and len(hits) > cap:
+    sys.stderr.write(f"        ↳ G5 python import scan: matched {len(hits)} test file(s), running first {cap} (SDLC_PYTHON_TEST_IMPORT_MAX={cap}; use --all-tests for all)\n")
+    hits = hits[:cap]
+for h in hits:
+    print(h)
+PY
+}
+tests_named_for() { # <app> <test_re> <changed_src_nl> <all_tests_nl> → repo-relative changed or name-matched test files
+  local app="$1" re="$2" ch_src="$3" all="$4" f t b stem sfx
   { files_in "$app" "$re"
-    files_in "$app" "${src:-.}" | grep -vE "$re" | while IFS= read -r f; do
+    printf '%s\n' "$ch_src" | while IFS= read -r f; do
       [ -z "$f" ] && continue
       stem="$(basename "$f")"; stem="${stem%.*}"
       printf '%s\n' "$all" | while IFS= read -r t; do
@@ -556,7 +619,25 @@ tests_for() { # <app> → app-relative test files for the change: changed test f
         case "$b" in "test_${stem}."*|"test_${stem}_"*) printf '%s\n' "$t" ;; esac
       done
     done
-  } | grep -v '^$' | INT="$(appvar "$app" INT_RE)" awk 'ENVIRON["INT"] == "" || $0 !~ ENVIRON["INT"]' | sort -u | rel_to_app "$app"
+  } | grep -v '^$' | sort -u || true
+}
+tests_for() { # <app> → app-relative test files for the change: changed test files + tests named after a changed source file
+  # (orders.service.ts → orders.service.spec.ts / .test.ts, bar.dart → bar_test.dart, Foo.kt → FooTest.kt)
+  # Python apps also include test files that directly import a changed Python module (capped by SDLC_PYTHON_TEST_IMPORT_MAX, default 25).
+  # Integration specs (INT_RE) are G11's: they need their own DB and command, so they never go to the unit runner.
+  local app="$1" re src all ch_src named cand extra
+  re="$(appvar "$app" TEST_RE)"; [ -n "$re" ] || return 0
+  src="$(appvar "$app" SRC_RE)"
+  all="$(git ls-files -co --exclude-standard -- "$(app_dir "$app")" 2>/dev/null | grep -E "$re" || true)"
+  ch_src="$(files_in "$app" "${src:-.}" | grep -vE "$re" || true)"
+  named="$(tests_named_for "$app" "$re" "$ch_src" "$all")"
+  extra=""
+  if has_pack "$app" python && [ -n "$ch_src" ] && [ -n "$all" ]; then
+    # Only pass non-already-named tests into the cap so direct name matches and edited tests are never crowded out
+    cand="$(printf '%s\n' "$all" | awk 'NR==FNR{seen[$0]=1; next} !seen[$0]' <(printf '%s\n' "$named") -)"
+    [ -n "$cand" ] && extra="$(py_import_tests "$(app_dir "$app")" "$ch_src" "$cand")"
+  fi
+  printf '%s\n%s\n' "$named" "$extra" | grep -v '^$' | INT="$(appvar "$app" INT_RE)" awk 'ENVIRON["INT"] == "" || $0 !~ ENVIRON["INT"]' | sort -u | rel_to_app "$app"
 }
 whole_suite_reason() { # <app> → why this change needs the app's whole suite; empty = the scoped run is enough
   local app="$1" re hit d src tre

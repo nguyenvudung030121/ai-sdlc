@@ -28,6 +28,16 @@ is safe only when that layer is reliable — green on every run (G10 PASS, never
 | I6 | a bug fix where the bug lived at the HTTP/DB boundary | the regression spec reproduces it at that layer (fails before the fix) |
 | I7 | a schema change to constraints (unique, foreign key, on-delete) | the violating call → the right error |
 
+## Data, Search, MCP & CLI boundaries (Python / DFIR / pipelines)
+
+| # | The change | Minimum boundary / integration proof |
+|---|---|---|
+| D1 | parser, archive extractor, or binary reader | adversarial fixture (UTF-8 BOM, lone surrogates, `\x00` NUL, corrupt/truncated record, symlink/zip-bomb) — not clean 3-line ASCII alone |
+| D2 | OpenSearch / search mapping, bulk ingestion, DLQ, PIT query | ephemeral container test (`G11`, e.g. `OpenSearchContainer`): strict ECS mapping acceptance, `indexed + dlq == total`, `PIT` leak count `== 0`, multi-index `unmapped_type` sort |
+| D3 | MCP server or HTTP-to-stdio gateway | real stdio pipe framing test (`fd 1` stays valid JSON-RPC under heavy `stderr`, child process tree cleaned on timeout, oversized output spooled with `truncated: true`) |
+| D4 | subprocess wrapper, file-lock ledger, or cross-OS path guard | `shell=False` + scrubbed `env` + `.bat`/`.cmd`/`@file`/flag rejection, canonical symlink containment, and lock-held load→append→verify |
+| D5 | streaming large-file I/O or batch pipeline | `O(1)` memory scale-ladder check (`sdlc perf run <mod> <scen> --ladder ...` or `@pytest.mark.limit_memory`) proving memory stays flat as input scales ≥ 5–10× |
+
 Recommended, not required: flows across several modules (create → add member → act); event listeners that write to the DB.
 Not needed: pure logic, formatting, prompt text, logging, a refactor with no behavior change (say so), client-only changes.
 

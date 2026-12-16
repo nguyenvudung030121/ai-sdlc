@@ -36,8 +36,9 @@ SDLC_APPS="app"                           # space-separated app ids; each needs 
 # TEST_PROOF   off skips G5's proof: the branch's new and changed unit-test files run against the merge-base code, and a file whose tests all pass there
 #              WARNs (they cannot catch the change). Runs for jest, vitest and pytest; for flutter once BASE_LINKS links .dart_tool (e.g. '.dart_tool')
 # TEST_SLOW_MS optional: G12's budget, average ms per test in a changed test file (default 300; off disables) — above it WARN, a file new on the branch
-#              above twice it FAIL. Measured locally, one file at a time (CI is usually several times slower). Flutter: the first testWidgets of a file
-#              also pays the test binding's warm-up (~0.2–0.4 s locally), so a file with one or two widget tests averages higher than its later tests
+#              above twice it FAIL. Measured locally, one file at a time (CI is usually several times slower). Python repos with KDF/crypto (PBKDF2),
+#              Arrow/DuckDB init, or real file I/O unit tests: prefer 1500 (still catches AI `time.sleep()`/huge fixtures without false crypto WARNs).
+#              Flutter: the first testWidgets of a file also pays the test binding's warm-up (~0.2–0.4 s locally), so a file with one or two widget tests averages higher than its later tests
 # TEST_TIMED   optional: how G12 times {files} (app-relative test files) one file at a time and writes its duration report to {out}. Defaults:
 #              vitest 'npx vitest run --no-file-parallelism --reporter=json --outputFile={out} {files}' · jest 'npx jest --runInBand --json --outputFile={out} {files}'
 #              pytest '<launcher> -o addopts= -o junit_family=xunit1 --junitxml={out}/junit.xml {files}' (junit-xml)
@@ -73,8 +74,9 @@ APP_app_TEST_RE='\.(spec|test)\.(ts|tsx)$'
 # ── examples for other stacks (copy, rename the app id) ─────────────────────
 # Python:   PACKS=python · SRC_RE='\.py$' · LINT='uv run ruff check {files}' · FORMAT='uv run ruff format --check {files}' (never --fix / --unsafe-fixes; omit FORMAT if CI does not check formatting)
 #           TYPECHECK='uv run ty check --python-platform all' · TYPECHECK_ERR_RE='error\[[a-z0-9-]+\]'  (mypy: ': error:' · pyright: ' - error:')
-#           TEST='uv run pytest' · TEST_PARSER=pytest · TEST_SCOPED='uv run pytest {tests}'
+#           TEST='uv run pytest' · TEST_PARSER=pytest · TEST_SCOPED='uv run pytest {tests}' · TEST_SLOW_MS=1500 (crypto/I-O Python repos; default 300)
 #           TEST_ALL_RE='(^|/)(pyproject\.toml|uv\.lock|poetry\.lock|requirements[^/]*\.txt|conftest\.py|pytest\.ini)$' · TEST_RE='(^|/)(test_[^/]+|[^/]+_test)\.py$'
+#           SDLC_PYTHON_TEST_IMPORT_MAX=25 (G5 scoped Python also includes test files directly importing changed modules; 0/off disables, all = uncapped)
 # Vitest:   TEST='npx vitest run' · TEST_PARSER=vitest · TEST_SCOPED='npx vitest related --run --passWithNoTests {files}'
 # Flutter:  PACKS=flutter · SRC_RE='\.dart$' · LINT='flutter analyze {files}' · TYPECHECK='' (analyze covers it)
 #           TEST='flutter test' · TEST_PARSER=flutter · TEST_SCOPED='flutter test {tests}' · TEST_ALL_RE='(^|/)pubspec\.(yaml|lock)$' · TEST_RE='_test\.dart$'

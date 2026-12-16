@@ -318,6 +318,7 @@ case "$sub" in
     if [ -f "$PD/$mod/$scen.py" ]; then
       script="$PD/$mod/$scen.py"
       check_io "$app" >/dev/null || { check_io "$app"; exit 3; }
+      mkdir -p "$PD/$mod/runs"
       py="$(app_python "$(adir "$app")")"
       ts="$(date +%Y%m%d-%H%M%S)"; files=""; worst=0
       if [ -n "$ladder" ]; then scales="$(printf '%s' "$ladder" | tr ',' ' ')"; else scales="$scale"; fi
@@ -357,6 +358,7 @@ case "$sub" in
       case " $HOSTS " in *" $h "*) ;; *) echo "REFUSED: $script names host $h, which is not in SDLC_PERF_HOSTS — use \${__ENV.BASE_URL}; perf never targets production"; exit 3 ;; esac
     done
     url="$(url_of "$app")"; ts="$(date +%Y%m%d-%H%M%S)"; files=""; worst=0
+    mkdir -p "$PD/$mod/runs"
     echo "k6 · $script · $url · label $label · $rep run(s)"
     for i in $(seq 1 "$rep"); do
       out="$PD/$mod/runs/$ts-$label-$i.json"; log="$PD/$mod/runs/$ts-$label-$i.log"

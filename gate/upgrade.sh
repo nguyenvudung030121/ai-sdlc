@@ -51,13 +51,23 @@ for app in ${SDLC_APPS:-}; do
                 *) note "$app: TEST ($t) does not call 'vitest run' directly — set APP_${app}_TEST_SCOPED by hand (e.g. 'npx vitest related --run --passWithNoTests {files}')" ;;
               esac ;;
       flutter) case "$t" in "flutter test"*) add "APP_${app}_TEST_SCOPED" "flutter test {tests}" ;; *) note "$app: set APP_${app}_TEST_SCOPED='flutter test {tests}' by hand" ;; esac ;;
+      pytest)
+        case "$t" in
+          "uv run pytest"*) add "APP_${app}_TEST_SCOPED" "uv run pytest {tests}" ;;
+          "poetry run pytest"*) add "APP_${app}_TEST_SCOPED" "poetry run pytest {tests}" ;;
+          "python3 -m pytest"*) add "APP_${app}_TEST_SCOPED" "python3 -m pytest {tests}" ;;
+          "python -m pytest"*) add "APP_${app}_TEST_SCOPED" "python -m pytest {tests}" ;;
+          *"/pytest"|*"/pytest "*) add "APP_${app}_TEST_SCOPED" "${t%%pytest*}pytest {tests}" ;;
+          *) add "APP_${app}_TEST_SCOPED" "pytest {tests}" ;;
+        esac ;;
       *) note "$app: TEST_PARSER=${p:-exit} names no tests — G5 keeps running the whole suite (no TEST_SCOPED)" ;;
     esac
     npm_script "$t" && [ -z "$(ev "$app" TEST_FILES)" ] && case "$p" in jest|vitest) add "APP_${app}_TEST_FILES" "$t$(script_sep "$t"){tests}" ;; esac
-    if [ -z "$(ev "$app" TEST_ALL_RE)" ] && case "$p" in jest|vitest|flutter) true ;; *) false ;; esac; then
+    if [ -z "$(ev "$app" TEST_ALL_RE)" ] && case "$p" in jest|vitest|flutter|pytest) true ;; *) false ;; esac; then
       if [ "$d" = . ]; then pre='(^|/)'; else pre="^$d/"; fi
       extra=""; case " $(ev "$app" PACKS) " in *" prisma "*) extra='|prisma/schema\.prisma' ;; esac
       if [ "$p" = flutter ]; then add "APP_${app}_TEST_ALL_RE" "${pre}pubspec\\.(yaml|lock)\$"
+      elif [ "$p" = pytest ]; then add "APP_${app}_TEST_ALL_RE" "${pre}(pyproject\\.toml|uv\\.lock|poetry\\.lock|requirements[^/]*\\.txt|conftest\\.py|pytest\\.ini)\$"
       else add "APP_${app}_TEST_ALL_RE" "${pre}(package(-lock)?\\.json|pnpm-lock\\.yaml|yarn\\.lock|(jest|vite|vitest)\\.config\\.[cm]?[jt]s|tsconfig[^/]*\\.json${extra})\$"; fi
     fi
   fi

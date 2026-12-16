@@ -16,7 +16,7 @@ stop_checks() { # for the project in ROOT: print the block decision when the age
   if [ "${SDLC_E2E:-auto}" != off ] && [ -f "$CORE/gate/e2e.sh" ]; then
     es="$( (set -a; . "$ROOT/ai-sdlc/sdlc.config.sh"; set +a; cd "$ROOT" && bash "$CORE/gate/e2e.sh" status --machine) 2>/dev/null | awk -F'|' '$2=="MISSING"||$2=="STALE"{printf "%s(%s) ", $1, $2}')"
     if [ -n "$es" ]; then
-      esig="$(printf '%s %s' "$es" "$(git -C "$ROOT" rev-parse HEAD 2>/dev/null)$(git -C "$ROOT" status --porcelain 2>/dev/null | shasum | cut -c1-8)" | shasum | cut -c1-16)"
+      esig="$(printf '%s %s' "$es" "$(git -C "$ROOT" rev-parse HEAD 2>/dev/null)$(git -C "$ROOT" status --porcelain 2>/dev/null | sdlc_sha1 | cut -c1-8)" | sdlc_sha1 | cut -c1-16)"
       if [ "$(cat "$STATE_DIR/stop-nag-e2e" 2>/dev/null)" != "$esig" ]; then
         printf '%s' "$esig" > "$STATE_DIR/stop-nag-e2e"
         stop_block "[ai-sdlc] ${P}End-to-end tests apply to this change but were not run on the current code: $es. Run: ${IN}bash ai-sdlc/bin/sdlc gate --full --e2e --quiet . If the environment is not ready and nothing can be started (sdlc e2e up), tell the user what to start or offer the waiver (sdlc e2e waive — the user approves it in a prompt). Never skip e2e silently."
@@ -28,7 +28,7 @@ stop_checks() { # for the project in ROOT: print the block decision when the age
   # (1b) review — a source file changed and the gatekeeper has not reviewed exactly this code ⇒ block once. (MICRO = no source file touched, so it never gets here.)
   if ! hook_off REVIEWNAG && [ -f "$CORE/bin/sdlc" ]; then
     if rn="$( (set -a; . "$ROOT/ai-sdlc/sdlc.config.sh"; set +a; cd "$ROOT" && bash "$CORE/bin/sdlc" review needed) 2>/dev/null)"; then
-      rsig="$(printf '%s %s' "$rn" "$(git -C "$ROOT" rev-parse HEAD 2>/dev/null)$(git -C "$ROOT" status --porcelain 2>/dev/null | shasum | cut -c1-8)" | shasum | cut -c1-16)"
+      rsig="$(printf '%s %s' "$rn" "$(git -C "$ROOT" rev-parse HEAD 2>/dev/null)$(git -C "$ROOT" status --porcelain 2>/dev/null | sdlc_sha1 | cut -c1-8)" | sdlc_sha1 | cut -c1-16)"
       if [ "$(cat "$STATE_DIR/stop-nag-review" 2>/dev/null)" != "$rsig" ]; then
         printf '%s' "$rsig" > "$STATE_DIR/stop-nag-review"
         stop_block "[ai-sdlc] ${P}$rn. Every source change gets one review before hand-off: run  ${IN}bash ai-sdlc/bin/sdlc review tier  — 'self' (small, low-risk diff, or a small change after the gatekeeper's PASS): check it against  sdlc checklist self-review  and record  sdlc review self \"<what you checked>\" ; 'gatekeeper': spawn a new ai-sdlc:gatekeeper agent in the foreground${pr:+ with the project folder $pr} and wait for its reply (it records its verdict; never SendMessage to an earlier one, never poll review status). Changing a source file is never MICRO. After a BLOCK and a fix, the re-review covers only the delta."
@@ -44,7 +44,7 @@ stop_checks() { # for the project in ROOT: print the block decision when the age
   while IFS= read -r f; do t="$(mtime "$ROOT/$f")"; [ "$t" -gt "$newest" ] && newest="$t"; done <<< "$changed"
   last=0; [ -f "$STATE_DIR/last-gate" ] && read -r last _ < "$STATE_DIR/last-gate"
   [ "$newest" -le "${last:-0}" ] && return 0
-  sig="$(printf '%s %s' "$changed" "$newest" | shasum | cut -c1-16)"
+  sig="$(printf '%s %s' "$changed" "$newest" | sdlc_sha1 | cut -c1-16)"
   [ "$(cat "$STATE_DIR/stop-nag" 2>/dev/null)" = "$sig" ] && return 0
   printf '%s' "$sig" > "$STATE_DIR/stop-nag"
   n="$(printf '%s\n' "$changed" | grep -c .)"
@@ -63,7 +63,7 @@ task_done() { # the project in ROOT: on a feature branch, committed, and `sdlc r
 context_tokens() { # → the context of the conversation's last model turn (input + cache read + cache write, from its transcript); 0 = unknown
   local tp; tp="$(jget transcript_path)"; case "$tp" in "~"*) tp="$HOME${tp#\~}" ;; esac
   [ -f "$tp" ] || { echo 0; return; }
-  python3 -c 'import json, os, sys
+  "$PY_BIN" -c 'import json, os, sys
 p = sys.argv[1]; n = 0
 with open(p, "rb") as f:
     size = os.path.getsize(p)

@@ -1,6 +1,6 @@
 ---
 name: init
-description: Bootstrap the AI-SDLC workflow in a repository — detect the stack (Node/NestJS/Prisma/Next.js, Flutter, Android, iOS), write the local project adapter (ai-sdlc/ config, rules, shim), keep it out of the team's git, measure the baseline. Use when the user wants to set up or re-configure the SDLC/agent workflow in a project.
+description: Bootstrap the AI-SDLC workflow in a repository — detect the stack (Node/NestJS/Prisma/Next.js, Python, Flutter, Android, iOS), write the local project adapter (ai-sdlc/ config, rules, shim), keep it out of the team's git, measure the baseline. Use when the user wants to set up or re-configure the SDLC/agent workflow in a project.
 argument-hint: "[re-init]"
 disable-model-invocation: true
 ---
@@ -19,10 +19,10 @@ every step below run inside it (`cd <repo> && …`) — each gets its own `ai-sd
    - `ai-sdlc/sdlc.config.sh` — `SDLC_CORE` = a stable checkout of this repo: the user's local clone if they develop the core,
      else `~/.claude/plugins/marketplaces/ai-sdlc-custom` or `~/.gemini/config/plugins/ai-sdlc` (never the versioned `plugins/cache/...` path — it changes on update),
      one `APP_<id>_*` block per detected app with commands taken from the project's real scripts. **Never** put an
-     auto-fixing lint script in `LINT` — call the linter directly on `{files}`. Give every app with a jest, vitest or flutter suite a
+     auto-fixing lint script in `LINT` — call the linter directly on `{files}` (for Python: `uv run ruff check {files}`, never `--fix` or `--unsafe-fixes`). Give every app with a jest, vitest, flutter or pytest suite a
      `TEST_SCOPED` (the tests related to the change; examples in the template) and a `TEST_ALL_RE` for its dependency and test-config files;
-     `TEST` stays the whole suite. When `TEST` is an npm script, set `TEST_FILES='npm test -- {tests}'`. G12 times changed test files by itself
-     for vitest, jest, Flutter and Gradle (`TEST_SLOW_MS`, default 300 ms per test); another runner (iOS/XCTest…) only with a `TEST_TIMED` and its
+     `TEST` stays the whole suite. For Python apps, set `PACKS="python"`, `TYPECHECK='uv run ty check --python-platform all'` (or `basedpyright`/`mypy`), `TEST_PARSER='pytest'`, and `TEST_RE='(^|/)(test_[^/]+|[^/]+_test)\.py$'`. When `TEST` is an npm script, set `TEST_FILES='npm test -- {tests}'`. G12 times changed test files by itself
+     for vitest, jest, pytest, Flutter and Gradle (`TEST_SLOW_MS`, default 300 ms per test); another runner (iOS/XCTest…) only with a `TEST_TIMED` and its
      `TEST_TIMED_FORMAT` (jest-json, flutter-json, or junit-xml from any tool that writes JUnit XML, e.g. `xcbeautify --report junit`). Fill `SDLC_CHECKLIST_MAP` from the stack
      (e.g. `^backend/|backend-nestjs security silent-failure`, `prisma/|db-prisma`, `^frontend/.*\.tsx$|web-react-next i18n a11y`,
      `\.dart$|mobile-flutter`, `\.kt$|mobile-android`, `\.swift$|mobile-ios`, AI feature paths `|ai-features`).

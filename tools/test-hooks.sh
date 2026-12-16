@@ -469,4 +469,25 @@ has "SessionStart with filled specs directs SRS/planning to ai-sdlc/specs/index.
 out="$(ev "$P" SessionStart '{"source": "startup"}' | bash "$H/session-start.sh")"
 has "parent-folder SessionStart mentions ai-sdlc/specs/index.md for SRS analysis or planning" "$out" "ai-sdlc/specs/index.md"
 
+# ── Cross-VM (0.33.0): PowerShell matcher/guards, uv/poetry add dep prompts, and Windows backslash path normalization ──
+has "hooks.json matches Bash|PowerShell for PreToolUse and PostToolUse" "$(cat "$CORE/hooks/hooks.json")" '"matcher": "Bash|PowerShell"'
+out="$(ev "$C" PreToolUse '{"tool_name":"PowerShell","tool_input":{"command":"Remove-Item -Recurse -Force C:\\"}}' | bash "$H/guard-bash.sh")"
+has "guard-bash denies PowerShell Remove-Item -Recurse on drive root" "$out" '"permissionDecision": "deny"' "Refusing a recursive PowerShell delete"
+out="$(ev "$C" PreToolUse '{"tool_name":"PowerShell","tool_input":{"command":"Remove-Item .git -Recurse -Force"}}' | bash "$H/guard-bash.sh")"
+has "guard-bash denies PowerShell Remove-Item .git -Recurse" "$out" '"permissionDecision": "deny"' "Refusing a recursive PowerShell delete"
+out="$(ev "$C" PreToolUse '{"tool_name":"PowerShell","tool_input":{"script":"git push --force origin feat/x"}}' | bash "$H/guard-bash.sh")"
+has "guard-bash reads tool_input.script fallback and denies git push --force" "$out" '"permissionDecision": "deny"' "Force push is blocked"
+out="$(ev "$C" PreToolUse '{"tool_name":"PowerShell","tool_input":{"command":"Get-Content .env"}}' | bash "$H/guard-bash.sh")"
+has "guard-bash denies PowerShell Get-Content .env secret read" "$out" '"permissionDecision": "deny"' "holds secrets"
+out="$(ev "$C" PreToolUse '{"tool_name":"Bash","tool_input":{"command":"uv add pyarrow"}}' | bash "$H/guard-bash.sh")"
+has "guard-bash asks before uv add" "$out" '"permissionDecision": "ask"' "Adding a dependency"
+out="$(ev "$C" PreToolUse '{"tool_name":"Bash","tool_input":{"command":"poetry add duckdb"}}' | bash "$H/guard-bash.sh")"
+has "guard-bash asks before poetry add" "$out" '"permissionDecision": "ask"' "Adding a dependency"
+out="$(ev "$C" PreToolUse '{"tool_name":"Bash","tool_input":{"command":"uv pip install -r requirements.txt"}}' | bash "$H/guard-bash.sh")"
+[ -z "$out" ] && echo "PASS  guard-bash allows uv pip install -r requirements.txt" || { echo "FAIL  guard-bash blocked uv pip install -r: $out"; rc=1; }
+( cd "$C" && git checkout -q main )
+win_path="$(printf '%s' "$C/src/a.py" | tr '/' '\\')"
+out="$(python3 -c 'import json,sys; print(json.dumps({"cwd": sys.argv[1], "hook_event_name": "PreToolUse", "tool_name": "Edit", "tool_input": {"file_path": sys.argv[2]}}))' "$C" "$win_path" | bash "$H/guard-edit.sh")"
+has "guard-edit normalizes Windows backslash file paths and blocks edits on protected branch" "$out" '"permissionDecision": "deny"' "On protected branch 'main'"
+
 exit $rc

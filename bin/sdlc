@@ -49,12 +49,24 @@ changed_files() {
 }
 rule_status() { awk 'NR==1&&$0!="---"{exit} NR>1&&$0=="---"{exit} /^status:/{print $2; exit}' "$1" 2>/dev/null; }
 app_dir() { eval "local d=\${APP_$1_DIR:-$1}"; printf '%s' "$d"; }
+sdlc_python() {
+  local p pp
+  for p in "${SDLC_PYTHON:-}" python3 python; do
+    [ -n "$p" ] || continue
+    pp="$(command -v "$p" 2>/dev/null || true)"
+    [ -n "$pp" ] || continue
+    case "$pp" in *WindowsApps*) continue ;; esac
+    printf '%s' "$pp"; return 0
+  done
+  return 1
+}
 
 # ── versions: the scripts run from SDLC_CORE, but Claude Code loads skills, agents and hooks from the installed plugin — the two can differ ──
 version_lines() { # → "core: …" and "plugin: …" lines for doctor
-  local sha; sha="$(git -C "$CORE" rev-parse --short HEAD 2>/dev/null)"
-  command -v python3 >/dev/null || { echo "core:    $CORE"; echo "plugin:  unknown (python3 not found)"; return; }
-  python3 - "$CORE" "$ROOT" "${CLAUDE_CONFIG_DIR:-$HOME/.claude}" "$sha" <<'PY'
+  local sha py; sha="$(git -C "$CORE" rev-parse --short HEAD 2>/dev/null)"
+  py="$(sdlc_python 2>/dev/null || true)"
+  [ -n "$py" ] || { echo "core:    $CORE"; echo "plugin:  unknown (python3/python not found)"; return; }
+  "$py" - "$CORE" "$ROOT" "${CLAUDE_CONFIG_DIR:-$HOME/.claude}" "$sha" <<'PY'
 import json, os, sys
 core, root, cfg, sha = sys.argv[1:5]
 def load(p):
@@ -95,19 +107,19 @@ print(f"{line} ≠ core {cv}: skills, agents and hooks run {pv}, the scripts run
 PY
   local agy_dir="${AGY_CONFIG_DIR:-$HOME/.gemini/config/plugins}/ai-sdlc" gem_dir="${GEMINI_EXTENSIONS_DIR:-$HOME/.gemini/extensions}/ai-sdlc" hv
   if [ -f "$agy_dir/plugin.json" ]; then
-    hv="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("version","?"))' "$agy_dir/plugin.json" 2>/dev/null || echo "?")"
-    cv="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("version","?"))' "$CORE/.claude-plugin/plugin.json" 2>/dev/null || echo "?")"
+    hv="$("$py" -c 'import json,sys; print(json.load(open(sys.argv[1])).get("version","?"))' "$agy_dir/plugin.json" 2>/dev/null || echo "?")"
+    cv="$("$py" -c 'import json,sys; print(json.load(open(sys.argv[1])).get("version","?"))' "$CORE/.claude-plugin/plugin.json" 2>/dev/null || echo "?")"
     echo "antigravity: ai-sdlc $hv · $([ "$hv" = "$cv" ] && echo 'same as the core' || echo "≠ core $cv (re-link $agy_dir or run ai-sdlc-sync)")"
   fi
   if [ -f "$gem_dir/gemini-extension.json" ]; then
-    hv="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("version","?"))' "$gem_dir/gemini-extension.json" 2>/dev/null || echo "?")"
-    cv="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("version","?"))' "$CORE/.claude-plugin/plugin.json" 2>/dev/null || echo "?")"
+    hv="$("$py" -c 'import json,sys; print(json.load(open(sys.argv[1])).get("version","?"))' "$gem_dir/gemini-extension.json" 2>/dev/null || echo "?")"
+    cv="$("$py" -c 'import json,sys; print(json.load(open(sys.argv[1])).get("version","?"))' "$CORE/.claude-plugin/plugin.json" 2>/dev/null || echo "?")"
     echo "gemini-cli:  ai-sdlc $hv · $([ "$hv" = "$cv" ] && echo 'same as the core' || echo "≠ core $cv (gemini extensions link $CORE/adapters/gemini/ai-sdlc)")"
   fi
 }
 
 # ── review tier: a small, low-risk diff gets the agent's own checklist review instead of a gatekeeper run (the costliest step of a LIGHT task) ──
-RISK_RE_DEFAULT='(payment|billing|invoice|migration|schema\.prisma|\.sql$|(^|/)(package\.json|pubspec\.yaml|build\.gradle(\.kts)?|Podfile|Package\.swift|go\.mod|requirements\.txt)$)'
+RISK_RE_DEFAULT='(payment|billing|invoice|migration|schema\.prisma|\.sql$|(^|/)(package\.json|pubspec\.yaml|build\.gradle(\.kts)?|Podfile|Package\.swift|go\.mod|pyproject\.toml|uv\.lock|poetry\.lock|requirements[^/]*\.txt)$)'
 # security paths: they go to the gatekeeper whatever their size, and add the security checklist at every level (SDLC_SECURITY_RE=off: none)
 SECURITY_RE_DEFAULT='(auth|login|permission|rbac|role|guard|polic|secret|token|crypt|password|session|keychain|keystore|biometric|secure_?storage|(^|/)AndroidManifest\.xml$|(^|/)Info\.plist$|\.entitlements$|network_security_config\.xml$|deep_?link|app_?link|universal_?link|web_?view)'
 security_paths() { # <paths> → those matching SDLC_SECURITY_RE (case-insensitive)
@@ -232,7 +244,7 @@ cmd="${1:-}"; shift || true
 case "$cmd" in
   gate) exec bash "$CORE/gate/sdlc-gate.sh" "$@" ;;
   baseline) exec bash "$CORE/gate/baseline.sh" "$@" ;;
-  report) exec python3 "$CORE/tools/session_report.py" --project-dir "$ROOT" "$@" ;;
+  report) exec "$(sdlc_python || echo python3)" "$CORE/tools/session_report.py" --project-dir "$ROOT" "$@" ;;
   e2e) exec bash "$CORE/gate/e2e.sh" "$@" ;;
   perf) exec bash "$CORE/gate/perf.sh" "$@" ;;
   testdb) exec bash "$CORE/gate/testdb.sh" "$@" ;;

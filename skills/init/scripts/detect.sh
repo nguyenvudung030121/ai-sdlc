@@ -12,10 +12,18 @@ echo "branches: $(git branch -a --format='%(refname:short)' 2>/dev/null | sed 's
 has() { [ -e "$1" ]; }
 pkg_has() { node -e "const p=require('./$1/package.json');const d={...p.dependencies,...p.devDependencies};process.exit(d['$2']?0:1)" 2>/dev/null; }
 pkg_script() { node -e "const p=require('./$1/package.json');console.log((p.scripts||{})['$2']||'')" 2>/dev/null; }
+py_has() { # <dir> <pkg-or-tool> — case-insensitive match in pyproject.toml or requirements*.txt (ignoring comments)
+  local d="$1" p="$2" f
+  for f in "$d/pyproject.toml" "$d"/requirements*.txt; do
+    [ -f "$f" ] || continue
+    sed 's/#.*//' "$f" 2>/dev/null | grep -qiE "(^|[^A-Za-z0-9_.-])${p}([^A-Za-z0-9_.-]|$)" && return 0
+  done
+  return 1
+}
 
 FLUTTER_DIRS=""
-CANDIDATES="$(find . -maxdepth 3 \( -name node_modules -o -name .git -o -name build -o -name Pods -o -name .dart_tool -o -name ai-sdlc \) -prune -o \
-  \( -name package.json -o -name pubspec.yaml -o -name gradlew -o -name Podfile -o -name '*.xcodeproj' -o -name Package.swift \) -print 2>/dev/null | sort)"
+CANDIDATES="$(find . -maxdepth 3 \( -name node_modules -o -name .git -o -name build -o -name Pods -o -name .dart_tool -o -name ai-sdlc -o -name .venv -o -name venv -o -name __pycache__ -o -name .mypy_cache -o -name .ruff_cache -o -name .pytest_cache \) -prune -o \
+  \( -name package.json -o -name pubspec.yaml -o -name gradlew -o -name Podfile -o -name '*.xcodeproj' -o -name Package.swift -o -name pyproject.toml -o -name requirements.txt \) -print 2>/dev/null | sort)"
 for f in $(printf '%s\n' "$CANDIDATES" | grep 'pubspec.yaml$'); do FLUTTER_DIRS="$FLUTTER_DIRS $(dirname "$f")"; done
 under_flutter() { local fd; for fd in $FLUTTER_DIRS; do case "$1" in "$fd"/*) return 0 ;; esac; done; return 1; }   # local: the loop below owns d
 
@@ -57,6 +65,18 @@ while IFS= read -r f; do
       has "$d/Podfile" && info="$info pods"
       has "$d/.swiftlint.yml" && info="$info lint:swiftlint"
       proj="$(ls -d "$d"/*.xcodeproj 2>/dev/null | head -1)"; [ -n "$proj" ] && info="$info project:$(basename "$proj")"
+      echo "app: $d $info" ;;
+    */pyproject.toml|*/requirements.txt)
+      SEEN="$SEEN $d"; info="kind=python"
+      if has "$d/uv.lock" || grep -qsE '^\[tool\.uv' "$d/pyproject.toml"; then info="$info pkg:uv"
+      elif has "$d/poetry.lock" || grep -qsE '^\[tool\.poetry' "$d/pyproject.toml"; then info="$info pkg:poetry"
+      elif has "$d/requirements.txt"; then info="$info pkg:pip"; fi
+      has "$d/.venv" && info="$info venv:.venv"
+      for t in pytest pytest-memray pytest-benchmark pytest-asyncio pytest-xdist; do py_has "$d" "$t" && info="$info test:$t"; done
+      if py_has "$d" ruff || has "$d/ruff.toml" || has "$d/.ruff.toml"; then info="$info lint:ruff"; fi
+      if py_has "$d" ty || has "$d/ty.toml" || grep -qsE '^\[tool\.ty' "$d/pyproject.toml"; then info="$info type:ty"; fi
+      for t in basedpyright pyright mypy; do py_has "$d" "$t" && info="$info type:$t"; done
+      for t in pyarrow polars duckdb opensearch-py elasticsearch pydantic pandera evtx testcontainers fastapi django sqlalchemy alembic; do py_has "$d" "$t" && info="$info dep:$t"; done
       echo "app: $d $info" ;;
   esac
 done <<< "$CANDIDATES"

@@ -14,31 +14,32 @@ SDLC_APPS="app"                           # space-separated app ids; each needs 
 
 # ── per app ─────────────────────────────────────────────────────────────────
 # DIR          path from repo root ("." for single-app repos)
-# PACKS        env/migration packs: node prisma flutter android ios
+# PACKS        env/migration packs: node prisma python flutter android ios
 # SRC_RE       regex of lintable source files (repo-relative path)
 # LINT         lint command run inside DIR; {files} = changed files relative to DIR (no {files} ⇒ whole app, skipped in --fast). NEVER an auto-fix script.
-#              LINT_STDIN lints one file from stdin ({file} = its path) so G3 can compare with the merge base; derived for eslint and swiftlint, set it for other linters
-#              G3 counts errors from eslint, "path:line:col: error:" (SwiftLint, swiftc, clang) and "error •" (dart/flutter analyze) output; a failing linter
+#              LINT_STDIN lints one file from stdin ({file} = its path) so G3 can compare with the merge base; derived for eslint, swiftlint and ruff, set it for other linters
+#              G3 counts errors from eslint, ruff concise, "path:line:col: error:" (SwiftLint, swiftc, clang) and "error •" (dart/flutter analyze) output; a failing linter
 #              with nothing it can count fails G3
 # TYPECHECK    command run inside DIR; TYPECHECK_ERR_RE counts error lines (empty ⇒ exit code only)
-# BASE_LINKS   folders linked into the merge-base worktree where G4/G5 tell old errors and failing tests from new ones (default node_modules; Next.js: 'node_modules .next')
+# BASE_LINKS   folders linked into the merge-base worktree where G4/G5 tell old errors and failing tests from new ones (default .venv for python, else node_modules; Next.js: 'node_modules .next')
 #              (TYPECHECK_BASE_LINKS is the older name and still read)
-# TEST         the app's whole suite, run inside DIR; TEST_PARSER: jest | vitest | flutter | exit (exit gives no test names: failures cannot be compared with the base)
+# TEST         the app's whole suite, run inside DIR; TEST_PARSER: jest | vitest | flutter | pytest | exit (exit gives no test names: failures cannot be compared with the base)
 # TEST_SCOPED  optional: only the tests related to the change — what G5 runs at --full (TEST runs with --all-tests, a TEST_ALL_RE change, or a deleted source file)
 #              {files} = changed files relative to DIR (for runners that follow imports: jest --findRelatedTests, vitest related)
-#              {tests} = changed test files + tests named after a changed source file (orders.service.ts → orders.service.spec.ts, bar.dart → bar_test.dart)
+#              {tests} = changed test files + tests named after a changed source file (orders.service.ts → orders.service.spec.ts, parser.py → test_parser.py, bar.dart → bar_test.dart)
 # TEST_ALL_RE  repo-relative regex: changing a matching file runs the whole suite (dependencies, test config, shared setup)
 # TEST_FILES   runs given test files ({tests}); G5 uses it on the merge base for the tests that fail now. Default: TEST_SCOPED if it takes {tests}, else TEST + " {tests}"
 #              (set it when TEST is an npm script: 'npm test -- {tests}')
 # TEST_RE      regex of test files (repo-relative); G1 checks their trace tag when SDLC_TRACE_TAG is on
 # TEST_NOTE    optional reminder printed after G5 (e.g. "e2e not in gate — run manually")
 # TEST_PROOF   off skips G5's proof: the branch's new and changed unit-test files run against the merge-base code, and a file whose tests all pass there
-#              WARNs (they cannot catch the change). Runs for jest and vitest; for flutter once BASE_LINKS links .dart_tool (e.g. '.dart_tool')
+#              WARNs (they cannot catch the change). Runs for jest, vitest and pytest; for flutter once BASE_LINKS links .dart_tool (e.g. '.dart_tool')
 # TEST_SLOW_MS optional: G12's budget, average ms per test in a changed test file (default 300; off disables) — above it WARN, a file new on the branch
 #              above twice it FAIL. Measured locally, one file at a time (CI is usually several times slower). Flutter: the first testWidgets of a file
 #              also pays the test binding's warm-up (~0.2–0.4 s locally), so a file with one or two widget tests averages higher than its later tests
 # TEST_TIMED   optional: how G12 times {files} (app-relative test files) one file at a time and writes its duration report to {out}. Defaults:
 #              vitest 'npx vitest run --no-file-parallelism --reporter=json --outputFile={out} {files}' · jest 'npx jest --runInBand --json --outputFile={out} {files}'
+#              pytest '<launcher> -o addopts= -o junit_family=xunit1 --junitxml={out}/junit.xml {files}' (junit-xml)
 #              flutter (TEST_PARSER flutter or a TEST running flutter test, same launcher: fvm …) 'flutter test --concurrency=1 --file-reporter json:{out} {files}'
 #              Gradle (a TEST running gradlew with a test task): that task once, its outputs cleaned first, with {gradle-tests} = one --tests <class> per
 #              changed file under src/test/java|kotlin (Kotlin: the classes the file declares) — G12 collects <module>/build/test-results/<task>/TEST-*.xml.
@@ -69,6 +70,10 @@ APP_app_TEST_RE='\.(spec|test)\.(ts|tsx)$'
 # APP_app_INT_REQUIRED_RE='\.(controller|guard|decorator|pipe|interceptor|middleware|dto)\.ts$|prisma/schema\.prisma$'
 
 # ── examples for other stacks (copy, rename the app id) ─────────────────────
+# Python:   PACKS=python · SRC_RE='\.py$' · LINT='uv run ruff check {files}' (never --fix / --unsafe-fixes)
+#           TYPECHECK='uv run ty check --python-platform all' · TYPECHECK_ERR_RE='error\[[a-z0-9-]+\]'  (mypy: ': error:' · pyright: ' - error:')
+#           TEST='uv run pytest' · TEST_PARSER=pytest · TEST_SCOPED='uv run pytest {tests}'
+#           TEST_ALL_RE='(^|/)(pyproject\.toml|uv\.lock|poetry\.lock|requirements[^/]*\.txt|conftest\.py|pytest\.ini)$' · TEST_RE='(^|/)(test_[^/]+|[^/]+_test)\.py$'
 # Vitest:   TEST='npx vitest run' · TEST_PARSER=vitest · TEST_SCOPED='npx vitest related --run --passWithNoTests {files}'
 # Flutter:  PACKS=flutter · SRC_RE='\.dart$' · LINT='flutter analyze {files}' · TYPECHECK='' (analyze covers it)
 #           TEST='flutter test' · TEST_PARSER=flutter · TEST_SCOPED='flutter test {tests}' · TEST_ALL_RE='(^|/)pubspec\.(yaml|lock)$' · TEST_RE='_test\.dart$'
@@ -127,7 +132,7 @@ SDLC_SUITE_BUDGET=300            # seconds under which G5 runs the whole suite b
 
 # ── review routing: "path-regex|checklist names" (core is always included) ─
 SDLC_CHECKLIST_MAP='
-\.(ts|tsx|js|dart|kt|swift)$|silent-failure
+\.(ts|tsx|js|py|dart|kt|swift)$|silent-failure
 '
 
 # ── audit offer: at the start of a FULL task or a bug fix the agent may offer /ai-sdlc:audit first (sdlc audit offer); defaults apply without these lines ──

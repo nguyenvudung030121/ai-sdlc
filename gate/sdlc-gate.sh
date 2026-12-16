@@ -105,24 +105,27 @@ has_pack() { case " $(appvar "$1" PACKS) " in *" $2 "*) return 0 ;; esac; return
 for p in "$CORE"/gate/packs/*.sh; do . "$p"; done   # shellcheck source=/dev/null
 
 lint_err_count() { # stdin = linter output → number of errors. Formats: eslint summary "✖ N problems (E errors…", else error rows of
-  # eslint stylish "  line:col  error", compiler style "path:line[:col]: error: …" (SwiftLint, swiftc, clang, gcc; "<nopath>:" from stdin)
-  # and dart/flutter analyze "  error • …". 0 = none of these seen — G3 never reads that as clean when the linter failed.
+  # eslint stylish "  line:col  error", compiler style "path:line[:col]: error: …" (SwiftLint, swiftc, clang, gcc; "<nopath>:" from stdin),
+  # ruff concise "path:line:col: F401 …" / "invalid-syntax: …" / "error[CODE] …", and dart/flutter analyze "  error • …".
+  # 0 = none of these seen — G3 never reads that as clean when the linter failed.
   local t e; t="$(strip_ansi)"
   e="$(printf '%s\n' "$t" | grep -oE '✖ [0-9]+ problems? \([0-9]+ errors?' | tail -1 | grep -oE '\([0-9]+' | tr -d '(')"
-  [ -z "$e" ] && e="$(printf '%s\n' "$t" | grep -cE '^[[:space:]]+[0-9]+:[0-9]+[[:space:]]+error|:[0-9]+(:[0-9]+)?:[[:space:]]*(fatal )?error:|^[[:space:]]*error[[:space:]]+•' || true)"
+  [ -z "$e" ] && e="$(printf '%s\n' "$t" | grep -cE '^[[:space:]]+[0-9]+:[0-9]+[[:space:]]+error|:[0-9]+(:[0-9]+)?:[[:space:]]*((fatal )?error(\[[^]]+\])?[: ]|invalid-syntax:|[A-Z]+[0-9]+[[:space:]])|^[[:space:]]*error[[:space:]]+•' || true)"
   printf '%s' "${e:-0}"
 }
 lint_stdin_cmd() { # <app> <lint cmd> → the command that lints one file read from stdin ({file} = its path), for comparing with the merge base
-  local c; c="$(appvar "$1" LINT_STDIN)"; [ -n "$c" ] && { printf '%s' "$c"; return; }
+  local c r; c="$(appvar "$1" LINT_STDIN)"; [ -n "$c" ] && { printf '%s' "$c"; return; }
   case "$2" in
     *eslint*) printf '%s' 'npx eslint --stdin --stdin-filename {file}' ;;
     *swiftlint*"{files}"*) printf '%s' "${2//\{files\}/--use-stdin}" ;;   # same binary and options; .swiftlint.yml is read from the app dir
+    *ruff*"{files}"*) r='--stdin-filename {file} -'; printf '%s' "${2//\{files\}/$r}" ;;
+    *ruff*) printf '%s' 'ruff check --stdin-filename {file} -' ;;
   esac
 }
 
 type_sig_of() { # <err_re> <log line> → "file: <err_re match>". Line/col move with edits and tsc prints unions in an unstable
   # order, so neither the position nor the message text is part of the signature — only the file and the error code.
-  local f; f="$(printf '%s' "$2" | sed -E 's/^[[:space:]]*//; s/[(:].*$//')"
+  local f; f="$(printf '%s' "$2" | tr '\\' '/' | sed -E 's/^[[:space:]]*//; s/[(:].*$//')"
   printf '%s: %s\n' "$f" "$(printf '%s' "$2" | grep -oE "$1" | head -1)"
 }
 type_sigs() { # <err_re>, stdin = typecheck log → sorted error signatures (a multiset: one line per error)
@@ -141,9 +144,12 @@ type_owners() { # <app> <err_re>, stdin = typecheck log → " file (last author)
     printf ' %s (%s)' "$f" "${who:-?}"
   done
 }
-base_links() { # <app> → folders linked into the merge-base worktree (APP_<id>_BASE_LINKS, else TYPECHECK_BASE_LINKS, default node_modules)
+base_links() { # <app> → folders linked into the merge-base worktree (APP_<id>_BASE_LINKS, else TYPECHECK_BASE_LINKS, default .venv for python else node_modules)
   local l; l="$(appvar "$1" BASE_LINKS)"; [ -z "$l" ] && l="$(appvar "$1" TYPECHECK_BASE_LINKS)"
-  printf '%s' "${l:-node_modules}"
+  if [ -z "$l" ]; then
+    if has_pack "$1" python; then l=".venv"; else l="node_modules"; fi
+  fi
+  printf '%s' "$l"
 }
 strip_dir() { # <dir> — removes "<dir>/" (logical and physical path) from stdin, so logs from different checkouts compare; empty dir = no change
   local p c; [ -n "$1" ] || { cat; return; }
@@ -156,15 +162,27 @@ strip_dir() { # <dir> — removes "<dir>/" (logical and physical path) from stdi
 }
 run_at_base() { # <app> <cmd> <log> → runs <cmd> inside the app dir of a throw-away worktree of the merge base; 1 = could not
   # The app's installed dependencies are linked in (base_links). Paths of the worktree are stripped from the log.
-  local app="$1" cmd="$2" log="$3" d tmp wt l
+  local app="$1" cmd="$2" log="$3" d tmp wt l juncs="" j py_env=""
   [ -n "$MERGE_BASE" ] || return 1
   d="$(app_dir "$app")"
   tmp="$(mktemp -d)" || return 1; wt="$tmp/base"
   git worktree add --detach -q "$wt" "$MERGE_BASE" >/dev/null 2>&1 || { rm -rf "$tmp"; return 1; }
   for l in $(base_links "$app"); do
-    [ -e "$ROOT/$d/$l" ] && [ ! -e "$wt/$d/$l" ] && ln -s "$ROOT/$d/$l" "$wt/$d/$l"
+    if [ -e "$ROOT/$d/$l" ] && [ ! -e "$wt/$d/$l" ]; then
+      if ! ln -s "$ROOT/$d/$l" "$wt/$d/$l" 2>/dev/null; then
+        # Windows without Developer Mode cannot create symlinks: fall back to an NTFS directory junction and unlink it safely before cleanup.
+        if [ -d "$ROOT/$d/$l" ] && command -v cmd.exe >/dev/null 2>&1 && command -v cygpath >/dev/null 2>&1; then
+          cmd.exe //c mklink //J "$(cygpath -w "$wt/$d/$l")" "$(cygpath -w "$ROOT/$d/$l")" >/dev/null 2>&1 \
+            && juncs="$juncs"$'\n'"$wt/$d/$l"
+        fi
+      fi
+    fi
   done
-  (cd "$wt/$d" && eval "$cmd") 2>&1 | strip_dir "$(cd "$wt/$d" && pwd)" > "$log"
+  if has_pack "$app" python && [ -d "$ROOT/$d/.venv" ]; then py_env="$ROOT/$d/.venv"; fi
+  (cd "$wt/$d" && { if [ -n "$py_env" ]; then VIRTUAL_ENV="$py_env" UV_PROJECT_ENVIRONMENT="$py_env" eval "$cmd"; else eval "$cmd"; fi; }) 2>&1 | strip_dir "$(cd "$wt/$d" && pwd)" > "$log"
+  if [ -n "$juncs" ] && command -v cmd.exe >/dev/null 2>&1 && command -v cygpath >/dev/null 2>&1; then
+    while IFS= read -r j; do [ -n "$j" ] && cmd.exe //c rmdir "$(cygpath -w "$j")" >/dev/null 2>&1 || true; done <<< "$juncs"
+  fi
   git worktree remove --force "$wt" >/dev/null 2>&1; rm -rf "$tmp"
   return 0
 }
@@ -172,7 +190,7 @@ base_type_sigs() { # <app> <cmd> <err_re> → prints the path of the error signa
   # Cached per merge base + command, so the typecheck runs once per base commit.
   local app="$1" cmd="$2" re="$3" key out
   [ -n "$MERGE_BASE" ] || return 1
-  key="$(printf 'v2|%s|%s|%s|%s' "$MERGE_BASE" "$cmd" "$re" "$(base_links "$app")" | shasum | cut -c1-12)"
+  key="$(printf 'v2|%s|%s|%s|%s' "$MERGE_BASE" "$cmd" "$re" "$(base_links "$app")" | sdlc_sha1 | cut -c1-12)"
   out="$ROOT/$STATE_DIR/g4-base-$app-$key.sigs"
   [ -f "$out.done" ] && { printf '%s' "$out"; return 0; }
   mkdir -p "$ROOT/$STATE_DIR" || return 1
@@ -225,7 +243,7 @@ added_lines() { # <repo path> → the lines the branch adds to it (every line of
 }
 Q="'"
 FOCUS_RE='(^|[^A-Za-z0-9_$.])((it|test|describe|context|suite)(\.(describe|serial|parallel|concurrent))*\.only|fit|fdescribe)[[:space:]]*\('
-SKIP_RE='(^|[^A-Za-z0-9_$.])((it|test|describe|context|suite)(\.(describe|serial|parallel|concurrent))*\.(skip|todo)[[:space:]]*\([[:space:]]*["`'"$Q"']|(xit|xtest|xdescribe|xcontext)[[:space:]]*\(|skip:[[:space:]]*(true|["'"$Q"']))|@(Ignore|Disabled)([^A-Za-z0-9_]|$)|XCTSkip'
+SKIP_RE='(^|[^A-Za-z0-9_$.])((it|test|describe|context|suite)(\.(describe|serial|parallel|concurrent))*\.(skip|todo)[[:space:]]*\([[:space:]]*["`'"$Q"']|(xit|xtest|xdescribe|xcontext|pytest\.skip)[[:space:]]*\(|skip:[[:space:]]*(true|["'"$Q"']))|@(Ignore|Disabled|pytest\.mark\.skip|unittest\.skip)([^A-Za-z0-9_]|$)|XCTSkip'
 TESTS=""; TTAG=""
 for app in ${SDLC_APPS:-}; do
   for k in TEST_RE INT_RE E2E_RE; do
@@ -311,6 +329,10 @@ test_sigs() { # <parser> <run dir> [single test file], stdin = test log → sort
                                   if (l ~ /^loading /) { sub(/^loading /, "", l); print l " > (failed to load)"; next }
                                   i = index(l, ": "); if (i > 0 && substr(l, 1, i - 1) ~ /\.dart$/) print substr(l, 1, i - 1) " > " substr(l, i + 2)
                                   else print one " > " l }' ;;
+    pytest) awk '/^(FAILED|ERROR) +[^ ]/ { l = $0; sub(/^(FAILED|ERROR) +/, "", l); sub(/ - .*$/, "", l); gsub(/\\/, "/", l)
+                                  i = index(l, "::")
+                                  if (i > 0) print substr(l, 1, i - 1) " > " substr(l, i + 2)
+                                  else print l " > (collection error)" }' ;;
     *) cat >/dev/null ;;
   esac | LC_ALL=C sort -u
 }
@@ -340,7 +362,7 @@ base_test_sigs() { # <app> <parser> <failing test files, app-relative> [cmd with
     if [ "$d" = "." ]; then p="$f"; else p="$d/$f"; fi
     git cat-file -e "$MERGE_BASE:$p" 2>/dev/null && exist="$exist $f"
   done <<< "$3"
-  key="$(printf 'v1|%s|%s|%s|%s|%s' "$MERGE_BASE" "$cmd" "$parser" "$exist" "$(base_links "$app")" | shasum | cut -c1-12)"
+  key="$(printf 'v1|%s|%s|%s|%s|%s' "$MERGE_BASE" "$cmd" "$parser" "$exist" "$(base_links "$app")" | sdlc_sha1 | cut -c1-12)"
   out="$ROOT/$STATE_DIR/g5-base-$app-$key.sigs"
   [ -f "$out.done" ] && { printf '%s' "$out"; return 0; }
   mkdir -p "$ROOT/$STATE_DIR" || return 1
@@ -364,7 +386,7 @@ G5_RED=""   # apps whose G5 failed in this run (G12 measures only after a green 
 # rank: 1 fast · 2 prepush · 3 full with related tests · 4 full with whole suites. A remembered pass serves any request of a lower or equal rank.
 case "$MODE" in --prepush) RANK=2 ;; --full) RANK=3; [ "$ALL_TESTS" = 1 ] && RANK=4 ;; *) RANK=1 ;; esac
 if [ "$RANK" -ge 2 ] && [ "$NO_CACHE" = 0 ] && [ "$UPDATE_BASELINE" = 0 ] && [ "$RESET_BASELINE" = 0 ]; then
-  CACHE_KEY="$(printf '%s|%s|%s|%s' "$(tree_hash .)" "$MERGE_BASE" "$(shasum < "$CONFIG" | cut -c1-12)" "$(shasum < "$BASELINE_FILE" 2>/dev/null | cut -c1-12)" | shasum | cut -c1-16)"
+  CACHE_KEY="$(printf '%s|%s|%s|%s' "$(tree_hash .)" "$MERGE_BASE" "$(sdlc_sha1 < "$CONFIG" | cut -c1-12)" "$(sdlc_sha1 < "$BASELINE_FILE" 2>/dev/null | cut -c1-12)" | sdlc_sha1 | cut -c1-16)"
   # the highest remembered rank for this key: a whole-suite pass may sit after a related-tests one
   read -r CACHE_HIT_RANK CACHE_HIT_INFO <<< "$(awk -F'|' -v k="$CACHE_KEY" -v r="$RANK" '$1==k && $2>=r && $2>m {m=$2; i=$3"|"$4} END{if (m) print m" "i}' "$CACHE_FILE" 2>/dev/null)"
   [ -n "$CACHE_HIT_INFO" ] && CACHE_HIT=1
@@ -463,6 +485,7 @@ tests_for() { # <app> → app-relative test files for the change: changed test f
         [ -z "$t" ] && continue
         b="$(basename "$t")"
         for sfx in .spec. .test. _test. -test. Test. Tests.; do case "$b" in "$stem$sfx"*) printf '%s\n' "$t"; break ;; esac; done
+        case "$b" in "test_${stem}."*) printf '%s\n' "$t" ;; esac
       done
     done
   } | grep -v '^$' | INT="$(appvar "$app" INT_RE)" awk 'ENVIRON["INT"] == "" || $0 !~ ENVIRON["INT"]' | sort -u | rel_to_app "$app"
@@ -534,7 +557,7 @@ else
       note="$(appvar "$app" TEST_NOTE)"; [ -n "$note" ] && printf '        ↳ %s\n' "$note"
       continue
     fi
-    if [ "$SCOPE" = related ] && [ "$(strip_ansi < "$LOG" | grep -ciE 'no tests? found|no test files found')" -gt 0 ]; then   # -c, not -q: an early exit SIGPIPEs sed under pipefail
+    if [ "$SCOPE" = related ] && [ "$(strip_ansi < "$LOG" | grep -ciE 'no tests? found|no test files found|no tests ran')" -gt 0 ]; then   # -c, not -q: an early exit SIGPIPEs sed under pipefail
       warn "G5 ($TAG): no test covers the changed files — $LOG"; continue
     fi
     read -r F P <<< "$(parse_tests "$PARSER" "$LOG")"
@@ -552,8 +575,8 @@ else
       if BSIGS="$(base_test_sigs "$app" "$PARSER" "$(printf '%s\n' "$SIGS" | sed 's/ > .*$//' | sort -u)")"; then
         NEWSIGS="$(printf '%s\n' "$SIGS" | LC_ALL=C comm -23 - "$BSIGS")"
         # A file the base could not even load (generated code or links missing in the worktree) says nothing about its tests: unknown, not new.
-        UNK="$(printf '%s\n' "$NEWSIGS" | awk -F' > ' 'NR == FNR { if ($2 ~ /^\((suite failed to run|failed to load)\)$/) nl[$1] = 1; next }
-                                                       ($1 in nl) && $2 !~ /^\((suite failed to run|failed to load)\)$/' "$BSIGS" -)"
+        UNK="$(printf '%s\n' "$NEWSIGS" | awk -F' > ' 'NR == FNR { if ($2 ~ /^\((suite failed to run|failed to load|collection error)\)$/) nl[$1] = 1; next }
+                                                       ($1 in nl) && $2 !~ /^\((suite failed to run|failed to load|collection error)\)$/' "$BSIGS" -)"
         PROVEN="$(printf '%s\n' "$NEWSIGS" | awk 'NR == FNR { u[$0] = 1; next } $0 != "" && !($0 in u)' <(printf '%s\n' "$UNK") -)"
         if [ -n "$PROVEN" ]; then
           bad "G5 ($TAG): $(printf '%s\n' "$PROVEN" | grep -c .) failing test(s) ADDED by this change (they pass on $BASE_BRANCH or are new) — $LOG"
@@ -597,7 +620,7 @@ fi   # end of the cached block (G3/G4/G5)
 # lines) run against the merge-base code in a throw-away worktree. A file whose tests all pass there cannot fail for this change — expected for a
 # refactor or a test-only change (say so), a missed behavior for a fix or a feature: a WARN for the reviewer, never a FAIL. Runners: jest and vitest
 # (node_modules linked), flutter when APP_<id>_BASE_LINKS links .dart_tool; APP_<id>_TEST_PROOF=off skips an app. Once per merge base and test-file content.
-PROOF_LINE_RE='(^|[^A-Za-z0-9_$.])(it|test|testWidgets|expect|assert[A-Za-z]*)[[:space:]]*[(.]'
+PROOF_LINE_RE='(^|[^A-Za-z0-9_$.])((it|test|testWidgets|expect|assert[A-Za-z]*)[[:space:]]*[(.]|def[[:space:]]+test_[A-Za-z0-9_]*[[:space:]]*\(|assert[[:space:]]|pytest\.raises[[:space:]]*\()'
 proof_files() { # <app> → app-relative unit-test files the branch adds or changes with a test or an assertion among the added lines
   local app="$1" ire ere f
   ire="$(appvar "$app" INT_RE)"; ere="$(appvar "$app" E2E_RE)"
@@ -615,7 +638,7 @@ else
   PROOF_ANY=0
   for app in ${SDLC_APPS:-}; do
     parser="$(appvar "$app" TEST_PARSER)"
-    case "$parser" in jest|vitest) ;; flutter) case " $(base_links "$app") " in *" .dart_tool "*) ;; *) continue ;; esac ;; *) continue ;; esac
+    case "$parser" in jest|vitest|pytest) ;; flutter) case " $(base_links "$app") " in *" .dart_tool "*) ;; *) continue ;; esac ;; *) continue ;; esac
     [ "$(appvar "$app" TEST_PROOF)" = off ] && continue
     case " $G5_RED " in *" $app "*) continue ;; esac
     PF="$(proof_files "$app")"; [ -n "$PF" ] || continue
@@ -623,7 +646,7 @@ else
     cmd="$(test_files_cmd "$app")"; [ -n "$cmd" ] || { skip "G5 proof ($app): no command runs given test files (APP_${app}_TEST_FILES)"; continue; }
     d="$(app_dir "$app")"; how=""
     # shellcheck disable=SC2086
-    key="$(printf 'proof1|%s|%s|%s|%s|%s' "$MERGE_BASE" "$cmd" "$parser" "$(base_links "$app")" "$(cd "$d" && git hash-object $list 2>/dev/null | tr '\n' ' ')" | shasum | cut -c1-16)"
+    key="$(printf 'proof1|%s|%s|%s|%s|%s' "$MERGE_BASE" "$cmd" "$parser" "$(base_links "$app")" "$(cd "$d" && git hash-object $list 2>/dev/null | tr '\n' ' ')" | sdlc_sha1 | cut -c1-16)"
     cf="$STATE_DIR/g5-proof-$app-$key"
     if [ "$NO_CACHE" = 0 ] && [ -f "$cf" ]; then pass="$(tail -n +2 "$cf")"; how=" — cached: measured at $(hhmm "$(head -1 "$cf")") on these test files"
     else
@@ -702,7 +725,7 @@ else
       G12_HOW="local measurement, $(g12_forks_note "$ADIR"); CI is usually several times slower" ;;
     esac
     [ -n "$G12_TREE" ] || G12_TREE="$(tree_hash .)"
-    key="$(printf 'g12v2|%s|%s|%s|%s|%s|%s|%s' "$G12_TREE" "$MERGE_BASE" "$app" "$cmd" "$fmt" "$thr" "$TF" | shasum | cut -c1-16)"
+    key="$(printf 'g12v2|%s|%s|%s|%s|%s|%s|%s' "$G12_TREE" "$MERGE_BASE" "$app" "$cmd" "$fmt" "$thr" "$TF" | sdlc_sha1 | cut -c1-16)"
     cf="$STATE_DIR/g12-$app-$key"
     if [ "$NO_CACHE" = 0 ] && [ -f "$cf" ]; then
       g12_emit "$(tail -n +2 "$cf")" " — cached: measured at $(hhmm "$(head -1 "$cf")") on this exact code"; continue

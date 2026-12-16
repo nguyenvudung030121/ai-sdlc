@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# PreToolUse(Bash): deny gate-bypassing, secret-leaking or irreversible commands; ask the user (permission prompt) for decisions that are theirs to make.
+# PreToolUse(Bash|PowerShell): deny gate-bypassing, secret-leaking or irreversible commands; ask the user (permission prompt) for decisions that are theirs to make.
 . "$(dirname "$0")/lib.sh"
 hook_off BASH && allow
-c="$(jget tool_input.command)"; [ -z "$c" ] && c="$(jget toolCall.args.CommandLine)"; [ -z "$c" ] && allow
+c="$(jget tool_input.command)"; [ -z "$c" ] && c="$(jget tool_input.script)"; [ -z "$c" ] && c="$(jget toolCall.args.CommandLine)"; [ -z "$c" ] && allow
 S='[[:space:]]'; E='([[:space:]]|$)'
 
 strip_heredocs() { # stdin → the command line without its heredoc bodies (one heredoc per line)
@@ -30,7 +30,7 @@ split_cmds() { # stdin → one simple command per line: split at ; | & && || $( 
 }
 # What the rules read: a heredoc body is text for its command (a commit message, a PR body, a file's content) unless something that runs code
 # reads it (python3 - <<EOF, cat <<EOF | sh) — then it stays, as before. Quoted words (a PR title saying "bash") do not count as such a reader.
-INTERP_RE='(^|[^A-Za-z0-9_.-])(python[0-9.]*|node|nodejs|bash|sh|zsh|dash|ksh|fish|ruby|perl|php|deno|bun|osascript|awk|gawk|mawk|psql|mysql|sqlite3|ssh|source|eval|exec|xargs)([^A-Za-z0-9_.-]|$)'
+INTERP_RE='(^|[^A-Za-z0-9_.-])(python[0-9.]*|node|nodejs|bash|sh|zsh|dash|ksh|fish|pwsh|powershell|ruby|perl|php|deno|bun|osascript|awk|gawk|mawk|psql|mysql|sqlite3|ssh|source|eval|exec|xargs)([^A-Za-z0-9_.-]|$)'
 SCAN="$c"
 CP_="$(printf '%s\n' "$c" | strip_heredocs)"
 [ "$CP_" != "$c" ] && ! printf '%s\n' "$CP_" | sed -E "s/'[^']*'//g; s/\"[^\"]*\"//g" | grep -qE "$INTERP_RE" && SCAN="$CP_"
@@ -103,6 +103,8 @@ fi
 
 # ── filesystem / database destruction ────────────────────────────────────────
 m "rm$S+(-[a-zA-Z]*[rR][a-zA-Z]*$S+)*(-[a-zA-Z]*$S+)*(/|/\*|~/?|\\\$HOME/?|\./?|\.\./?|\*|\.git/?)$E" && deny "Refusing a recursive delete of a root/home/repo-level path."
+mi "(^|[;&|(]$S*|$S)(remove-item|ri|del|rd|rmdir)$S+[^;&|]*(-recurse|-r($S|$))[^;&|]*$S+([A-Za-z]:[/\\\\]\*?|/|/\*|~[/\\\\]?|\\\$HOME[/\\\\]?|\.[/\\\\]?|\.\.[/\\\\]?|\*|\.git[/\\\\]?)$E" && deny "Refusing a recursive PowerShell delete of a root/home/repo-level path."
+mi "(^|[;&|(]$S*|$S)(remove-item|ri|del|rd|rmdir)$S+(-path$S+)?['\"]?([A-Za-z]:[/\\\\]\*?|/|/\*|~[/\\\\]?|\\\$HOME[/\\\\]?|\.[/\\\\]?|\.\.[/\\\\]?|\*|\.git[/\\\\]?)['\"]?$S+[^;&|]*(-recurse|-r($S|$))" && deny "Refusing a recursive PowerShell delete of a root/home/repo-level path."
 mi "prisma$S+migrate$S+reset" && want_ask "prisma migrate reset wipes the database it points at. Approve only for a database whose data can go (the test DB has: sdlc testdb refresh)."
 mi "prisma$S+db$S+push[^;&|]*(--force-reset|--accept-data-loss)" && want_ask "This prisma db push can drop data. Approve only if that data can go."
 mi "(drop$S+(table|database|schema)|truncate$S+(table$S+)?[a-z_\"]+)" && want_ask "Destructive SQL (DROP/TRUNCATE). Approve only if that data can go."
@@ -192,10 +194,10 @@ if ! hook_off DEPS; then
   cd_="$(printf '%s' "$SCAN" | sed -E 's/[0-9]*>&[0-9-]+//g; s/&?[0-9]*>>?[[:space:]]*[^[:space:];&|]+//g')"   # redirections are not package names
   md() { printf '%s' "$cd_" | grep -qE -- "$1"; }
   if md "(^|[;&|(]$S*|$S)(npm|pnpm|bun)$S+(i|install|add)$S+(-[^[:space:]]+$S+)*[@A-Za-z0-9_.]" \
-     || md "(^|[;&|(]$S*|$S)yarn$S+add$S" \
-     || md "(^|[;&|(]$S*|$S)(pip3?|python3? -m pip)$S+install$S+(-[^[:space:]]+$S+)*[A-Za-z0-9_.]" \
+     || md "(^|[;&|(]$S*|$S)(yarn|uv|poetry)$S+add$S+(-[^[:space:]]+$S+)*[A-Za-z0-9_.]" \
+     || md "(^|[;&|(]$S*|$S)(uv$S+pip|pip3?|python3?$S+-m$S+pip)$S+install$S+(-[^[:space:]]+$S+)*[A-Za-z0-9_.]" \
      || md "(flutter|dart)$S+pub$S+add$S" || md "go$S+get$S+[a-z]"; then
-    md "(pip3?|python3? -m pip)$S+install$S+(-[^[:space:]]+$S+)*-r$S" || md "(npm|pnpm|bun)$S+(i|install)$S+(-[^[:space:]]+$S*)*($|[;&|])" \
+    md "(uv$S+pip|pip3?|python3?$S+-m$S+pip)$S+install$S+(-[^[:space:]]+$S+)*-r$S" || md "(npm|pnpm|bun)$S+(i|install)$S+(-[^[:space:]]+$S*)*($|[;&|])" \
       || want_ask "Adding a dependency needs the user's OK. Say which package, why, and what already in the repo does not cover it (search the repo first)."
   fi
 fi

@@ -1,8 +1,34 @@
 # Shared helpers for hook scripts. Source it first; it consumes the hook JSON from stdin.
 # Kill switches: SDLC_HOOKS=off (all) · SDLC_HOOK_<NAME>=off (one — names in README → Hook switches)
 HOOK_INPUT="$(cat)"
+PY_BIN=""
+for _p in "${SDLC_PYTHON:-}" python3 python; do
+  [ -n "$_p" ] || continue
+  _pp="$(command -v "$_p" 2>/dev/null || true)"
+  [ -n "$_pp" ] || continue
+  case "$_pp" in *WindowsApps*) continue ;; esac
+  PY_BIN="$_pp"; break
+done
+[ -n "$PY_BIN" ] || PY_BIN="python3"
+
+sdlc_sha1() {
+  if command -v shasum >/dev/null 2>&1; then shasum | awk '{print $1}'
+  elif command -v sha1sum >/dev/null 2>&1; then sha1sum | awk '{print $1}'
+  else "$PY_BIN" -c 'import hashlib,sys; print(hashlib.sha1(sys.stdin.buffer.read()).hexdigest())'; fi
+}
+
+norm_path() { # <path> → forward slashes, no trailing slash (except "/"); converts C:/… → /c/… on Windows Git Bash (MSYS)
+  local p="${1//\\//}" drv
+  if [ -n "${MSYSTEM:-}" ] && printf '%s' "$p" | grep -qE '^[A-Za-z]:/'; then
+    drv="$(printf '%s' "${p%%:*}" | tr 'A-Z' 'a-z')"
+    p="/$drv/${p#?:\/}"
+  fi
+  [ "$p" = "/" ] && { printf '/'; return; }
+  printf '%s' "${p%/}"
+}
+
 jget() {
-  printf '%s' "$HOOK_INPUT" | python3 -c 'import json,sys
+  printf '%s' "$HOOK_INPUT" | "$PY_BIN" -c 'import json,sys
 try: d=json.load(sys.stdin)
 except Exception: d={}
 for k in sys.argv[1].split("."): d=d.get(k) if isinstance(d,dict) else None
@@ -24,11 +50,12 @@ if [ -z "$HOST" ]; then
   esac
 fi
 CWD="$(jget cwd)"; [ -z "$CWD" ] && CWD="$PWD"
+CWD="$(norm_path "$CWD")"
 project_of() { # <dir> → nearest ancestor holding ai-sdlc/sdlc.config.sh (ai-sdlc/ may itself be a nested git repo); none ⇒ exit 1
-  local d="$1"
+  local d; d="$(norm_path "$1")"
   while [ -n "$d" ] && [ "$d" != "/" ]; do
     [ -f "$d/ai-sdlc/sdlc.config.sh" ] && { printf '%s' "$d"; return 0; }
-    case "$d" in */*) d="${d%/*}" ;; *) d="" ;; esac
+    case "$d" in [A-Za-z]:) break ;; */*) d="${d%/*}" ;; *) d="" ;; esac
   done
   return 1
 }
@@ -37,7 +64,8 @@ project_of() { # <dir> → nearest ancestor holding ai-sdlc/sdlc.config.sh (ai-s
 ANCHOR="$CWD"; HOOK_FILE=""
 if [ "${HOOK_FILE_TOOL:-0}" = 1 ]; then
   HOOK_FILE="$(jget tool_input.file_path)"; [ -z "$HOOK_FILE" ] && HOOK_FILE="$(jget tool_input.path)"; [ -z "$HOOK_FILE" ] && HOOK_FILE="$(jget tool_input.notebook_path)"; [ -z "$HOOK_FILE" ] && HOOK_FILE="$(jget toolCall.args.Path)"
-  case "$HOOK_FILE" in "") ;; /*) ANCHOR="$(dirname "$HOOK_FILE")" ;; *) HOOK_FILE="$CWD/$HOOK_FILE"; ANCHOR="$(dirname "$HOOK_FILE")" ;; esac
+  [ -n "$HOOK_FILE" ] && HOOK_FILE="$(norm_path "$HOOK_FILE")"
+  case "$HOOK_FILE" in "") ;; /*|[A-Za-z]:/*) ANCHOR="$(dirname "$HOOK_FILE")" ;; *) HOOK_FILE="$CWD/$HOOK_FILE"; ANCHOR="$(dirname "$HOOK_FILE")" ;; esac
 fi
 ROOT="$(project_of "$ANCHOR" || true)"
 [ -z "$ROOT" ] && ROOT="$(git -C "$ANCHOR" rev-parse --show-toplevel 2>/dev/null || true)"
@@ -51,7 +79,7 @@ BRANCH="$( [ -n "$ROOT" ] && git -C "$ROOT" rev-parse --abbrev-ref HEAD 2>/dev/n
 is_protected() { printf ' %s ' "${SDLC_PROTECTED_BRANCHES:-main master}" | grep -qF " $1 "; }
 
 emit() { # <json-python-expr-args...> helper: print JSON built from env vars
-  python3 -c 'import json,os,sys; print(json.dumps(eval(sys.argv[1])))' "$1"
+  "$PY_BIN" -c 'import json,os,sys; print(json.dumps(eval(sys.argv[1])))' "$1"
 }
 deny() {
   case "$HOST" in
@@ -100,7 +128,7 @@ work_sig() { # → fingerprint of ROOT's HEAD and its uncommitted changes outsid
   { git -C "$ROOT" rev-parse HEAD 2>/dev/null
     git -C "$ROOT" status --porcelain --untracked-files=all 2>/dev/null | sed 's/^...//; s/.* -> //' | grep -vE '(\.md$|^ai-sdlc/)' \
       | while IFS= read -r f; do printf '%s %s %s\n' "$f" "$(mtime "$ROOT/$f")" "$(wc -c < "$ROOT/$f" 2>/dev/null | tr -d ' ')"; done
-  } | shasum | cut -c1-16
+  } | sdlc_sha1 | cut -c1-16
 }
 session_id_() { local s; s="$(jget session_id)"; [ -z "$s" ] && s="$(jget conversationId)"; printf '%s' "$s" | tr -cd 'A-Za-z0-9_-'; }
 session_mark() { # SessionStart of a new conversation (startup, /clear): remember the code it starts from; resume and compact keep the first mark

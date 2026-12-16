@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.33.0 — 2026-12-16
+- **First-class Python toolchain pack (`uv` + `ruff` + `ty`/pyright/mypy + `pytest`) across `init` and `G0`–`G12`.**
+  - `skills/init/scripts/detect.sh`: detects `pyproject.toml`, `uv.lock`, `poetry.lock`, `requirements*.txt`, `.venv`, `ruff`, `ty`/`basedpyright`/`pyright`/`mypy`, `pytest` plugins, and data/search libraries (`pyarrow`, `polars`, `duckdb`, `opensearch-py`, `pydantic`, `pandera`, `evtx`, `testcontainers`, etc.).
+  - `gate/packs/python.sh` (`G0`): checks `.venv`/venv/`VIRTUAL_ENV`, verifies `uv.lock` drift via `uv lock --check` (never `--frozen`), and blocks unsafe/colliding packages (`orjson` CVE-2026-120505/120506/111182, `pyarrow < 14.0.1` CVE-2023-47248, `memray < 1.21.0` CVE-2026-149692, simultaneous `evtx` + `python-evtx` NTFS collision); warns when `pytest-memray`/`memray` lacks a Windows platform marker (`sys_platform != 'win32'`) or `limit_memory` registration under `[tool.pytest.ini_options] markers`.
+  - `gate/measure.sh`, `gate/sdlc-gate.sh`, `gate/speed.sh`, `gate/upgrade.sh`:
+    - Exports `RUFF_OUTPUT_FORMAT=concise` and `TY_OUTPUT_FORMAT=concise` for deterministic single-line diagnostics; counts Ruff codes and `invalid-syntax:` in `G3` with auto-derived `--stdin-filename {file} -` merge-base comparison.
+    - Adds `TEST_PARSER=pytest` (`parse_tests` sums `failed` + `error(s)` + `subtests failed`; `test_sigs` parses `FAILED`/`ERROR` + `(collection error)`), Python `test_<stem>.py` lookup in `tests_for`, unconditional skip checks (`@pytest.mark.skip`, `@unittest.skip`, `pytest.skip(`) in `G1`, `def test_`/`assert `/`pytest.raises(` in `G5 PROOF`, `.venv` default `BASE_LINKS`, and `G12` auto-timing via `-o addopts= -o junit_family=xunit1 --junitxml={out}/junit.xml` plus `xunit2` parent-module `classname` fallback.
+    - Adds `pyproject.toml`, `uv.lock`, `poetry.lock`, `requirements*.txt` to `RISK_RE_DEFAULT` in `bin/sdlc` and updates `templates/project/sdlc.config.sh` + `skills/init/SKILL.md`.
+- **Cross-VM Linux + Windows portability for hooks and gate.**
+  - Widens `hooks/hooks.json` `PreToolUse` / `PostToolUse` shell matchers from `Bash` to `Bash|PowerShell`, blocks destructive PowerShell recursive deletes (`Remove-Item`/`ri`/`del`/`rd`/`rmdir` `-Recurse`), adds `pwsh`/`powershell` to heredoc interpreter detection, and prompts on `uv add`, `poetry add`, and `uv pip install`.
+  - Adds Windows backslash/drive-letter path normalization (`norm_path`) in `hooks/scripts/lib.sh`, portable Python 3 discovery skipping `WindowsApps` stubs (`PY_BIN`), `shasum` → `sha1sum` → Python `hashlib` fallback (`sdlc_sha1`), and Windows NTFS directory junction + `VIRTUAL_ENV`/`UV_PROJECT_ENVIRONMENT` fallback in `run_at_base`.
+- Checks: extended `tools/test-gate.sh` (Python `detect.sh`, `G0` pack, `G1`/`G3`/`G4`/`G5`/`G5 PROOF`/`G12`, `upgrade.sh`, `RISK_RE_DEFAULT`) and `tools/test-hooks.sh` (`PowerShell` tool, `Remove-Item -Recurse`, `uv add`/`poetry add`, Windows backslash path normalization).
+
 ## 0.32.0 — 2026-12-06
 - **Specs-first triage for SRS analysis, planning, and business Q&A (`ai-sdlc/specs/index.md` → targeted code verification).** Previously,
   `SessionStart` and `INTAKE` only told agents to run `sdlc specs <paths>`, creating a chicken-and-egg gap when starting from an SRS or

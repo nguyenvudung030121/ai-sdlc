@@ -26,7 +26,7 @@ lint_since_mark() { # the project in ROOT → the lint report for its files chan
       list="$list $rel"
     done <<< "$files"
     [ -n "$list" ] || continue
-    out="$(cd "$ROOT/$dir" && eval "${cmd//\{files\}/${list# }}" 2>&1)" && continue
+    out="$(cd "$ROOT/$dir" && RUFF_OUTPUT_FORMAT=concise eval "${cmd//\{files\}/${list# }}" 2>&1)" && continue
     rep="$rep[ai-sdlc] $(proj_rel | sed 's|$|: |; s|^: $||')lint errors in what this command wrote ($([ "$dir" = . ] || printf '%s/: ' "$dir")${list# }) — fix them before moving on (gate G3 will fail otherwise):
 $(printf '%s\n' "$out" | sed -e $'s/\x1b\\[[0-9;]*[A-Za-z]//g' | grep -v '^$' | head -25)
 "

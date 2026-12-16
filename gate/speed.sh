@@ -7,8 +7,9 @@
 #                 hidden tests (loading <file>, setUpAll, tearDownAll) and skipped tests do not count
 #   junit-xml     {out} is a directory the command fills with JUnit XML files (<testcase classname name time> in seconds; skipped tests do not count)
 # Defaults: vitest/jest (TEST_PARSER) ⇒ jest-json · flutter (TEST_PARSER flutter, or TEST runs `flutter test`) ⇒ flutter-json ·
+# pytest (TEST_PARSER pytest) ⇒ junit-xml (-o addopts= -o junit_family=xunit1 --junitxml={out}/junit.xml) ·
 # Gradle (TEST runs gradlew with a test task) ⇒ junit-xml, the task once with one --tests <class> per changed file. A TEST_TIMED without a format
-# is read the same way: flutter/dart test ⇒ flutter-json, gradlew ⇒ junit-xml, anything else ⇒ jest-json.
+# is read the same way: flutter/dart test ⇒ flutter-json, gradlew/pytest/--junitxml ⇒ junit-xml, anything else ⇒ jest-json.
 
 g12_var() { eval "printf '%s' \"\${APP_$1_$2:-}\""; }   # g12_var <app> <FIELD>
 
@@ -35,6 +36,16 @@ g12_timed_cmd() { # <app> → the command G12 runs: {files} (app-relative test f
   case "$(g12_var "$1" TEST_PARSER)" in
     vitest) printf '%s' 'npx vitest run --no-file-parallelism --reporter=json --outputFile={out} {files}'; return ;;
     jest) printf '%s' 'npx jest --runInBand --json --outputFile={out} {files}'; return ;;
+    pytest)
+      local launch="pytest"
+      case "$t" in
+        "uv run pytest"*) launch="uv run pytest" ;;
+        "poetry run pytest"*) launch="poetry run pytest" ;;
+        "python3 -m pytest"*) launch="python3 -m pytest" ;;
+        "python -m pytest"*) launch="python -m pytest" ;;
+        *"/pytest"|*"/pytest "*) launch="${t%%pytest*}pytest" ;;
+      esac
+      printf '%s' "$launch -o addopts= -o junit_family=xunit1 --junitxml={out}/junit.xml {files}"; return ;;
     flutter) case "$t" in *"flutter test"*) ;; *) t="flutter test" ;; esac ;;
   esac
   case "$t" in   # the same launcher as TEST (fvm flutter test …); the suite's own arguments are dropped
@@ -49,7 +60,7 @@ g12_format() { # <app> [timed command] → the report format: TEST_TIMED_FORMAT,
   case "$c" in
     "") ;;
     *"flutter test"*|*"dart test"*) printf 'flutter-json' ;;
-    *gradlew*|*"{gradle-tests}"*) printf 'junit-xml' ;;
+    *gradlew*|*"{gradle-tests}"*|*pytest*|*--junitxml*) printf 'junit-xml' ;;
     *) printf 'jest-json' ;;
   esac
 }
@@ -92,17 +103,18 @@ g12_forks_note() { # <app dir> → how a Gradle run times classes: one JVM, one 
 g12_hint() { # <format> → where the time usually goes, for the WARN/FAIL note
   case "$1" in
     flutter-json) printf 'pumpAndSettle over long or repeating animations, real-time waits (Future.delayed, timers, debounce), more widgets or data than the AC needs; the first testWidgets of a file also carries the binding warm-up (~0.2–0.4 s locally)' ;;
-    junit-xml) printf 'real-time waits (Thread.sleep, delay, polling timeouts), heavy fixtures or framework start-up per test, more data than the AC needs' ;;
+    junit-xml) printf 'real-time waits (Thread.sleep, time.sleep, delay, polling timeouts), heavy fixtures or framework start-up per test, more data than the AC needs' ;;
     *) printf 'queries that scan the whole rendered tree, real-time waits (sleep, debounce, fixed delays), more data than the AC needs' ;;
   esac
 }
 
 speed_rows() { # <format> <report: file, or directory for junit-xml> <repo root> <app dir> <repo-relative test files...>
   # → "file|avg ms per test|tests|3 slowest" per file the report measured
-  python3 - "$@" <<'PY' 2>/dev/null
+  local py="${PY_BIN:-python3}"
+  "$py" - "$@" <<'PY' 2>/dev/null
 import glob, json, os, re, sys
 fmt, rep, root, adir = sys.argv[1], sys.argv[2], os.path.realpath(sys.argv[3]), sys.argv[4]
-want = sorted(set(sys.argv[5:]))
+want = sorted(set(w.replace("\\", "/") for w in sys.argv[5:]))
 rows = {}
 
 def rel_of(path):  # a path from the report (absolute, or relative to the app dir where the runner ran) → repo-relative
@@ -110,7 +122,8 @@ def rel_of(path):  # a path from the report (absolute, or relative to the app di
         return ""
     if path.startswith("file://"):
         path = path[7:]
-    return os.path.relpath(os.path.realpath(path if os.path.isabs(path) else os.path.join(root, adir, path)), root)
+    path = path.replace("\\", "/")
+    return os.path.relpath(os.path.realpath(path if os.path.isabs(path) else os.path.join(root, adir, path)), root).replace("\\", "/")
 
 def add(rel, ms, name):
     if rel in want:
@@ -160,12 +173,15 @@ elif fmt == "junit-xml":
                 texts[w] = ""
         return re.search(r"\b(class|object|struct)\s+" + re.escape(simple) + r"\b", texts[w]) is not None
 
-    def by_class(cls):  # com.x.FooTest$Inner → the changed file of com.x.FooTest; else the one that declares class FooTest
+    def by_class(cls):  # com.x.FooTest$Inner or tests.unit.test_x.TestCls → the changed file; else the one that declares class
         if cls in memo:
             return memo[cls]
         base = cls.split("$")[0]
         p = base.replace(".", "/")
         hit = next((w for s, w in sorted(stems.items()) if s == p or s.endswith("/" + p)), None)
+        if hit is None and "/" in p:
+            parent = p.rsplit("/", 1)[0]
+            hit = next((w for s, w in sorted(stems.items()) if s == parent or s.endswith("/" + parent)), None)
         if hit is None:
             simple = base.rsplit(".", 1)[-1]
             hit = next((w for w in want if declares(w, simple)), None)

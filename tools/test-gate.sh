@@ -1305,4 +1305,246 @@ git checkout -q feat/host-check && bash "$CORE/bin/sdlc" progress done >/dev/nul
 out="$(bash "$CORE/bin/sdlc" progress 2>&1)"; ec=$?
 check "progress done marks LIGHT task finished so base branch reports no active progress" 0 '^\(no active progress recorded\)$' "$ec" "$out"
 
+# ── Python pack (0.33.0): detect.sh, G0 python pack, G1/G3 ruff concise, G4 ty concise, G5/proof/G12 pytest, upgrade.sh, RISK_RE ──
+PYR="$T/pyproj"; mkdir -p "$PYR/ai-sdlc" "$PYR/src" "$PYR/tests" && cd "$PYR" && git init -q -b main . && git config user.email t@t && git config user.name "Py Owner"
+cat > pyproject.toml <<'EOF'
+[project]
+name = "sec-pipeline"
+version = "0.1.0"
+dependencies = ["pyarrow>=19.0.0", "polars>=1.0", "duckdb>=1.2", "opensearch-py>=2.8", "evtx>=0.8"]
+
+[dependency-groups]
+dev = ["pytest>=8.0", "ruff>=0.9", "ty>=0.0.1", "pytest-memray>=1.7; sys_platform != 'win32'"]
+
+[tool.pytest.ini_options]
+markers = ["limit_memory: cap test memory with memray on Unix"]
+EOF
+cat > uv.lock <<'EOF'
+version = 1
+
+[[package]]
+name = "pyarrow"
+version = "19.0.0"
+
+[[package]]
+name = "memray"
+version = "1.21.0"
+EOF
+mkdir -p .venv/bin && printf '#!/bin/sh\nexit 0\n' > .venv/bin/python && chmod +x .venv/bin/python
+printf 'ai-sdlc/.state/\n.venv/\n' > .gitignore
+cat > src/parser.py <<'EOF'
+import os
+def parse(x: int) -> int:
+    return x
+EOF
+cat > tests/test_parser.py <<'EOF'
+def test_parse_ok():
+    assert True
+EOF
+cat > fake_ruff.sh <<'EOF'
+#!/usr/bin/env bash
+[ "${RUFF_OUTPUT_FORMAT:-}" = "concise" ] || { echo "missing RUFF_OUTPUT_FORMAT=concise"; exit 2; }
+if [ "$1" = "check" ]; then shift; fi
+if [ "$1" = "--stdin-filename" ]; then
+  f="$2"; body="$(cat)"
+else
+  f="$1"; body="$(cat "$f")"
+fi
+bad=0
+if printf '%s\n' "$body" | grep -q 'import os'; then echo "$f:1:8: F401 [*] \`os\` imported but unused"; bad=1; fi
+if printf '%s\n' "$body" | grep -q 'BAD_SYNTAX'; then echo "$f:2:1: invalid-syntax: Expected an expression"; bad=1; fi
+if printf '%s\n' "$body" | grep -q 'import sys'; then echo "$f:1:8: F401 [*] \`sys\` imported but unused"; bad=1; fi
+exit "$bad"
+EOF
+cat > fake_ty.sh <<'EOF'
+#!/usr/bin/env bash
+[ "${TY_OUTPUT_FORMAT:-}" = "concise" ] || { echo "missing TY_OUTPUT_FORMAT=concise"; exit 2; }
+bad=0
+if grep -q 'OLD_TY_ERR' src/parser.py 2>/dev/null; then echo "src/parser.py:3:5: error[invalid-assignment] old base type error"; bad=1; fi
+if grep -q 'NEW_TY_ERR' src/parser.py 2>/dev/null; then echo "src/parser.py:4:5: error[invalid-return-type] new branch type error"; bad=1; fi
+[ "$bad" = 1 ] && echo "Found 1 diagnostic"
+exit "$bad"
+EOF
+cat > fake_pytest.sh <<'EOF'
+#!/usr/bin/env bash
+junit=""
+files=""
+for a in "$@"; do
+  case "$a" in
+    --junitxml=*) junit="${a#--junitxml=}" ;;
+    -*) ;;
+    *.py) files="$files $a" ;;
+  esac
+done
+[ -z "$files" ] && files="tests/test_parser.py"
+if [ -n "$junit" ]; then
+  mkdir -p "$(dirname "$junit")"
+  cat > "$junit" <<'XML'
+<?xml version="1.0" encoding="utf-8"?>
+<testsuite name="pytest" tests="2">
+  <testcase classname="tests.test_parser.TestParser" name="test_fast" time="0.010"/>
+  <testcase classname="tests.test_parser.TestParser" name="test_fast_2" time="0.020"/>
+</testsuite>
+XML
+  echo "2 passed in 0.03s"
+  exit 0
+fi
+if grep -q 'FAIL_NEW' $files 2>/dev/null; then
+  echo "FAILED tests/test_parser.py::test_new_case - AssertionError: boom"
+  echo "========================= 1 failed, 1 passed in 0.04s ========================="
+  exit 1
+fi
+if grep -q 'ERR_COLLECT' $files 2>/dev/null; then
+  echo "ERROR tests/test_parser.py"
+  echo "========================= 1 error in 0.02s ========================="
+  exit 1
+fi
+if grep -q 'NEEDS_V2' $files 2>/dev/null && ! grep -q 'V2_IMPL' src/parser.py 2>/dev/null; then
+  echo "FAILED tests/test_parser.py::test_v2 - AssertionError: missing V2_IMPL"
+  echo "========================= 1 failed in 0.02s ========================="
+  exit 1
+fi
+echo "========================= 2 passed in 0.03s ========================="
+exit 0
+EOF
+chmod +x fake_ruff.sh fake_ty.sh fake_pytest.sh
+cat > ai-sdlc/sdlc.config.sh <<'EOF'
+SDLC_APPS="py"
+SDLC_BASE_BRANCH=main
+SDLC_PROTECTED_BRANCHES="main"
+SDLC_E2E=off
+SDLC_SUITE_BUDGET=off
+SDLC_PYTHON_LOCK_CHECK=off
+APP_py_DIR=.
+APP_py_PACKS="python"
+APP_py_SRC_RE='\.py$'
+APP_py_LINT='bash fake_ruff.sh check {files}'
+APP_py_TYPECHECK='bash fake_ty.sh check'
+APP_py_TYPECHECK_ERR_RE='error\[[a-z0-9-]+\]'
+APP_py_TEST='bash fake_pytest.sh'
+APP_py_TEST_PARSER='pytest'
+APP_py_TEST_SCOPED='bash fake_pytest.sh {tests}'
+APP_py_TEST_TIMED='bash fake_pytest.sh --junitxml={out}/junit.xml {files}'
+APP_py_TEST_RE='(^|/)(test_[^/]+|[^/]+_test)\.py$'
+EOF
+printf 'BASELINE_TYPECHECK_py=0\nBASELINE_TEST_FAILED_py=0\nBASELINE_TEST_PASSED_py=2\n' > ai-sdlc/baseline.env
+git add -A && git commit -qm "py base"
+
+# detect.sh fingerprints Python stack (uv, ruff, ty, pytest, data/search deps)
+out="$(bash "$CORE/skills/init/scripts/detect.sh" 2>&1)"; ec=$?
+check "detect.sh detects Python stack with uv, ruff, ty, pytest and data libs" 0 'app: \. kind=python pkg:uv venv:\.venv test:pytest test:pytest-memray lint:ruff type:ty dep:pyarrow dep:polars dep:duckdb dep:opensearch-py dep:evtx' "$ec" "$out"
+
+git checkout -qb feat/py-pack
+# G0 python pack: missing .venv fails
+mv .venv .venv.bak
+out="$(bash "$CORE/gate/sdlc-gate.sh" --fast --no-cache 2>&1)"; ec=$?
+check "G0 python fails when .venv is missing" 1 'G0 \(py\): \.venv missing ⇒ cd \. && uv sync --locked' "$ec" "$out"
+mv .venv.bak .venv
+
+# G0 python pack: banned orjson fails
+cp pyproject.toml pyproject.bak
+printf '\n# test\nextra = ["orjson>=3.10"]\n' >> pyproject.toml
+out="$(bash "$CORE/gate/sdlc-gate.sh" --fast --no-cache 2>&1)"; ec=$?
+check "G0 python blocks banned orjson dependency" 1 'G0 \(py\): orjson is banned.*CVE-2026-120505' "$ec" "$out"
+mv pyproject.bak pyproject.toml
+
+# G0 python pack: pyarrow < 14.0.1 in uv.lock fails
+cp uv.lock uv.lock.bak
+sed -i.bak 's/19\.0\.0/14.0.0/' uv.lock && rm -f uv.lock.bak2
+out="$(bash "$CORE/gate/sdlc-gate.sh" --fast --no-cache 2>&1)"; ec=$?
+check "G0 python blocks pyarrow < 14.0.1 (CVE-2023-47248)" 1 'G0 \(py\): pyarrow==14\.0\.0 < 14\.0\.1 \(CVE-2023-47248\)' "$ec" "$out"
+mv uv.lock.bak uv.lock
+
+# G0 python pack: simultaneous evtx + python-evtx NTFS collision fails
+cp pyproject.toml pyproject.bak
+printf '\ncoll = ["python-evtx>=0.7"]\n' >> pyproject.toml
+out="$(bash "$CORE/gate/sdlc-gate.sh" --fast --no-cache 2>&1)"; ec=$?
+check "G0 python blocks simultaneous evtx + python-evtx NTFS collision" 1 "G0 \(py\): both 'evtx' and 'python-evtx'" "$ec" "$out"
+mv pyproject.bak pyproject.toml
+
+# G0 python pack: clean guarded pytest-memray + limit_memory marker passes with 0 warnings
+printf 'note\n' > README.md
+out="$(bash "$CORE/gate/sdlc-gate.sh" --fast --no-cache 2>&1)"; ec=$?
+check "G0 python clean guarded pytest-memray has no Windows warning" 0 'G0 \(py\): Python environment ready' "$ec" "$out"
+if printf '%s\n' "$out" | grep -q 'has no Windows wheel'; then echo "FAIL  G0 python falsely warned on guarded pytest-memray"; rc=1; fi
+rm -f README.md
+
+# G0 python pack: unguarded pytest-memray warns for Windows VM compatibility
+cp pyproject.toml pyproject.bak
+sed -i.bak "s/; sys_platform != 'win32'//" pyproject.toml && rm -f pyproject.toml.bak
+out="$(bash "$CORE/gate/sdlc-gate.sh" --fast --no-cache 2>&1)"; ec=$?
+check "G0 python warns when pytest-memray lacks Windows platform marker" 0 'WARN.*pytest-memray/memray has no Windows wheel' "$ec" "$out"
+mv pyproject.bak pyproject.toml
+
+# G0 python pack: guarded pytest-memray without limit_memory marker warns about --strict-markers
+cp pyproject.toml pyproject.bak
+sed -i.bak 's/limit_memory/other_marker/' pyproject.toml && rm -f pyproject.toml.bak
+out="$(bash "$CORE/gate/sdlc-gate.sh" --fast --no-cache 2>&1)"; ec=$?
+check "G0 python warns when limit_memory marker is missing for --strict-markers" 0 'WARN.*limit_memory.*--strict-markers' "$ec" "$out"
+mv pyproject.bak pyproject.toml
+
+# RISK_RE_DEFAULT: small source edit + pyproject.toml routes to gatekeeper (not self-review)
+printf '# small\n' >> src/parser.py
+printf '# comment\n' >> pyproject.toml
+out="$(bash "$CORE/bin/sdlc" review tier 2>&1)"; ec=$?
+check "review tier routes pyproject.toml change to gatekeeper" 3 'gatekeeper — .*pyproject\.toml' "$ec" "$out"
+git checkout -- pyproject.toml src/parser.py
+
+# G3 ruff concise: inherited F401 on base is WARN, newly added invalid-syntax / F401 is FAIL
+printf '# touch\n' >> src/parser.py
+out="$(bash "$CORE/gate/sdlc-gate.sh" --fast --no-cache 2>&1)"; ec=$?
+check "G3 ruff concise warns when only inherited base error exists" 0 'WARN.*G3 \(py\): lint errors in changed files, none added' "$ec" "$out"
+printf 'BAD_SYNTAX\n' >> src/parser.py
+out="$(bash "$CORE/gate/sdlc-gate.sh" --fast --no-cache 2>&1)"; ec=$?
+check "G3 ruff concise fails when branch adds invalid-syntax error" 1 'G3 \(py\): lint errors ADDED.*src/parser\.py\(1 -> 2 errors\)' "$ec" "$out"
+git checkout -- src/parser.py
+
+# G4 ty concise + G5 pytest + G5 PROOF + G12 xunit2 classname fallback
+cat > src/parser.py <<'EOF'
+import os
+# V2_IMPL
+def parse(x: int) -> int:
+    return x
+EOF
+cat > tests/test_parser.py <<'EOF'
+import pytest, sys
+
+@pytest.mark.skipif(sys.platform == "win32", reason="unix only")
+def test_v2():
+    # NEEDS_V2
+    assert True
+EOF
+out="$(bash "$CORE/gate/sdlc-gate.sh" --full --no-cache 2>&1)"; ec=$?
+check "Python --full passes G0, G1 (skipif allowed), G4 ty, G5 pytest, G5 proof (fails on base), and G12 junit-xml (xunit2 classname)" 0 'G5 \(py\): 1 new or changed test file\(s\) fail on main' "$ec" "$out"
+check "G12 resolves pytest xunit2 classname without file attribute" 0 'G12 \(py\): 1 changed test file\(s\) within 300 ms/test' "$ec" "$out"
+
+# G1 catches unconditional @pytest.mark.skip
+printf '\n@pytest.mark.skip(reason="later")\ndef test_skipped():\n    assert True\n' >> tests/test_parser.py
+out="$(bash "$CORE/gate/sdlc-gate.sh" --fast --no-cache 2>&1)"; ec=$?
+check "G1 warns on newly added @pytest.mark.skip" 0 'WARN.*G1: test\(s\) skipped.*@pytest\.mark\.skip' "$ec" "$(printf '%s' "$out" | tr '\n' ' ')"
+git checkout -- tests/test_parser.py
+
+# G4 ty concise catches new type error on branch
+printf '# NEW_TY_ERR\n' >> src/parser.py
+out="$(bash "$CORE/gate/sdlc-gate.sh" --prepush --no-cache 2>&1)"; ec=$?
+check "G4 ty concise fails on newly added error[invalid-return-type]" 1 'G4 \(py\): 1 type error\(s\) ADDED.*invalid-return-type' "$ec" "$(printf '%s' "$out" | tr '\n' ' ')"
+git checkout -- src/parser.py
+
+# G5 pytest counts collection ERROR (0 failed, 1 error) as failing
+printf '# ERR_COLLECT\n' >> tests/test_parser.py
+out="$(bash "$CORE/gate/sdlc-gate.sh" --full --no-cache 2>&1)"; ec=$?
+check "G5 pytest treats collection ERROR (0 failed, 1 error) as a failing test" 1 'G5 \(py.*1 failing test\(s\) ADDED.*tests/test_parser\.py > \(collection error\)' "$ec" "$(printf '%s' "$out" | tr '\n' ' ')"
+git checkout -- tests/test_parser.py
+
+# upgrade.sh proposes TEST_SCOPED and TEST_ALL_RE (including conftest.py) for pytest apps
+cat > "$T/py-upgrade.config.sh" <<'EOF'
+SDLC_APPS="py"
+APP_py_DIR=.
+APP_py_TEST='uv run pytest'
+APP_py_TEST_PARSER='pytest'
+EOF
+out="$(SDLC_CONFIG="$T/py-upgrade.config.sh" bash "$CORE/gate/upgrade.sh" 2>&1)"; ec=$?
+check "upgrade.sh proposes pytest TEST_SCOPED and TEST_ALL_RE with conftest.py" 0 "APP_py_TEST_SCOPED='uv run pytest \{tests\}'" "$ec" "$out"
+check "upgrade.sh includes conftest.py in pytest TEST_ALL_RE" 0 'APP_py_TEST_ALL_RE=.*conftest' "$ec" "$out"
+
 exit $rc

@@ -12,7 +12,7 @@ for app in ${SDLC_APPS:-}; do
   case "$cmd" in *"{files}"*) ;; *) continue ;; esac
   if [ "$dir" = "." ]; then rel="$REL"; else case "$REL" in "$dir"/*) rel="${REL#"$dir"/}" ;; *) continue ;; esac; fi
   [ -n "$re" ] && ! printf '%s' "$REL" | grep -qE "$re" && continue
-  out="$(cd "$ROOT/$dir" && eval "${cmd//\{files\}/$rel}" 2>&1)" && exit 0
+  out="$(cd "$ROOT/$dir" && RUFF_OUTPUT_FORMAT=concise eval "${cmd//\{files\}/$rel}" 2>&1)" && exit 0
   add_context PostToolUse "[ai-sdlc] lint errors in $REL — fix them before moving on (gate G3 will fail otherwise):
 $(printf '%s\n' "$out" | sed -e $'s/\x1b\\[[0-9;]*[A-Za-z]//g' | grep -v '^$' | head -25)"
   exit 0

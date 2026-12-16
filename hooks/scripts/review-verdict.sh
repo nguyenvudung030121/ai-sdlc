@@ -11,7 +11,7 @@ if [ -z "$v" ]; then
   # The last message holds no verdict: an older Claude Code sent none, a newer one ends with a plain summary after handing the report back
   # through a tool call (SubagentHandback, the report in its input). Take the last text or tool input in the transcript that has a VERDICT line.
   tp="$(jget agent_transcript_path)"; case "$tp" in "~"*) tp="$HOME${tp#\~}" ;; esac
-  [ -f "$tp" ] && msg="$(python3 -c 'import json,sys
+  [ -f "$tp" ] && msg="$("$PY_BIN" -c 'import json,sys
 last = ""
 for line in open(sys.argv[1], errors="replace"):
     try: m = json.loads(line)

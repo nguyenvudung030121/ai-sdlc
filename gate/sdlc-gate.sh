@@ -137,13 +137,18 @@ type_new_lines() { # <err_re> <log> <new sigs> → the log lines of the errors w
     printf '%s\n' "$3" | grep -qxF -- "$(type_sig_of "$1" "$line")" && printf '%s\n' "$line"
   done
 }
-type_owners() { # <app> <err_re>, stdin = typecheck log → " file (last author)" for each file with errors
-  local d f who; d="$(app_dir "$1")"
-  type_sigs "$2" | sed -E 's/: .*$//' | sort -u | while IFS= read -r f; do
+type_owners() { # <app> <err_re>, stdin = typecheck log → " file (last author)" for up to 8 files (+N more)
+  local d f who files total shown=0; d="$(app_dir "$1")"
+  files="$(type_sigs "$2" | sed -E 's/: .*$//' | sort -u)"
+  total="$(printf '%s\n' "$files" | grep -c . || true)"
+  while IFS= read -r f; do
     [ -z "$f" ] && continue
+    shown=$((shown + 1))
+    [ "$shown" -gt 8 ] && break
     if [ "$d" = "." ]; then who="$(git log -1 --format=%an -- "$f" 2>/dev/null)"; else who="$(git log -1 --format=%an -- "$d/$f" 2>/dev/null)"; fi
     printf ' %s (%s)' "$f" "${who:-?}"
-  done
+  done <<< "$files"
+  [ "${total:-0}" -gt 8 ] && printf ' (+%s more)' "$((total - 8))"
 }
 base_links() { # <app> → folders linked into the merge-base worktree (APP_<id>_BASE_LINKS, else TYPECHECK_BASE_LINKS, default .venv for python else node_modules)
   local l; l="$(appvar "$1" BASE_LINKS)"; [ -z "$l" ] && l="$(appvar "$1" TYPECHECK_BASE_LINKS)"
@@ -181,7 +186,20 @@ run_at_base() { # <app> <cmd> <log> → runs <cmd> inside the app dir of a throw
   done
   wt_app="$(cd "$wt/$d" && pwd)"
   if has_pack "$app" python; then
-    [ -d "$ROOT/$d/.venv" ] && py_env="$ROOT/$d/.venv"
+    # Support both app-local .venv and uv-workspace monorepo root .venv ($ROOT/.venv when $d != ".")
+    if [ -d "$ROOT/$d/.venv" ]; then
+      py_env="$ROOT/$d/.venv"
+    elif [ -d "$ROOT/.venv" ]; then
+      py_env="$ROOT/.venv"
+      if [ ! -e "$wt/.venv" ]; then
+        if ! ln -s "$ROOT/.venv" "$wt/.venv" 2>/dev/null; then
+          if command -v cmd.exe >/dev/null 2>&1 && command -v cygpath >/dev/null 2>&1; then
+            cmd.exe //c mklink //J "$(cygpath -w "$wt/.venv")" "$(cygpath -w "$ROOT/.venv")" >/dev/null 2>&1 \
+              && juncs="$juncs"$'\n'"$wt/.venv"
+          fi
+        fi
+      fi
+    fi
     # Prepend worktree src/ and app root to PYTHONPATH so editable installs (.pth pointing to the working tree's src/)
     # import the merge-base code rather than the feature branch's code.
     wt_py="$wt_app"
@@ -311,7 +329,7 @@ fi
 # ── G2 SECRET ──────────────────────────────────────────────────────────────────
 hdr "G2 SECRET — includes .md files"
 # sk- needs a non-alphanumeric before it: "task-list-visible-columns" is not a key (sk-ant- keys match the sk- branch).
-SECRET_RE='(-----BEGIN [A-Z ]*PRIVATE KEY-----|"private_key"[[:space:]]*:|(^|[^A-Za-z0-9])sk-[A-Za-z0-9_-]{20,}|AIza[0-9A-Za-z_-]{30,}|xox[baprs]-[A-Za-z0-9-]{10,}|gh[pousr]_[A-Za-z0-9]{30,}|ATBB[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16})'
+SECRET_RE='(-----BEGIN [A-Z ]*PRIVATE KEY-----|"private_key"[[:space:]]*:|(^|[^A-Za-z0-9])sk-[A-Za-z0-9_-]{20,}|AIza[0-9A-Za-z_-]{30,}|xox[baprs]-[A-Za-z0-9-]{10,}|gh[pousr]_[A-Za-z0-9]{30,}|glpat-[A-Za-z0-9_-]{20,}|pypi-[A-Za-z0-9_-]{32,}|hf_[A-Za-z0-9]{30,}|ATBB[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}|(https?|opensearch|postgres(ql)?|mysql|mariadb|mongodb(\+srv)?|redis(s)?|amqp(s)?)://[^/:@[:space:]"'"$Q"'<>]+:[^@[:space:]"'"$Q"'<>${}*]{12,}@[A-Za-z0-9._-]+)'
 [ -n "${SDLC_SECRET_EXTRA_RE:-}" ] && SECRET_RE="$SECRET_RE|$SDLC_SECRET_EXTRA_RE"
 HITS=""
 printf '%s\n' "$FILES" | grep -qE '(^|/)\.env(\.[A-Za-z0-9_-]+)?$' && \
@@ -358,13 +376,18 @@ test_sigs() { # <parser> <run dir> [single test file], stdin = test log → sort
     *) cat >/dev/null ;;
   esac | LC_ALL=C sort -u
 }
-test_owners() { # <app>, stdin = failing test signatures → " file (last author)" per test file
-  local d f who; d="$(app_dir "$1")"
-  sed 's/ > .*$//' | sort -u | while IFS= read -r f; do
+test_owners() { # <app>, stdin = failing test signatures → " file (last author)" for up to 8 test files (+N more)
+  local d f who files total shown=0; d="$(app_dir "$1")"
+  files="$(sed 's/ > .*$//' | sort -u)"
+  total="$(printf '%s\n' "$files" | grep -c . || true)"
+  while IFS= read -r f; do
     [ -z "$f" ] && continue
+    shown=$((shown + 1))
+    [ "$shown" -gt 8 ] && break
     if [ "$d" = "." ]; then who="$(git log -1 --format=%an -- "$f" 2>/dev/null)"; else who="$(git log -1 --format=%an -- "$d/$f" 2>/dev/null)"; fi
     printf ' %s (%s)' "$f" "${who:-?}"
-  done
+  done <<< "$files"
+  [ "${total:-0}" -gt 8 ] && printf ' (+%s more)' "$((total - 8))"
 }
 test_files_cmd() { # <app> → command that runs given test files ({tests}): TEST_FILES, else TEST_SCOPED when it takes {tests}, else TEST + " {tests}"
   local c; c="$(appvar "$1" TEST_FILES)"

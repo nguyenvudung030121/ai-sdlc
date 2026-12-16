@@ -142,4 +142,10 @@ printf 'print("noop")\n' > ai-sdlc/perf/ingest/noop_bad.py
 out="$(S run ingest noop_bad --repeat 1 --scale 1m)"; ec=$?
 check "run io: exits 2 when scenario exits 0 without writing --summary-export" 2 'exited 0 without writing --summary-export' "$ec" "$out"
 
+# 0.39.0: perf check on a uv-workspace sub-app picks up the repo-root .venv/bin/python when sub-app has no local .venv
+mkdir -p .venv/bin && printf '#!/bin/sh\nexec python3 "$@"\n' > .venv/bin/python && chmod +x .venv/bin/python
+out="$(S check pipe)"; ec=$?
+check "check io: sub-app uses repo-root .venv/bin/python in a uv workspace monorepo" 0 '\.venv/bin/python\)' "$ec" "$out"
+rm -rf .venv
+
 exit $rc

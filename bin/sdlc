@@ -124,12 +124,21 @@ PY
 # ── review tier: a small, low-risk diff gets the agent's own checklist review instead of a gatekeeper run (the costliest step of a LIGHT task) ──
 RISK_RE_DEFAULT='(payment|billing|invoice|migration|schema\.prisma|\.sql$|(^|/)(package\.json|pubspec\.yaml|build\.gradle(\.kts)?|Podfile|Package\.swift|go\.mod|pyproject\.toml|uv\.lock|poetry\.lock|requirements[^/]*\.txt)$)'
 # security paths: they go to the gatekeeper whatever their size, and add the security checklist at every level (SDLC_SECURITY_RE=off: none)
-SECURITY_RE_DEFAULT='(auth|login|permission|rbac|role|guard|polic|secret|token|crypt|password|passphrase|credential|signing|sandbox|session|keychain|keystore|biometric|secure_?storage|(^|/)AndroidManifest\.xml$|(^|/)Info\.plist$|\.entitlements$|network_security_config\.xml$|deep_?link|app_?link|universal_?link|web_?view|(^|/)((safe_)?extract|archive|unpack|untar|unzip|ingest|untrusted)[^/]*\.py$|(^|/)(keys?|ledger(_verify)?|controls|approv(e|al[^/]*)|reject|execute)\.py$)'
+SECURITY_RE_DEFAULT='(auth|login|permission|rbac|role|guard|polic|secret|token|crypt|password|passphrase|credential|signing|sandbox|session|keychain|keystore|biometric|secure_?storage|(^|/)AndroidManifest\.xml$|(^|/)Info\.plist$|\.entitlements$|network_security_config\.xml$|deep_?link|app_?link|universal_?link|web_?view|(^|/)((safe_)?extract|archive|unpack|untar|unzip|ingest|untrusted)[^/]*\.py$|(^|/)(keys?|ledger(_verify)?|controls|approv(e|al[^/]*)|reject|execute)\.py$|(^|/)(setup-client-|install|setup|bootstrap|entrypoint)[^/]*\.(sh|bash|ps1)$)'
+SCRIPT_CODE_RE='\.(sh|bash|ps1|psm1)$'
 security_paths() { # <paths> → those matching SDLC_SECURITY_RE (case-insensitive)
   [ "${SDLC_SECURITY_RE:-}" = off ] && return 0
   printf '%s\n' "$1" | grep -iE "${SDLC_SECURITY_RE:-$SECURITY_RE_DEFAULT}" || true
 }
-is_src() { # <repo path> → 0 when it is an app's source file and not a test file
+is_test_file() { # <repo path> → 0 when it matches any app's TEST_RE
+  local f="$1" app d tre
+  for app in ${SDLC_APPS:-}; do
+    d="$(app_dir "$app")"; eval "tre=\${APP_${app}_TEST_RE:-}"
+    { [ "$d" = "." ] || case "$f" in "$d"/*) true ;; *) false ;; esac; } || continue
+    [ -n "$tre" ] && printf '%s\n' "$f" | grep -qE "$tre" && return 0
+  done; return 1
+}
+is_src() { # <repo path> → 0 when it is an app's source file (or executable shell/PowerShell script) and not a test file
   local f="$1" app d re tre
   for app in ${SDLC_APPS:-}; do
     d="$(app_dir "$app")"; eval "re=\${APP_${app}_SRC_RE:-}; tre=\${APP_${app}_TEST_RE:-}"
@@ -137,7 +146,9 @@ is_src() { # <repo path> → 0 when it is an app's source file and not a test fi
     [ -n "$re" ] && printf '%s\n' "$f" | grep -qE "$re" || continue
     [ -n "$tre" ] && printf '%s\n' "$f" | grep -qE "$tre" && continue
     return 0
-  done; return 1
+  done
+  if printf '%s\n' "$f" | grep -qiE "$SCRIPT_CODE_RE" && ! is_test_file "$f"; then return 0; fi
+  return 1
 }
 review_size() { # → "<changed source lines> <changed source files>" against the merge base (tests excluded; new untracked files counted whole)
   local base f n lines=0 files=0
@@ -152,13 +163,15 @@ review_size() { # → "<changed source lines> <changed source files>" against th
   done
   printf '%s %s' "$lines" "$files"
 }
-is_code() { # <repo path> → 0 when it matches an app's SRC_RE (test files included)
+is_code() { # <repo path> → 0 when it matches an app's SRC_RE (test files included) or is an executable shell/PowerShell script
   local f="$1" app d re
   for app in ${SDLC_APPS:-}; do
     d="$(app_dir "$app")"; eval "re=\${APP_${app}_SRC_RE:-}"
     { [ "$d" = "." ] || case "$f" in "$d"/*) true ;; *) false ;; esac; } || continue
     [ -n "$re" ] && printf '%s\n' "$f" | grep -qE "$re" && return 0
-  done; return 1
+  done
+  printf '%s\n' "$f" | grep -qiE "$SCRIPT_CODE_RE" && return 0
+  return 1
 }
 pass_delta() { # → "<changed code lines> <changed source files>", then the changed paths, since this branch's last gatekeeper verdict when it is a PASS;
   # 1 = none (no PASS, a BLOCK after it, nothing changed, or its tree is no longer in git). Code lines count test files too: after a PASS a rewritten test is news.
@@ -227,13 +240,10 @@ green_full() { # [head] → "<rank> <time>" of the green `gate --full` that meas
   printf '%s %s' "${r:-3}" "${w:-0}"
 }
 gate_green_now() { green_full >/dev/null; }
-code_changed() { # 0 when the branch changes a file matching some app's SRC_RE (test files included)
-  local f app d re
+code_changed() { # 0 when the branch changes a file matching some app's SRC_RE (test files included) or an executable shell/PowerShell script
+  local f
   for f in $(changed_files | grep -vE '^ai-sdlc/'); do
-    for app in ${SDLC_APPS:-}; do
-      d="$(app_dir "$app")"; eval "re=\${APP_${app}_SRC_RE:-}"
-      { [ "$d" = "." ] || case "$f" in "$d"/*) true ;; *) false ;; esac; } && [ -n "$re" ] && printf '%s\n' "$f" | grep -qE "$re" && return 0
-    done
+    is_code "$f" && return 0
   done; return 1
 }
 RF="$ROOT/ai-sdlc/.state/reviewed-tree"; RL="$ROOT/ai-sdlc/.state/review-log"

@@ -1763,4 +1763,52 @@ fi
 mv ai-sdlc/baseline.env.bak ai-sdlc/baseline.env
 git checkout -- tests/test_parser.py
 
+# ── uv workspace monorepo, .sh/.ps1 code & installer review, G2 basic-auth URL secrets, compact owners (0.39.0) ──
+# 1. G0 python pack + root uv.lock dep scan work for a workspace sub-app (packages/sub) when .venv and uv.lock live only at repo root
+mkdir -p packages/sub/src/sub_pkg packages/sub/tests
+cat > packages/sub/pyproject.toml <<'EOF'
+[project]
+name = "sub-pkg"
+version = "0.1.0"
+dependencies = []
+EOF
+printf 'def ok(): return 1\n' > packages/sub/src/sub_pkg/__init__.py
+cp ai-sdlc/sdlc.config.sh ai-sdlc/sdlc.config.monobak
+cat >> ai-sdlc/sdlc.config.sh <<'EOF'
+SDLC_APPS="py sub"
+APP_sub_DIR="packages/sub"
+APP_sub_PACKS="python"
+APP_sub_SRC_RE='^packages/sub/.*\.py$'
+EOF
+out="$(bash "$CORE/gate/sdlc-gate.sh" --fast --no-cache 2>&1)"; ec=$?
+check "G0 python accepts repo-root .venv for uv workspace sub-app packages/sub" 0 'G0 \(sub\): Python environment ready' "$ec" "$out"
+# Root uv.lock CVE guard also protects workspace sub-app packages/sub
+cp uv.lock uv.lock.monobak
+printf '\n[[package]]\nname = "orjson"\nversion = "3.10.0"\n' >> uv.lock
+out="$(bash "$CORE/gate/sdlc-gate.sh" --fast --no-cache 2>&1)"; ec=$?
+check "G0 python checks repo-root uv.lock CVEs for workspace sub-app packages/sub" 1 'G0 \(sub\): orjson is banned' "$ec" "$out"
+mv uv.lock.monobak uv.lock
+mv ai-sdlc/sdlc.config.monobak ai-sdlc/sdlc.config.sh
+rm -rf packages
+
+# 2. G2 catches embedded basic-auth credentials in OpenSearch/DB URLs and PyPI/HF tokens (without flagging short placeholders)
+printf 'U = "https://admin:SuperSecretPass123!@127.0.0.1:9200"\n' > src/url_secret.py
+out="$(bash "$CORE/gate/sdlc-gate.sh" --fast --no-cache 2>&1)"; ec=$?
+check "G2 flags embedded basic-auth credentials in OpenSearch/HTTP URLs" 1 'G2: possible secret in diff:.*https://admin:SuperSecretPass123!' "$ec" "$(printf '%s' "$out" | tr '\n' ' ')"
+rm -f src/url_secret.py
+
+# 3. .sh / .ps1 scripts count as code changes (sdlc ready requires gate+review) and installer scripts route to gatekeeper + security checklist
+printf '#!/bin/sh\necho setup\n' > setup-client-linux.sh
+out="$(bash "$CORE/bin/sdlc" review tier 2>&1)"; ec=$?
+check "review tier routes setup-client-linux.sh to gatekeeper via SDLC_SECURITY_RE" 3 'risky path: setup-client-linux\.sh \(SDLC_SECURITY_RE\)' "$ec" "$out"
+out="$(bash "$CORE/bin/sdlc" checklists-for-diff 2>&1)"; ec=$?
+check "checklists-for-diff includes security for setup-client-linux.sh" 0 'security' "$ec" "$out"
+out="$(bash "$CORE/bin/sdlc" ready 2>&1)"; ec=$?
+check "sdlc ready refuses unverified/unreviewed .sh/.ps1 changes (not bypassed as docs)" 1 'ready:   NO' "$ec" "$out"
+rm -f setup-client-linux.sh ai-sdlc/.state/reviewed-tree ai-sdlc/.state/review-log
+printf '#!/bin/sh\necho tiny\n' > helper_util.sh
+out="$(bash "$CORE/bin/sdlc" review tier 2>&1)"; ec=$?
+check "review tier allows self-review for small non-security helper .sh script" 0 '^self — 2 changed source line' "$ec" "$out"
+rm -f helper_util.sh
+
 exit $rc

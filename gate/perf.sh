@@ -42,12 +42,16 @@ app_of() { # <path or app id> → app whose DIR is the longest prefix of the pat
 url_of() { local u; u="$(ev "$1" PERF_URL)"; [ -z "$u" ] && { set -- $(ev "$1" E2E_URLS); u="${1:-}"; }; printf '%s' "$u"; }
 host_of() { printf '%s' "$1" | sed -E 's#^[a-zA-Z]+://##; s#^\[([^]]+)\].*#\1#; s#[:/?].*$##'; }
 allowed() { case " $HOSTS " in *" $(host_of "$1") "*) return 0 ;; esac; return 1; }
-app_python() { # <dir> → app virtualenv python if present, else PY_BIN
+app_python() { # <dir> → app or monorepo-root virtualenv python if present, else PY_BIN
   local d="$1"
   if [ -x "$d/.venv/bin/python" ]; then printf '%s' "$ROOT/$d/.venv/bin/python"
   elif [ -x "$d/.venv/bin/python3" ]; then printf '%s' "$ROOT/$d/.venv/bin/python3"
   elif [ -f "$d/.venv/Scripts/python.exe" ]; then printf '%s' "$ROOT/$d/.venv/Scripts/python.exe"
   elif [ -x "$d/venv/bin/python" ]; then printf '%s' "$ROOT/$d/venv/bin/python"
+  elif [ -x "$ROOT/.venv/bin/python" ]; then printf '%s' "$ROOT/.venv/bin/python"
+  elif [ -x "$ROOT/.venv/bin/python3" ]; then printf '%s' "$ROOT/.venv/bin/python3"
+  elif [ -f "$ROOT/.venv/Scripts/python.exe" ]; then printf '%s' "$ROOT/.venv/Scripts/python.exe"
+  elif [ -x "$ROOT/venv/bin/python" ]; then printf '%s' "$ROOT/venv/bin/python"
   else printf '%s' "$PY_BIN"; fi
 }
 

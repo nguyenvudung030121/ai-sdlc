@@ -275,7 +275,8 @@ run_task() { # <id> — sets TASK_COST, and HALT_NIGHT when the night must end
   [ "${denials:-0}" -gt 0 ] && note="${note:+$note; }$denials tool call(s) denied"
 
   if dirty; then   # leave a clean tree for the next task: ready code is committed as it is, anything else as a WIP commit
-    git add -A -- . ':(exclude)ai-sdlc'
+    if git check-ignore -q ai-sdlc/ 2>/dev/null; then git add -A -- .
+    else git add -A -- . ':(exclude)ai-sdlc'; fi
     if [ -z "$status" ] && bash "$SDLC" ready >/dev/null 2>&1 && git commit -q -m "night $id: $title" >/dev/null 2>&1; then :
     else
       git commit -q --no-verify -m "night $id: WIP, not ready - $title" >/dev/null 2>&1 || {

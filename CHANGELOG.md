@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.38.2 — 2026-12-16
+- **Bug fixes & polish caught by 7-case end-to-end Valhuntir simulation:**
+  - `gate/perf.sh` (`summarize_io`) & `tools/io_bench_runner.py`: sort Data/IO scales numerically by byte size (e.g. `2m → 15m → 30m` instead of lexical `15m < 2m`) so `sdlc perf summary runs/*.json` always evaluates the true smallest-to-largest scale ladder; exit `2` if a scenario exits `0` without writing `--summary-export`.
+  - `gate/night.sh`: check `git check-ignore -q ai-sdlc/` before passing `':(exclude)ai-sdlc'` to `git add -A`, eliminating the noisy Git ignored-file error when `ai-sdlc/` is excluded via `.git/info/exclude`.
+  - `gate/sdlc-gate.sh`: guard `< "$BASELINE_FILE"` in `CACHE_KEY` with `[ -f "$BASELINE_FILE" ]` so `gate --full` prints no stderr warning before `baseline.env` exists.
+  - `hooks/scripts/post-edit-lint.sh` & `hooks/scripts/post-bash-lint.sh`: also check `APP_<id>_FORMAT` (`{files}`) on edited files for instant shift-left formatting feedback (`ruff format --check`, `prettier --check`, etc.).
+  - `hooks/scripts/lib.sh` (`edit_path_checks`): check protected branch before `RULESREAD` so edits on `main`/`dev` prompt to branch off first instead of requiring `sdlc rules` twice.
+- Checks: added +4 regression tests in `tools/test-perf.sh` and `tools/test-hooks.sh`.
+
 ## 0.38.1 — 2026-12-16
 - **Bug fixes caught by live end-to-end testing on a real Python repo (Valhuntir — editable Hatchling install, 13,585 pytest tests, Ruff 0.17.7):**
   - `gate/sdlc-gate.sh` (`run_at_base`): prepend the throw-away merge-base worktree's `src/` and root to `PYTHONPATH` (with `;` + `cygpath -w` on Windows Git Bash) for Python pack apps so editable `.venv` `.pth` installs import **merge-base code** instead of the feature branch's working tree during `G5 PROOF`, `G5 base_test_sigs`, and `G4 base_type_sigs`; also recognize Ruff concise `unformatted:` lines in `lint_err_count()`.

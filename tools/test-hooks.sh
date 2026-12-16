@@ -541,4 +541,27 @@ out="$(ev "$C" PreToolUse '{"tool_name":"Bash","tool_input":{"command":"printf \
 out="$(ev "$C" PreToolUse '{"tool_name":"Bash","tool_input":{"command":"echo \"$(cat .env)\" >> .git/info/exclude"}}' | bash "$H/guard-bash.sh")"
 has "guard-bash still denies command substitution reading .env into .git/info/exclude" "$out" '"permissionDecision": "deny"' "holds secrets"
 
+# 0.38.2: protected branch checked BEFORE rules-read; post-edit-lint also reports APP_<id>_FORMAT violations
+( cd "$C" && git checkout -q main )
+mkdir -p "$C/ai-sdlc/rules"
+printf '%s\n' '---' 'status: draft' 'paths: src/' '---' '# r' > "$C/ai-sdlc/rules/r.md"
+out="$(ev "$C" PreToolUse "{\"tool_name\":\"Edit\",\"tool_input\":{\"file_path\":\"$C/src/a.py\",\"new_string\":\"x\"}}" | bash "$H/guard-edit.sh")"
+has "guard-edit blocks protected branch BEFORE asking to read rules" "$out" '"permissionDecision": "deny"' "On protected branch 'main'"
+rm -f "$C/ai-sdlc/rules/r.md"
+( cd "$C" && git checkout -q feat/light-handoff )
+cat > "$T/fake-fmt.sh" <<'EOF'
+#!/usr/bin/env bash
+echo "$1:1:1: unformatted: File would be reformatted"
+exit 1
+EOF
+chmod +x "$T/fake-fmt.sh"
+cp "$C/ai-sdlc/sdlc.config.sh" "$T/c-cfg.bak"
+echo "APP_app_SRC_RE='\\.(ts|tsx|py)$'" >> "$C/ai-sdlc/sdlc.config.sh"
+echo "APP_app_FORMAT='bash $T/fake-fmt.sh {files}'" >> "$C/ai-sdlc/sdlc.config.sh"
+mkdir -p "$C/src" && printf 'x=1\n' > "$C/src/fmt_probe.py"
+out="$(ev "$C" PostToolUse "{\"tool_name\":\"Edit\",\"tool_input\":{\"file_path\":\"$C/src/fmt_probe.py\"}}" | bash "$H/post-edit-lint.sh")"
+has "post-edit-lint reports APP_<id>_FORMAT failures right after Edit" "$out" "format check failed in src/fmt_probe.py" "File would be reformatted"
+mv "$T/c-cfg.bak" "$C/ai-sdlc/sdlc.config.sh"
+rm -f "$C/src/fmt_probe.py"
+
 exit $rc

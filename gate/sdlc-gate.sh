@@ -408,7 +408,7 @@ G5_RED=""   # apps whose G5 failed in this run (G12 measures only after a green 
 # rank: 1 fast · 2 prepush · 3 full with related tests · 4 full with whole suites. A remembered pass serves any request of a lower or equal rank.
 case "$MODE" in --prepush) RANK=2 ;; --full) RANK=3; [ "$ALL_TESTS" = 1 ] && RANK=4 ;; *) RANK=1 ;; esac
 if [ "$RANK" -ge 2 ] && [ "$NO_CACHE" = 0 ] && [ "$UPDATE_BASELINE" = 0 ] && [ "$RESET_BASELINE" = 0 ]; then
-  CACHE_KEY="$(printf '%s|%s|%s|%s' "$(tree_hash .)" "$MERGE_BASE" "$(sdlc_sha1 < "$CONFIG" | cut -c1-12)" "$(sdlc_sha1 < "$BASELINE_FILE" 2>/dev/null | cut -c1-12)" | sdlc_sha1 | cut -c1-16)"
+  CACHE_KEY="$(printf '%s|%s|%s|%s' "$(tree_hash .)" "$MERGE_BASE" "$(sdlc_sha1 < "$CONFIG" | cut -c1-12)" "$( [ -f "$BASELINE_FILE" ] && sdlc_sha1 < "$BASELINE_FILE" | cut -c1-12 || true )" | sdlc_sha1 | cut -c1-16)"
   # the highest remembered rank for this key: a whole-suite pass may sit after a related-tests one
   read -r CACHE_HIT_RANK CACHE_HIT_INFO <<< "$(awk -F'|' -v k="$CACHE_KEY" -v r="$RANK" '$1==k && $2>=r && $2>m {m=$2; i=$3"|"$4} END{if (m) print m" "i}' "$CACHE_FILE" 2>/dev/null)"
   [ -n "$CACHE_HIT_INFO" ] && CACHE_HIT=1

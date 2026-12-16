@@ -210,6 +210,10 @@ edit_path_checks() {
     done
   fi
   git -C "$ROOT" check-ignore -q "$rel" 2>/dev/null && return 0
+  if [ "${EDIT_SKIP_BRANCH:-0}" != 1 ] && [ -n "$BRANCH" ] && is_protected "$BRANCH"; then
+    case "$rel" in *.md) return 0 ;; esac
+    pr="$(proj_rel)"; deny "${pr:+$pr: }On protected branch '$BRANCH'. First: ${pr:+cd $pr && }git checkout -b ${SDLC_BRANCH_PREFIX:-feat/}<slug> (from an up-to-date ${SDLC_BASE_BRANCH:-main})."
+  fi
   if ! hook_off RULESREAD && [ "${EDIT_SKIP_RULES:-0}" != 1 ] && [ -d "$ROOT/ai-sdlc/rules" ]; then
     case "$rel" in
       *.md|*.txt|ai-sdlc/*|*.json|*.yml|*.yaml|*.lock) ;;
@@ -219,10 +223,6 @@ edit_path_checks() {
           pr="$(proj_rel)"; deny "${pr:+$pr: }Read this project's rules before changing code: run  ${pr:+cd $pr && }bash ai-sdlc/bin/sdlc rules $rel  (and  ${pr:+cd $pr && }bash ai-sdlc/bin/sdlc specs $rel ), follow the golden files and conventions it lists, then retry this edit."
         fi ;;
     esac
-  fi
-  if [ "${EDIT_SKIP_BRANCH:-0}" != 1 ] && [ -n "$BRANCH" ] && is_protected "$BRANCH"; then
-    case "$rel" in *.md) return 0 ;; esac
-    pr="$(proj_rel)"; deny "${pr:+$pr: }On protected branch '$BRANCH'. First: ${pr:+cd $pr && }git checkout -b ${SDLC_BRANCH_PREFIX:-feat/}<slug> (from an up-to-date ${SDLC_BASE_BRANCH:-main})."
   fi
   return 0
 }

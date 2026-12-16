@@ -10,13 +10,22 @@ hook_off POSTLINT && exit 0
 FILE="$HOOK_FILE"; [ -f "$FILE" ] || exit 0
 case "$FILE" in "$ROOT"/*) REL="${FILE#"$ROOT"/}" ;; *) exit 0 ;; esac
 for app in ${SDLC_APPS:-}; do
-  eval "dir=\${APP_${app}_DIR:-$app}; cmd=\${APP_${app}_LINT:-}; re=\${APP_${app}_SRC_RE:-}"
-  case "$cmd" in *"{files}"*) ;; *) continue ;; esac
+  eval "dir=\${APP_${app}_DIR:-$app}; cmd=\${APP_${app}_LINT:-}; fcmd=\${APP_${app}_FORMAT:-}; re=\${APP_${app}_SRC_RE:-}"
   if [ "$dir" = "." ]; then rel="$REL"; else case "$REL" in "$dir"/*) rel="${REL#"$dir"/}" ;; *) continue ;; esac; fi
   [ -n "$re" ] && ! printf '%s' "$REL" | grep -qE "$re" && continue
-  out="$(cd "$ROOT/$dir" && RUFF_OUTPUT_FORMAT=concise eval "${cmd//\{files\}/$rel}" 2>&1)" && exit 0
-  add_context PostToolUse "[ai-sdlc] lint errors in $REL — fix them before moving on (gate G3 will fail otherwise):
-$(printf '%s\n' "$out" | sed -e $'s/\x1b\\[[0-9;]*[A-Za-z]//g' | grep -v '^$' | head -25)"
-  exit 0
+  rep=""
+  case "$cmd" in *"{files}"*)
+    out="$(cd "$ROOT/$dir" && RUFF_OUTPUT_FORMAT=concise eval "${cmd//\{files\}/$rel}" 2>&1)" \
+      || rep="${rep}[ai-sdlc] lint errors in $REL — fix them before moving on (gate G3 will fail otherwise):
+$(printf '%s\n' "$out" | sed -e $'s/\x1b\\[[0-9;]*[A-Za-z]//g' | grep -v '^$' | head -25)
+" ;;
+  esac
+  case "$fcmd" in *"{files}"*)
+    fout="$(cd "$ROOT/$dir" && RUFF_OUTPUT_FORMAT=concise eval "${fcmd//\{files\}/$rel}" 2>&1)" \
+      || rep="${rep}[ai-sdlc] format check failed in $REL — format it before moving on (gate G3 format will fail otherwise):
+$(printf '%s\n' "$fout" | sed -e $'s/\x1b\\[[0-9;]*[A-Za-z]//g' | grep -v '^$' | head -10)
+" ;;
+  esac
+  [ -n "$rep" ] && { add_context PostToolUse "${rep%$'\n'}"; exit 0; }
 done
 exit 0

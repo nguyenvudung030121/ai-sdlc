@@ -31,7 +31,7 @@ Chỉ `run` được agent tự dùng. Các lệnh còn lại chỉ chạy khi b
 | `/ai-sdlc:survey [module \| resume \| map]` | Đọc toàn bộ code, viết specs cho mọi module | Một lần đầu tiên, hoặc khi cần làm mới một module ([survey.vi.md](survey.vi.md)) | Chỉ trong `ai-sdlc/` |
 | `/ai-sdlc:audit [thư mục]` | Tìm cái sai trong code hiện có: tối đa 20 finding, mỗi finding có cách sửa nhỏ nhất | Trước khi làm module lạ, trước khi lập night plan, định kỳ ([audit.vi.md](audit.vi.md)) | `ai-sdlc/audit/<ngày>-<phạm vi>.md` |
 | `/ai-sdlc:testdb [app]` | Tạo database riêng cho e2e (đã migrate và seed) và trỏ e2e vào đó | Khi e2e đang chạy trên DB dev ([test-db.vi.md](test-db.vi.md)) | Database test, `<app>/.env.e2e`, config |
-| `/ai-sdlc:perf <module> [kịch bản] [--check]` | Đo hiệu năng một module bằng k6: baseline → finding → sửa → đo lại | Khi cần số liệu tốc độ, không bao giờ tự chạy | `ai-sdlc/perf/` |
+| `/ai-sdlc:perf <module> [kịch bản] [--check]` | Đo hiệu năng một module (k6 HTTP/browser hoặc Python Data/IO `kind=io` kèm `--ladder` kiểm chứng bộ nhớ `O(1)`): baseline → finding → sửa → đo lại | Khi cần số liệu tốc độ/I/O/RAM, không bao giờ tự chạy | `ai-sdlc/perf/` |
 | `/ai-sdlc:night [plan \| start \| status \| stop \| morning]` | Lập plan nhiều task với bạn, chạy chúng ban đêm, đọc báo cáo buổi sáng | Giao việc trước khi đi ngủ ([night.vi.md](night.vi.md)) | `ai-sdlc/night/`, mỗi task một nhánh |
 
 ## 2. Lệnh `sdlc …` (terminal)
@@ -101,7 +101,7 @@ Chỉ `run` được agent tự dùng. Các lệnh còn lại chỉ chạy khi b
 - `refresh <app>` (xoá và tạo lại) và `reset <app>` khi gõ tay: **bạn bấm yes**.
 - Thêm `--int` để thao tác trên database của integration test.
 
-**`sdlc perf detect | check | new | run | summary`**: đo hiệu năng bằng k6, do `/ai-sdlc:perf` điều khiển. k6 chỉ được bắn vào `SDLC_PERF_HOSTS` (mặc định là localhost). Lệnh này không bao giờ thuộc gate.
+**`sdlc perf detect | check | new | run | summary`**: đo hiệu năng theo yêu cầu (k6 HTTP/browser, hoặc Python Data/IO `kind=io` với `--ladder`, `--cold-cache`, `--memcap` không cần k6), do `/ai-sdlc:perf` điều khiển. k6 chỉ được bắn vào `SDLC_PERF_HOSTS` (mặc định là localhost). Lệnh này không bao giờ thuộc gate.
 
 ### Theo dõi
 

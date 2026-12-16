@@ -25,6 +25,7 @@ every step below run inside it (`cd <repo> && …`) — each gets its own `ai-sd
      for vitest, jest, pytest, Flutter and Gradle (`TEST_SLOW_MS`, default 300 ms per test); another runner (iOS/XCTest…) only with a `TEST_TIMED` and its
      `TEST_TIMED_FORMAT` (jest-json, flutter-json, or junit-xml from any tool that writes JUnit XML, e.g. `xcbeautify --report junit`). Fill `SDLC_CHECKLIST_MAP` from the stack
      (e.g. `^backend/|backend-nestjs security silent-failure`, `prisma/|db-prisma`, `^frontend/.*\.tsx$|web-react-next i18n a11y`,
+     `\.py$|silent-failure python-data-io`, `(opensearch|elastic|ecs|mapping|search|ingest).*\.py$|opensearch-ecs`,
      `\.dart$|mobile-flutter`, `\.kt$|mobile-android`, `\.swift$|mobile-ios`, AI feature paths `|ai-features`).
    - `ai-sdlc/project.md` (fill Context + Conventions from evidence; leave Decisions with SD-1 only; never invent guardrails —
      add a guardrail only with a file path proving it), `ai-sdlc/queue.md`, `ai-sdlc/data-state.md` if data-state is on.

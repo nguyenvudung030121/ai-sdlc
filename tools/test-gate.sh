@@ -1547,4 +1547,29 @@ out="$(SDLC_CONFIG="$T/py-upgrade.config.sh" bash "$CORE/gate/upgrade.sh" 2>&1)"
 check "upgrade.sh proposes pytest TEST_SCOPED and TEST_ALL_RE with conftest.py" 0 "APP_py_TEST_SCOPED='uv run pytest \{tests\}'" "$ec" "$out"
 check "upgrade.sh includes conftest.py in pytest TEST_ALL_RE" 0 'APP_py_TEST_ALL_RE=.*conftest' "$ec" "$out"
 
+# ── Data/Search/Security checklists & OpenSearch doctor check (0.34.0) ──
+out="$(bash "$CORE/bin/sdlc" checklist python-data-io 2>&1)"; ec=$?
+check "checklist python-data-io loads with PA-01 and XP-01 rules" 0 'PA-01 Unbounded materialization' "$ec" "$out"
+out="$(bash "$CORE/bin/sdlc" checklist opensearch-ecs 2>&1)"; ec=$?
+check "checklist opensearch-ecs loads with flat_object and streaming_bulk rules" 0 'flat_object' "$ec" "$out"
+out="$(bash "$CORE/bin/sdlc" checklist security 2>&1)"; ec=$?
+check "checklist security includes safe_extract untrusted archive rules" 0 'safe_extract\(\)' "$ec" "$out"
+cat >> ai-sdlc/sdlc.config.sh <<'EOF'
+SDLC_CHECKLIST_MAP='
+\.py$|silent-failure python-data-io
+(opensearch|ecs|mapping|search|ingest).*\.py$|opensearch-ecs
+'
+EOF
+printf 'def extract(): pass\n' > src/safe_extract.py
+printf 'def bulk_index(): pass\n' > src/opensearch_ingest.py
+out="$(bash "$CORE/bin/sdlc" checklists-for-diff 2>&1)"; ec=$?
+check "checklists-for-diff routes Python data/search/archive paths to python-data-io, opensearch-ecs, and security" 0 'opensearch-ecs.*python-data-io.*security' "$ec" "$out"
+rm -f src/safe_extract.py src/opensearch_ingest.py
+printf '65530\n' > "$T/max_map_count_low"
+out="$(SDLC_MAX_MAP_COUNT_FILE="$T/max_map_count_low" bash "$CORE/bin/sdlc" doctor 2>&1)"; ec=$?
+check "doctor warns when vm.max_map_count < 262144 for OpenSearch projects" 0 'opensearch: WARN vm\.max_map_count=65530 < 262144' "$ec" "$out"
+printf '262144\n' > "$T/max_map_count_ok"
+out="$(SDLC_MAX_MAP_COUNT_FILE="$T/max_map_count_ok" bash "$CORE/bin/sdlc" doctor 2>&1)"; ec=$?
+check "doctor reports ok when vm.max_map_count >= 262144 for OpenSearch projects" 0 'opensearch: vm\.max_map_count=262144 \(ok\)' "$ec" "$out"
+
 exit $rc

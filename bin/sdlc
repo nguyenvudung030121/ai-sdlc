@@ -121,7 +121,7 @@ PY
 # ── review tier: a small, low-risk diff gets the agent's own checklist review instead of a gatekeeper run (the costliest step of a LIGHT task) ──
 RISK_RE_DEFAULT='(payment|billing|invoice|migration|schema\.prisma|\.sql$|(^|/)(package\.json|pubspec\.yaml|build\.gradle(\.kts)?|Podfile|Package\.swift|go\.mod|pyproject\.toml|uv\.lock|poetry\.lock|requirements[^/]*\.txt)$)'
 # security paths: they go to the gatekeeper whatever their size, and add the security checklist at every level (SDLC_SECURITY_RE=off: none)
-SECURITY_RE_DEFAULT='(auth|login|permission|rbac|role|guard|polic|secret|token|crypt|password|session|keychain|keystore|biometric|secure_?storage|(^|/)AndroidManifest\.xml$|(^|/)Info\.plist$|\.entitlements$|network_security_config\.xml$|deep_?link|app_?link|universal_?link|web_?view)'
+SECURITY_RE_DEFAULT='(auth|login|permission|rbac|role|guard|polic|secret|token|crypt|password|session|keychain|keystore|biometric|secure_?storage|(^|/)AndroidManifest\.xml$|(^|/)Info\.plist$|\.entitlements$|network_security_config\.xml$|deep_?link|app_?link|universal_?link|web_?view|(^|/)((safe_)?extract|archive|unpack|untar|unzip|ingest|untrusted)[^/]*\.py$)'
 security_paths() { # <paths> → those matching SDLC_SECURITY_RE (case-insensitive)
   [ "${SDLC_SECURITY_RE:-}" = off ] && return 0
   printf '%s\n' "$1" | grep -iE "${SDLC_SECURITY_RE:-$SECURITY_RE_DEFAULT}" || true
@@ -832,7 +832,19 @@ EOF
       if [ ! -x "$p" ]; then echo "git hook $h: missing (bash ai-sdlc/bin/sdlc install-git-hooks)"
       elif [ "$h" = pre-push ] && ! grep -q 'ready --push' "$p"; then echo "git hook $h: outdated — it does not check sdlc ready (bash ai-sdlc/bin/sdlc install-git-hooks)"
       else echo "git hook $h: installed"; fi
-    done ;;
+    done
+    # Linux / WSL2 OpenSearch host requirement: vm.max_map_count >= 262144
+    mmc_file="${SDLC_MAX_MAP_COUNT_FILE:-/proc/sys/vm/max_map_count}"
+    if [ -r "$mmc_file" ] && ( grep -qiE 'opensearch' "$CONFIG" 2>/dev/null && exit 0
+        for a in ${SDLC_APPS:-}; do d="$(app_dir "$a")"; grep -qiE 'opensearch' "$ROOT/$d/pyproject.toml" "$ROOT/$d"/requirements*.txt 2>/dev/null && exit 0; done
+        exit 1 ); then
+      mmc="$(tr -dc '0-9' < "$mmc_file" 2>/dev/null || true)"
+      if [ -n "$mmc" ] && [ "$mmc" -lt 262144 ]; then
+        echo "opensearch: WARN vm.max_map_count=$mmc < 262144 — OpenSearch containers may fail to boot (sudo sysctl -w vm.max_map_count=262144)"
+      elif [ -n "$mmc" ]; then
+        echo "opensearch: vm.max_map_count=$mmc (ok)"
+      fi
+    fi ;;
   ""|-h|--help|help) awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$0" ;;
   *) echo "unknown command: $cmd"; exit 1 ;;
 esac

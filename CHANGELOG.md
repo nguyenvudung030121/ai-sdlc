@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.34.0 — 2026-12-16
+- **Expert review checklists for Python Data/IO, OpenSearch/ECS, and untrusted archive/data ingestion** (shared across Claude Code, Antigravity IDE, and Gemini CLI via `sdlc checklist` & `sdlc checklists-for-diff`):
+  - Added `skills/run/checklists/python-data-io.md` (`PA-01..05`, `XP-01..05`): blocks unbounded materialization (`pq.read_table`/`ds.to_table`/`.to_pandas()`/eager `.collect()`), missing Parquet column projection, tiny row groups / missing ZSTD compression, `memory_map=True` handle leaks (`WinError 32`), unbounded DuckDB / Polars 2.0 streaming order assumptions, non-atomic/cross-volume writes, implicit encoding (`PLW1514`), lockfile unlink races, `fork`-only multiprocessing, Windows `csv.field_size_limit` overflow, and unguarded `pytest-memray` markers.
+  - Added `skills/run/checklists/opensearch-ecs.md` (`OS-ECS-01`, `OS-MAP-01`, `OS-01..06`): blocks flat dotted keys, missing `@timestamp`/`ecs.version`, Elasticsearch-only `type: "flattened"` (requires OpenSearch `flat_object`), open `dynamic: true`, single-doc loops, materialized/unconsumed `streaming_bulk`, 100 MiB default `max_chunk_bytes`, missing retry/DLQ (`indexed + dlq == total_input`), `parallel_bulk` retry misconceptions, missing transport timeouts, hot-path `refresh`, unsafe `from+size`/`scroll`/leaked PIT, raw `query_string` (`CVE-2025-9624`), and leading wildcards.
+  - Extended `skills/run/checklists/security.md` with untrusted archive/data ingestion rules (`safe_extract()` against `CVE-2025-4517`/`CVE-2026-4360`/`7774`/`11940`, streamed Zip Bomb byte counting, Parquet Thrift limits, no CLI-arg secrets) and added archive/extract/ingest `.py` paths to `SECURITY_RE_DEFAULT` in `bin/sdlc`.
+- **Data Pipeline INTAKE & Ephemeral OpenSearch `G11` setup:**
+  - Extended `skills/run/references/intake.md` with the 5-point Data/Search pipeline contract (input scale, worker RAM ceiling, ECS subset & mapping policy, deterministic `_id` & DLQ contract, target OS/filesystems).
+  - Extended `skills/init/references/integration-setup.md` with the `testcontainers.community.opensearch.OpenSearchContainer` (`G11`) recipe (including `initial_admin_password` for OpenSearch >= 2.12/3.x, `OPENSEARCH_JAVA_OPTS`, `search.allow_expensive_queries=false`) and added `vm.max_map_count >= 262144` detection to `sdlc doctor`.
+- Checks: extended `tools/test-gate.sh` (+6 tests for new checklists, `SECURITY_RE_DEFAULT` archive/ingest routing, `SDLC_CHECKLIST_MAP` Python data/search routing, and `sdlc doctor` `vm.max_map_count` warning/ok).
+
 ## 0.33.0 — 2026-12-16
 - **First-class Python toolchain pack (`uv` + `ruff` + `ty`/pyright/mypy + `pytest`) across `init` and `G0`–`G12`.**
   - `skills/init/scripts/detect.sh`: detects `pyproject.toml`, `uv.lock`, `poetry.lock`, `requirements*.txt`, `.venv`, `ruff`, `ty`/`basedpyright`/`pyright`/`mypy`, `pytest` plugins, and data/search libraries (`pyarrow`, `polars`, `duckdb`, `opensearch-py`, `pydantic`, `pandera`, `evtx`, `testcontainers`, etc.).

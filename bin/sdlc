@@ -252,13 +252,18 @@ foreign_global_claude_conflict() { # prints warning if global Claude settings ca
   return 1
 }
 match_checkpoints() { # <stage-filter-csv-or-ALL> <newline-separated-paths> → unique "stage|title|guide" lines matching SDLC_CHECKPOINTS
-  local filt="$1" paths="$2" raw line st re title guide s_ok ft ct seen=""
+  local filt="$1" paths="$2" raw line st re title guide rest s_ok ft ct seen=""
   [ -n "${SDLC_CHECKPOINTS:-}" ] && [ -n "$paths" ] || return 0
   filt="$(printf '%s' "${filt:-ALL}" | tr '[:lower:]' '[:upper:]' | tr -d ' ')"
   while IFS= read -r raw; do
     line="$(printf '%s' "$raw" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')"
     case "$line" in ""|"#"*) continue ;; esac
-    IFS='|' read -r st re title guide <<< "$line"
+    # Split from the ends so path regexes may freely contain '|' alternations:
+    # field 1 = stage, last field = guide, second-to-last = title, everything between = path regex.
+    case "$line" in *'|'*'|'*'|'*) ;; *) continue ;; esac
+    st="${line%%|*}"; rest="${line#*|}"
+    guide="${rest##*|}"; rest="${rest%|*}"
+    title="${rest##*|}"; re="${rest%|*}"
     st="$(printf '%s' "${st:-ANY}" | tr '[:lower:]' '[:upper:]' | tr -d ' ')"
     [ -n "$re" ] && [ -n "$title" ] || continue
     s_ok=0

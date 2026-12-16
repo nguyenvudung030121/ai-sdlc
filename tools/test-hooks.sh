@@ -535,4 +535,10 @@ aud_txt="$(cat "$AUD" 2>/dev/null || true)"
 has "night audit JSONL records Bash and Edit actions with secret redaction" "$aud_txt" '"task": "N1"' '"tool": "Bash"' 'Authorization: ***' '"tool": "Edit"' '"target": "src/a.py"'
 case "$aud_txt" in *Bearer_abc123*) echo "FAIL  night audit leaked Bearer token"; rc=1 ;; *) echo "PASS  night audit redacted secret value" ;; esac
 
+# 0.38.1: appending ignore pattern like '.env.sdlc' to .git/info/exclude is allowed, while reading via $(cat .env) is still denied
+out="$(ev "$C" PreToolUse '{"tool_name":"Bash","tool_input":{"command":"printf \"%s\\n\" .env.sdlc >> .git/info/exclude"}}' | bash "$H/guard-bash.sh")"
+[ -z "$out" ] && echo "PASS  guard-bash allows appending .env.sdlc pattern to .git/info/exclude" || { echo "FAIL  guard-bash blocked .git/info/exclude append: $out"; rc=1; }
+out="$(ev "$C" PreToolUse '{"tool_name":"Bash","tool_input":{"command":"echo \"$(cat .env)\" >> .git/info/exclude"}}' | bash "$H/guard-bash.sh")"
+has "guard-bash still denies command substitution reading .env into .git/info/exclude" "$out" '"permissionDecision": "deny"' "holds secrets"
+
 exit $rc

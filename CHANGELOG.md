@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.38.1 — 2026-12-16
+- **Bug fixes caught by live end-to-end testing on a real Python repo (Valhuntir — editable Hatchling install, 13,585 pytest tests, Ruff 0.17.7):**
+  - `gate/sdlc-gate.sh` (`run_at_base`): prepend the throw-away merge-base worktree's `src/` and root to `PYTHONPATH` (with `;` + `cygpath -w` on Windows Git Bash) for Python pack apps so editable `.venv` `.pth` installs import **merge-base code** instead of the feature branch's working tree during `G5 PROOF`, `G5 base_test_sigs`, and `G4 base_type_sigs`; also recognize Ruff concise `unformatted:` lines in `lint_err_count()`.
+  - `bin/sdlc` (`match_checkpoints`): parse `SDLC_CHECKPOINTS` from the ends (`stage`, `title`, `guide`) so path regexes containing `|` alternations (e.g. `(^|/)(client_setup|controls|ledger)\.py$|^setup-client-`) match accurately.
+  - `gate/baseline.sh`: treat test runs that abort with `>0` errors and `0` passed (e.g. pytest collection `ImportError` / missing dependency) as an aborted environment run — report the error lines without writing `BASELINE_TEST_PASSED=0` or overwriting `suite-time`.
+  - `hooks/scripts/guard-bash.sh`: allow `echo`/`printf` appending ignore patterns (like `.env.sdlc`) to `.git/info/exclude` or `.gitignore` while continuing to block any command reading or substituting `.env*`.
+- Checks: added +5 regression tests in `tools/test-gate.sh` and `tools/test-hooks.sh` covering `SDLC_CHECKPOINTS` `|` alternation, `run_at_base` `PYTHONPATH`, `baseline init` collection abort, and `.git/info/exclude` append.
+
 ## 0.38.0 — 2026-12-16
 - **Zero-conflict coexistence with external / DFIR workspaces (such as Valhuntir / `vhir`) without touching them:**
   - `hooks/scripts/lib.sh` + all hooks (`guard-read`, `guard-bash`, `guard-edit`, `session-start`, `stop-gate`, `post-*-lint`): when outside an `ai-sdlc` project (`SDLC_ACTIVE=0`) and inside a foreign DFIR/Valhuntir workspace (`CASE.yaml`, `evidence.json`, `FORENSIC_DISCIPLINE.md`, `.claude/hooks/forensic-audit.sh`, or `SDLC_FOREIGN_WORKSPACE=1`), all `ai-sdlc` hooks automatically stand down (`allow`/`done_empty`) so forensic evidence reads are never blocked. Inside an active `ai-sdlc` repo (`SDLC_ACTIVE=1`), secret guards remain enforced.

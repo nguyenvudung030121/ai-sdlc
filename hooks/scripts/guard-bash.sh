@@ -153,7 +153,15 @@ while IFS= read -r seg; do
   done
   read -r h1 h2 <<< "$(head2 "$seg")"
   if [ -n "$sec" ]; then
-    case "$h1" in ls|stat|test|"["|"[["|file|wc|du) ok_sec=1 ;; git) case "$h2" in check-ignore|ls-files|status|commit) ok_sec=1 ;; *) ok_sec=0 ;; esac ;; *) ok_sec=0 ;; esac
+    case "$h1" in
+      ls|stat|test|"["|"[["|file|wc|du) ok_sec=1 ;;
+      git) case "$h2" in check-ignore|ls-files|status|commit) ok_sec=1 ;; *) ok_sec=0 ;; esac ;;
+      echo|printf)
+        # Writing an ignore pattern like '.env.sdlc' to .git/info/exclude or .gitignore never reads the secret file
+        ok_sec=0
+        case "$seg" in *".git/info/exclude"*|*".gitignore"*) [ -z "$tgt" ] && ok_sec=1 ;; esac ;;
+      *) ok_sec=0 ;;
+    esac
     { [ "$ok_sec" = 0 ] || [ -n "$tgt" ] || m "(^|$S|[|;&])xargs$E"; } \
       && deny "'$sec' holds secrets: reading, copying or writing it by shell would put them into the transcript. Use the variable names only, or ask the user."
   fi

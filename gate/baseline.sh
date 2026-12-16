@@ -98,15 +98,23 @@ for app in $APPS; do
   case "${parser:-exit}" in exit) ;; *) [ -n "$bf" ] && [ -n "$bp" ] && { skip "tests ($app): BASELINE_TEST_FAILED_$app=$bf BASELINE_TEST_PASSED_$app=$bp kept"; continue; } ;; esac
   LOG="/tmp/sdlc-baseline-test-$app.log"; T0="$(date +%s)"
   (cd "$d" && eval "$cmd" >"$LOG" 2>&1); RC=$?
-  secs=$(( $(date +%s) - T0 )); mkdir -p "$STATE_DIR" && printf '%s %s\n' "$secs" "$(date +%s)" > "$STATE_DIR/suite-time-$app"   # read by G5 (SDLC_SUITE_BUDGET)
+  secs=$(( $(date +%s) - T0 ))
   if [ "${parser:-exit}" = exit ]; then
-    if [ "$RC" = 0 ]; then ok "tests ($app): whole suite passes (${secs}s) — TEST_PARSER=exit has no counts to record"
+    if [ "$RC" = 0 ]; then
+      mkdir -p "$STATE_DIR" && printf '%s %s\n' "$secs" "$(date +%s)" > "$STATE_DIR/suite-time-$app"
+      ok "tests ($app): whole suite passes (${secs}s) — TEST_PARSER=exit has no counts to record"
     else bad "tests ($app): whole suite fails (exit $RC, ${secs}s) — $LOG ⇒ TEST_PARSER=exit cannot tell old failures from new: every gate --full fails until it passes"
       show_errors "$LOG" ""; fi
     continue
   fi
   read -r F P <<< "$(parse_tests "$parser" "$LOG")"
   if [ "$F" = 0 ] && [ "$P" = "-" ] && [ "$RC" != 0 ]; then bad "tests ($app): runner exited $RC and printed no summary — $LOG"; show_errors "$LOG" ""; continue; fi
+  if [ "$F" -gt 0 ] && [ "$P" = 0 ]; then
+    bad "tests ($app): suite aborted with $F error(s) and 0 passed (${secs}s — likely collection/import or environment failure; baseline and suite time not recorded) — $LOG"
+    show_errors "$LOG" ""
+    continue
+  fi
+  mkdir -p "$STATE_DIR" && printf '%s %s\n' "$secs" "$(date +%s)" > "$STATE_DIR/suite-time-$app"   # read by G5 (SDLC_SUITE_BUDGET)
   ok "tests ($app): whole suite ${secs}s · $F failing · $P passed"
   [ -z "$bp" ] && [ "$P" != "-" ] && keep "BASELINE_TEST_PASSED_$app" "$P"   # a floor: the measured count is the strictest value
   if [ -z "$bf" ]; then if [ "$F" = 0 ]; then keep "BASELINE_TEST_FAILED_$app" 0; else warn "tests ($app): $F failing test(s) — $LOG"; hold "BASELINE_TEST_FAILED_$app" "$F"; fi; fi

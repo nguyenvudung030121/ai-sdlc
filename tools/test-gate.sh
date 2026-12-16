@@ -1694,7 +1694,7 @@ cp ai-sdlc/sdlc.config.sh ai-sdlc/sdlc.config.cpbak
 cat >> ai-sdlc/sdlc.config.sh <<'EOF'
 SDLC_CHECKPOINTS='
 INTAKE|src/parser\.py$|parser design note|Verify schema contract first
-VERIFY,HANDOFF|src/parser\.py$|vhir SIFT smoke test|ai-sdlc/checkpoints/vhir-smoke.md
+VERIFY,HANDOFF|(^|/)(client_setup|parser|ledger)\.py$|^setup-client-|vhir SIFT smoke test|ai-sdlc/checkpoints/vhir-smoke.md
 '
 EOF
 out="$(bash "$CORE/bin/sdlc" checkpoints --stage INTAKE src/parser.py 2>&1)"; ec=$?
@@ -1728,5 +1728,39 @@ check "doctor warns when SDLC_HOOKS=off" 0 'controls: WARN SDLC_HOOKS=off' "$ec"
 mv ai-sdlc/sdlc.config.cpbak ai-sdlc/sdlc.config.sh
 git checkout -- src/parser.py
 rm -rf .claude ai-sdlc/checkpoints
+
+# ── Valhuntir live smoke-test fixes (0.38.1): PYTHONPATH in run_at_base, baseline abort guard ──
+# 1. run_at_base prepends worktree src/ to PYTHONPATH so editable installs load merge-base code (not feature branch)
+mkdir -p "$T/py-edit-check"
+cat > "$T/py-edit-check/fake_pytest_pp.sh" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "${PYTHONPATH:-}" > "$PP_OUT"
+echo "FAILED tests/test_parser.py::test_x - AssertionError"
+echo "========================= 1 failed in 0.01s ========================="
+exit 1
+EOF
+chmod +x "$T/py-edit-check/fake_pytest_pp.sh"
+cp ai-sdlc/sdlc.config.sh ai-sdlc/sdlc.config.ppbak
+sed -i.bak "s|APP_py_TEST_SCOPED=.*|APP_py_TEST_SCOPED='bash $T/py-edit-check/fake_pytest_pp.sh {tests}'|" ai-sdlc/sdlc.config.sh && rm -f ai-sdlc/sdlc.config.sh.bak
+printf '\ndef test_pp_probe():\n    assert True\n' >> tests/test_parser.py
+out="$(PP_OUT="$T/py-edit-check/pp.txt" bash "$CORE/gate/sdlc-gate.sh" --full --no-cache 2>&1)" || true
+pp_val="$(cat "$T/py-edit-check/pp.txt" 2>/dev/null || true)"
+check "run_at_base prepends throw-away worktree src/ to PYTHONPATH for Python editable installs" 0 '/base/src:' 0 "$pp_val"
+mv ai-sdlc/sdlc.config.ppbak ai-sdlc/sdlc.config.sh
+git checkout -- tests/test_parser.py
+
+# 2. baseline init refuses to write BASELINE_TEST_PASSED=0 or suite-time on collection abort (1 error, 0 passed)
+cp ai-sdlc/baseline.env ai-sdlc/baseline.env.bak
+rm -f ai-sdlc/baseline.env ai-sdlc/.state/suite-time-py
+printf '# ERR_COLLECT\n' >> tests/test_parser.py
+out="$(bash "$CORE/bin/sdlc" baseline init 2>&1)"; ec=$?
+check "baseline init reports suite aborted when 1 error and 0 passed" 1 'suite aborted with 1 error\(s\) and 0 passed' "$ec" "$out"
+if grep -q '^BASELINE_TEST_PASSED_py=' ai-sdlc/baseline.env 2>/dev/null || [ -f ai-sdlc/.state/suite-time-py ]; then
+  echo "FAIL  baseline init wrote BASELINE_TEST_PASSED_py or suite-time on collection abort"; rc=1
+else
+  echo "PASS  baseline init writes neither BASELINE_TEST_PASSED_py nor suite-time on collection abort"
+fi
+mv ai-sdlc/baseline.env.bak ai-sdlc/baseline.env
+git checkout -- tests/test_parser.py
 
 exit $rc

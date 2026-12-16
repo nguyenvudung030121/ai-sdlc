@@ -110,7 +110,7 @@ lint_err_count() { # stdin = linter output → number of errors. Formats: eslint
   # 0 = none of these seen — G3 never reads that as clean when the linter failed.
   local t e; t="$(strip_ansi)"
   e="$(printf '%s\n' "$t" | grep -oE '✖ [0-9]+ problems? \([0-9]+ errors?' | tail -1 | grep -oE '\([0-9]+' | tr -d '(')"
-  [ -z "$e" ] && e="$(printf '%s\n' "$t" | grep -cE '^[[:space:]]+[0-9]+:[0-9]+[[:space:]]+error|:[0-9]+(:[0-9]+)?:[[:space:]]*((fatal )?error(\[[^]]+\])?[: ]|invalid-syntax:|[A-Z]+[0-9]+[[:space:]])|^[[:space:]]*error[[:space:]]+•|^Would reformat:[[:space:]]|^would reformat[[:space:]]' || true)"
+  [ -z "$e" ] && e="$(printf '%s\n' "$t" | grep -cE '^[[:space:]]+[0-9]+:[0-9]+[[:space:]]+error|:[0-9]+(:[0-9]+)?:[[:space:]]*((fatal )?error(\[[^]]+\])?[: ]|invalid-syntax:|unformatted:|[A-Z]+[0-9]+[[:space:]])|^[[:space:]]*error[[:space:]]+•|^Would reformat:[[:space:]]|^would reformat[[:space:]]' || true)"
   printf '%s' "${e:-0}"
 }
 lint_stdin_cmd() { # <app> <lint cmd> → the command that lints one file read from stdin ({file} = its path), for comparing with the merge base
@@ -163,7 +163,7 @@ strip_dir() { # <dir> — removes "<dir>/" (logical and physical path) from stdi
 }
 run_at_base() { # <app> <cmd> <log> → runs <cmd> inside the app dir of a throw-away worktree of the merge base; 1 = could not
   # The app's installed dependencies are linked in (base_links). Paths of the worktree are stripped from the log.
-  local app="$1" cmd="$2" log="$3" d tmp wt l juncs="" j py_env=""
+  local app="$1" cmd="$2" log="$3" d tmp wt l juncs="" j py_env="" py_path="" wt_app="" wt_py="" py_sep=":"
   [ -n "$MERGE_BASE" ] || return 1
   d="$(app_dir "$app")"
   tmp="$(mktemp -d)" || return 1; wt="$tmp/base"
@@ -179,8 +179,29 @@ run_at_base() { # <app> <cmd> <log> → runs <cmd> inside the app dir of a throw
       fi
     fi
   done
-  if has_pack "$app" python && [ -d "$ROOT/$d/.venv" ]; then py_env="$ROOT/$d/.venv"; fi
-  (cd "$wt/$d" && { if [ -n "$py_env" ]; then VIRTUAL_ENV="$py_env" UV_PROJECT_ENVIRONMENT="$py_env" eval "$cmd"; else eval "$cmd"; fi; }) 2>&1 | strip_dir "$(cd "$wt/$d" && pwd)" > "$log"
+  wt_app="$(cd "$wt/$d" && pwd)"
+  if has_pack "$app" python; then
+    [ -d "$ROOT/$d/.venv" ] && py_env="$ROOT/$d/.venv"
+    # Prepend worktree src/ and app root to PYTHONPATH so editable installs (.pth pointing to the working tree's src/)
+    # import the merge-base code rather than the feature branch's code.
+    wt_py="$wt_app"
+    if [ -n "${MSYSTEM:-}" ] && command -v cygpath >/dev/null 2>&1; then
+      wt_py="$(cygpath -w "$wt_app")"; py_sep=";"
+    fi
+    if [ -d "$wt_app/src" ]; then
+      if [ "$py_sep" = ";" ]; then py_path="${wt_py}\\src;${wt_py}"; else py_path="${wt_py}/src:${wt_py}"; fi
+    else
+      py_path="$wt_py"
+    fi
+    [ -n "${PYTHONPATH:-}" ] && py_path="${py_path}${py_sep}${PYTHONPATH}"
+  fi
+  (cd "$wt/$d" && {
+    if [ -n "$py_path" ]; then
+      PYTHONPATH="$py_path" VIRTUAL_ENV="${py_env:-${VIRTUAL_ENV:-}}" UV_PROJECT_ENVIRONMENT="${py_env:-${UV_PROJECT_ENVIRONMENT:-}}" eval "$cmd"
+    else
+      eval "$cmd"
+    fi
+  }) 2>&1 | strip_dir "$wt_app" > "$log"
   if [ -n "$juncs" ] && command -v cmd.exe >/dev/null 2>&1 && command -v cygpath >/dev/null 2>&1; then
     while IFS= read -r j; do [ -n "$j" ] && cmd.exe //c rmdir "$(cygpath -w "$j")" >/dev/null 2>&1 || true; done <<< "$juncs"
   fi

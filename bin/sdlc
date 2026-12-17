@@ -9,7 +9,7 @@
 #   checkpoints [--stage ...] [--brief] [--check] [<paths...>]  external/manual hand-off checkpoints matching the diff (SDLC_CHECKPOINTS)
 #   checkpoints new <name>    scaffold ai-sdlc/checkpoints/<name>.md from template
 #   report [session|--list|--compare A B|--since T --until T]   measure a real session: time, tokens, redundant test/gate runs
-#   review status|tier|context|self "<checked>"|mark <PASS|BLOCK>   remember which exact code was last reviewed; `context` bundles gate+status+diff --stat+checklists+rules+specs+e2e in one call; `diff --since-review` shows only what changed after it
+#   review status|tier|context|self "<checked>"|mark <PASS|BLOCK> [--pre-existing "<why>"] [--evidence <file:line> ...]   remember which exact code was last reviewed with provenance checks; `context` bundles gate+status+diff --stat+checklists+rules+specs+e2e in one call; `diff --since-review` shows only what changed after it
 #   ready [--head|--push]     may this code be pushed / go to a PR: a green gate --full and a review measured exactly it (reads state, runs nothing; exit 0 yes, 1 no)
 #   diff [git-diff-args]      diff of this branch vs base (committed + working tree), e.g. diff --stat
 #   rules [path ...]          rule files relevant to the given paths (default: current diff), with status
@@ -246,7 +246,47 @@ code_changed() { # 0 when the branch changes a file matching some app's SRC_RE (
     is_code "$f" && return 0
   done; return 1
 }
-RF="$ROOT/ai-sdlc/.state/reviewed-tree"; RL="$ROOT/ai-sdlc/.state/review-log"
+RF="$ROOT/ai-sdlc/.state/reviewed-tree"; RL="$ROOT/ai-sdlc/.state/review-log"; RS="$ROOT/ai-sdlc/.state/review-seen"
+mark_review_seen() { mkdir -p "$ROOT/ai-sdlc/.state" 2>/dev/null && printf '%s|%s|%s\n' "$(tree_hash "$ROOT")" "$(date +%s)" "$br" > "$RS" 2>/dev/null || true; }
+verify_evidence_refs() { # <file:line> [...] → 0 when every ref points to a real file inside $ROOT with 1 <= line <= total lines
+  [ "$#" -eq 0 ] && return 0
+  local py; py="$(sdlc_python 2>/dev/null || true)"
+  [ -n "$py" ] || return 0
+  "$py" - "$ROOT" "$@" <<'PY'
+import os, re, sys
+
+root = os.path.realpath(sys.argv[1])
+errs = []
+for raw in sys.argv[2:]:
+    m = re.match(r"^(.+):([0-9]+)(?:-([0-9]+))?$", raw)
+    if not m:
+        errs.append(f"'{raw}' is not <file>:<line> (or <file>:<start>-<end>)")
+        continue
+    rel, s_str, e_str = m.group(1), m.group(2), m.group(3)
+    start = int(s_str)
+    end = int(e_str) if e_str else start
+    full = os.path.realpath(os.path.join(root, rel))
+    if not (full == root or full.startswith(root + os.sep)):
+        errs.append(f"'{raw}' resolves outside the repository")
+        continue
+    if not os.path.isfile(full):
+        errs.append(f"'{raw}' file does not exist")
+        continue
+    try:
+        with open(full, "rb") as fh:
+            total = sum(1 for _ in fh)
+    except OSError as exc:
+        errs.append(f"'{raw}' unreadable ({exc})")
+        continue
+    if total == 0:
+        errs.append(f"'{raw}' file is empty (0 lines)")
+    elif start < 1 or end < start or end > total:
+        errs.append(f"'{raw}' line out of range (file has {total} line(s))")
+if errs:
+    print("refused: invalid --evidence: " + "; ".join(errs) + " — verify the real file:line in the repo before recording the verdict")
+    sys.exit(3)
+PY
+}
 br="$(git -C "$ROOT" rev-parse --abbrev-ref HEAD 2>/dev/null)"
 MAX_ROUNDS="${SDLC_REVIEW_MAX_ROUNDS:-3}"
 block_rounds() { awk -F'|' -v b="$br" '$4 == b && $2 == "BLOCK"' "$RL" 2>/dev/null | grep -c . || true; }   # gatekeeper BLOCKs on this branch
@@ -569,7 +609,39 @@ EOF
   review)
     case "${1:-status}" in
       mark)
-        v="${2:?PASS or BLOCK}"; mkdir -p "$ROOT/ai-sdlc/.state"; th="$(tree_hash "$ROOT")"
+        shift
+        v="${1:-}"; [ "$v" = PASS ] || [ "$v" = BLOCK ] || { echo 'usage: sdlc review mark <PASS|BLOCK> [--pre-existing "<why>"] [--evidence <file:line> ...]'; exit 2; }
+        shift || true
+        pre_why=""; ev_args=()
+        while [ $# -gt 0 ]; do
+          case "$1" in
+            --pre-existing) pre_why="${2:-}"; [ -n "$pre_why" ] || { echo 'usage: --pre-existing "<reason>"'; exit 2; }; shift 2 ;;
+            --evidence|--cite) [ -n "${2:-}" ] || { echo "usage: $1 <file:line>"; exit 2; }; ev_args[${#ev_args[@]}]="$2"; shift 2 ;;
+            *) echo "unknown option for review mark: $1"; exit 2 ;;
+          esac
+        done
+        mkdir -p "$ROOT/ai-sdlc/.state"; th="$(tree_hash "$ROOT")"; pre_log=0
+        if [ "${SDLC_REVIEW_PROVENANCE:-on}" != off ]; then
+          if [ ! -f "$RS" ] || [ "$(cut -d'|' -f1 "$RS" 2>/dev/null)" != "$th" ]; then
+            echo "refused: no review context/diff recorded on this exact code — run: bash ai-sdlc/bin/sdlc review context"
+            exit 3
+          fi
+          if [ "$v" = PASS ] && ! gate_green_now; then
+            if [ -n "$pre_why" ]; then pre_log=1
+            else
+              echo 'refused: no green gate --full on this code — fix the red gate first, or pass --pre-existing "<reason>" only when every red line already fails on the base branch'
+              exit 3
+            fi
+          fi
+          if [ "${#ev_args[@]}" -gt 0 ]; then
+            verify_evidence_refs "${ev_args[@]}" || exit 3
+          fi
+        fi
+        if [ "$pre_log" = 1 ]; then
+          decision_log agent "gatekeeper PASS with pre-existing red gate" "$pre_why"
+          th="$(tree_hash "$ROOT")"
+          mark_review_seen
+        fi
         printf '%s|%s|%s|%s\n' "$th" "$v" "$(date +%s)" "$br" > "$RF"
         # one line per review; the gatekeeper's own mark and the SubagentStop hook's record the same review
         [ "$(tail -1 "$RL" 2>/dev/null | cut -d'|' -f1,2,4)" = "$th|$v|$br" ] || printf '%s|%s|%s|%s\n' "$th" "$v" "$(date +%s)" "$br" >> "$RL"
@@ -602,6 +674,7 @@ EOF
         n="$(block_rounds)"; [ "$n" -gt 0 ] && echo "gatekeeper BLOCK rounds on this branch: $n of $MAX_ROUNDS"
         exit 0 ;;
       context)   # one-shot bundle for gatekeeper startup: replaces 6-7 sequential commands without dropping any check
+        mark_review_seen
         echo "── gate ──"
         bash "$CORE/gate/sdlc-gate.sh" --full --quiet; grc=$?
         echo "gate exit: $grc"
@@ -635,10 +708,11 @@ EOF
           fi
         fi
         exit 0 ;;
-      *) echo "usage: review status | review tier | review context | review self \"<what you checked>\" | review mark <PASS|BLOCK> (gatekeeper only) | review needed"; exit 1 ;;
+      *) echo "usage: review status | review tier | review context | review self \"<what you checked>\" | review mark <PASS|BLOCK> [--pre-existing \"<why>\"] [--evidence <file:line> ...] (gatekeeper only) | review needed"; exit 1 ;;
     esac ;;
   diff)
     cd "$ROOT" || exit 2
+    mark_review_seen
     if [ "${1:-}" = "--since-review" ]; then
       shift; RF="$ROOT/ai-sdlc/.state/reviewed-tree"
       [ -f "$RF" ] || { echo "no previous review — use plain: diff"; exit 2; }

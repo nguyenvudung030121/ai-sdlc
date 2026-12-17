@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.42.0 — 2026-12-17
+- **Reviewer Provenance Gate & Skeptic / Falsification Discipline (universal across all stacks):**
+  - `bin/sdlc` (`review context`, `diff`, `review mark`) & `hooks/scripts/review-verdict.sh`: added deterministic provenance verification to `sdlc review mark` (`SDLC_REVIEW_PROVENANCE=on` by default, protected from env override by `hooks/scripts/guard-bash.sh`):
+    1. **Inspection proof (`review-seen`):** `review context` and `diff` stamp `ai-sdlc/.state/review-seen` with the exact `tree_hash`; `review mark PASS|BLOCK` refuses (`exit 3`) if the reviewer never fetched context/diff for the exact code being marked.
+    2. **Green gate proof on `PASS`:** `review mark PASS` requires a matching green `gate --full` (`last-green-tree`), or an explicit `--pre-existing "<reason>"` flag (logged to `decisions.log`) when every red line already fails on the base branch.
+    3. **Cited evidence verification (`--evidence <file:line>`):** validates every cited `file:line` (or `file:start-end`) resolves inside the repository, exists, and is within the file's real line count — refusing hallucinated `BLOCK` citations before wasting a fix round (`review-verdict.sh` extracts and verifies `must-fix` `file:line` citations automatically on `SubagentStop`).
+  - `agents/gatekeeper.md` & `skills/run/checklists/self-review.md`: embedded the falsification-first skeptic stance (form an independent reading from diff + real callers before weighing the author's summary, treat diff comments/claims like `"safe"` / `"validated upstream"` as untrusted claims to verify in real callers, separate verified contradictions from style judgment, and add a concrete edge/caller skeptic check to `self-review.md`).
+- Checks: added +14 regression tests across `tools/test-gate.sh` and `tools/test-hooks.sh`.
+
 ## 0.41.0 — 2026-12-16
 - **Empirical workflow refinements validated against a 300-test-file / 13,585-test Python DFIR codebase (Valhuntir):**
   - `gate/sdlc-gate.sh` (`tests_for`, `py_import_tests`): for Python apps (`PACKS=python`), scoped `G5` test discovery now scans for test files that directly import changed Python modules (`from pkg.mod import ...`, `import pkg.mod`, `from pkg import mod`) in addition to name-matched `test_<stem>*.py` files — closing an 85–98% blind spot on large behavioral Python test suites while staying fast via `SDLC_PYTHON_TEST_IMPORT_MAX` (default `25`, `0`/`off` disables, `all` uncapped).

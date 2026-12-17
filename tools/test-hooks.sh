@@ -241,25 +241,41 @@ bash_is allow "git checkout -b feat/y && echo 'export const d = 1;' > src/d.js"
 bash_is allow "ls > /tmp/listing.txt"
 git checkout -q feat/x
 
-# SubagentStop: the gatekeeper's verdict is recorded even if it forgot `review mark`
+# SubagentStop: the gatekeeper's verdict is recorded even if it forgot `review mark` (with Provenance Gate enforced)
 stop_json() { python3 -c 'import json,sys; print(json.dumps({"cwd": sys.argv[1], "hook_event_name": "SubagentStop", "agent_type": sys.argv[2], "last_assistant_message": sys.argv[3]}))' "$T" "$1" "$2"; }
 stop_json "ai-sdlc:dev" "VERDICT: PASS" | bash "$H/review-verdict.sh"
 st="$(bash "$CORE/bin/sdlc" review status 2>&1)"
 case "$st" in *"no previous review"*) echo "PASS  verdict hook ignores other agents" ;; *) echo "FAIL  verdict hook recorded a non-gatekeeper verdict: $st"; rc=1 ;; esac
-stop_json "ai-sdlc:gatekeeper" "Findings: none
+# Provenance Gate: verdict hook refuses to record BLOCK/PASS when review context/diff never ran on this tree
+stop_json "ai-sdlc:gatekeeper" "VERDICT: PASS" | bash "$H/review-verdict.sh"
+st="$(bash "$CORE/bin/sdlc" review status 2>&1)"
+case "$st" in *"no previous review"*) echo "PASS  verdict hook refuses PASS without review context/diff and green gate" ;; *) echo "FAIL  verdict hook bypassed provenance: $st"; rc=1 ;; esac
+# Once review context/diff ran, a BLOCK with hallucinated file:line is refused while valid BLOCK is recorded
+bash "$CORE/bin/sdlc" diff --stat >/dev/null 2>&1
+stop_json "ai-sdlc:gatekeeper" "Findings: 1 must-fix
+  must-fix [wrong-behavior] · src/ghost_file.js:99 · hallucinated · fix
 VERDICT: BLOCK" | bash "$H/review-verdict.sh"
 st="$(bash "$CORE/bin/sdlc" review status 2>&1)"
-case "$st" in *"unchanged since the last review (BLOCK)"*) echo "PASS  verdict hook records the gatekeeper's BLOCK" ;; *) echo "FAIL  verdict hook did not record: $st"; rc=1 ;; esac
+case "$st" in *"no previous review"*) echo "PASS  verdict hook refuses BLOCK citing nonexistent must-fix file:line" ;; *) echo "FAIL  verdict hook accepted hallucinated BLOCK citation: $st"; rc=1 ;; esac
+stop_json "ai-sdlc:gatekeeper" "Findings: 1 must-fix
+  must-fix [wrong-behavior] · src/a.js:1 · real bug · fix
+VERDICT: BLOCK" | bash "$H/review-verdict.sh"
+st="$(bash "$CORE/bin/sdlc" review status 2>&1)"
+case "$st" in *"unchanged since the last review (BLOCK)"*) echo "PASS  verdict hook records the gatekeeper's BLOCK with verified file:line" ;; *) echo "FAIL  verdict hook did not record: $st"; rc=1 ;; esac
 # a newer Claude Code hands the report back through a tool call and ends with a plain summary: the verdict is read from the transcript
-python3 - "$T/gk.jsonl" <<'PY'
+echo "export const b = 2" > src/b.js
+bash "$CORE/bin/sdlc" review context >/dev/null 2>&1
+GK_T="$(mktemp)"
+python3 - "$GK_T" <<'PY'
 import json, sys
 rows = [{"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "SubagentHandback", "input": {"message": "VERDICT: PASS\nMachine gate: cached"}}]}},
         {"type": "assistant", "message": {"content": [{"type": "text", "text": "The change passes; one note for later."}]}}]
 open(sys.argv[1], "w").write("\n".join(json.dumps(r) for r in rows) + "\n")
 PY
-python3 -c 'import json,sys; print(json.dumps({"cwd": sys.argv[1], "hook_event_name": "SubagentStop", "agent_type": "ai-sdlc:gatekeeper", "last_assistant_message": "The change passes; one note for later.", "agent_transcript_path": sys.argv[2]}))' "$T" "$T/gk.jsonl" | bash "$H/review-verdict.sh"
+python3 -c 'import json,sys; print(json.dumps({"cwd": sys.argv[1], "hook_event_name": "SubagentStop", "agent_type": "ai-sdlc:gatekeeper", "last_assistant_message": "The change passes; one note for later.", "agent_transcript_path": sys.argv[2]}))' "$T" "$GK_T" | bash "$H/review-verdict.sh"
 st="$(bash "$CORE/bin/sdlc" review status 2>&1)"
 case "$st" in *"unchanged since the last review (PASS)"*) echo "PASS  verdict hook reads a verdict handed back through a tool call" ;; *) echo "FAIL  verdict hook missed the handed-back verdict: $st"; rc=1 ;; esac
+rm -f src/b.js "$GK_T"
 
 # load tests: k6 only against allowed hosts, never k6 cloud
 bash_is deny  "k6 run -e BASE_URL=https://api.example.com ai-sdlc/perf/orders/list.js"
@@ -362,6 +378,7 @@ if [ -f "$P/android/ai-sdlc/.state/precompact.md" ] && grep -q 'B.swift' "$P/ios
 else echo "FAIL  parent folder: PreCompact did not snapshot each repo"; rc=1; fi
 out="$(ev "$P" SessionStart '{"source": "compact"}' | bash "$H/session-start.sh")"
 has "parent folder: after compaction each repo's snapshot is shown" "$out" "Snapshots taken just before" "ios:" "B.swift"
+( cd "$P/ios" && bash "$CORE/bin/sdlc" diff --stat >/dev/null 2>&1 )
 ev "$P" SubagentStop '{"agent_type": "ai-sdlc:gatekeeper", "last_assistant_message": "VERDICT: BLOCK"}' | bash "$H/review-verdict.sh"
 has "parent folder: a verdict naming no project is not guessed" "$(cd "$P/ios" && bash "$CORE/bin/sdlc" review status 2>&1)" "no previous review"
 ev "$P" SubagentStop '{"agent_type": "ai-sdlc:gatekeeper", "last_assistant_message": "VERDICT: BLOCK\n**Project:** `ios`"}' | bash "$H/review-verdict.sh"
@@ -380,7 +397,7 @@ C="$(mktemp -d)"; trap 'rm -rf "$T" "$P" "$C"' EXIT
   printf '%s\n' 'SDLC_BASE_BRANCH=main' 'SDLC_PROTECTED_BRANCHES="main"' 'SDLC_BRANCH_PREFIX=feat/' 'SDLC_E2E=off' 'SDLC_APPS=app' 'APP_app_DIR=.' "APP_app_SRC_RE='\\.js\$'" > ai-sdlc/sdlc.config.sh
   echo "export const a = 1" > src/a.js && git add -A && git commit -qm base && git checkout -qb feat/done
   echo "export const b = 2" > src/b.js
-  bash "$CORE/bin/sdlc" gate --full --quiet >/dev/null 2>&1; bash "$CORE/bin/sdlc" review mark PASS >/dev/null 2>&1
+  bash "$CORE/bin/sdlc" review context >/dev/null 2>&1; bash "$CORE/bin/sdlc" review mark PASS >/dev/null 2>&1
   git add -A && git commit -qm done )
 tx() { python3 -c 'import json,sys; print(json.dumps({"type": "assistant", "message": {"usage": {"input_tokens": 9, "cache_read_input_tokens": int(sys.argv[1]), "cache_creation_input_tokens": 1000}}}))' "$1" > "$T/tx.jsonl"; }
 cstop() { ev "$C" Stop "{\"stop_hook_active\": false, \"session_id\": \"$1\", \"transcript_path\": \"$T/tx.jsonl\"}" | bash "$H/stop-gate.sh"; }
@@ -579,5 +596,9 @@ out="$(ev "$C" PreToolUse '{"tool_name":"Bash","tool_input":{"command":"git comm
 [ -z "$out" ] && echo "PASS  guard-bash allows quoted --snapshot-update inside git commit message" || { echo "FAIL  guard-bash false-positived on git commit message: $out"; rc=1; }
 out="$(ev "$C" PreToolUse '{"tool_name":"Bash","tool_input":{"command":"grep --snapshot-update hooks/scripts/guard-bash.sh"}}' | SDLC_NIGHT=1 bash "$H/guard-bash.sh")"
 [ -z "$out" ] && echo "PASS  guard-bash allows viewer-only grep for --snapshot-update" || { echo "FAIL  guard-bash false-positived on grep: $out"; rc=1; }
+
+# 0.42.0: guard-bash blocks overriding SDLC_REVIEW_PROVENANCE=off via command env
+out="$(ev "$C" PreToolUse '{"tool_name":"Bash","tool_input":{"command":"SDLC_REVIEW_PROVENANCE=off bash ai-sdlc/bin/sdlc review mark PASS"}}' | bash "$H/guard-bash.sh")"
+has "guard-bash denies overriding SDLC_REVIEW_PROVENANCE=off via env" "$out" '"permissionDecision": "deny"' "how verdicts are verified"
 
 exit $rc

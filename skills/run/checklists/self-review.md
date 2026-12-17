@@ -12,6 +12,7 @@ Unsure about one of them ⇒ do not record a self-review: spawn the `ai-sdlc:gat
 7. **Project:** the touched code follows `sdlc rules` for these paths (layer, golden file) and no guardrail in `ai-sdlc/project.md`.
 8. **Specs (step 5):** the behavior this task added or changed, and any rule the user stated, is in `ai-sdlc/specs/` as draft — or the change is a
    refactor / fix / styling / config / tests only and you say so ("nothing to record: refactor").
+9. **Skeptic check (try to break it):** name one concrete edge input or caller outside the diff that could break this change — and point to the exact test assertion or real caller guard that stops it. Comments claiming "safe / handled upstream" do not count without checking the caller.
 
 Then record it, naming what you checked in one line:
 `bash ai-sdlc/bin/sdlc review self "ACs 1-2 done; boundary 100 inclusive tested; error path unchanged; no contract change; spec recorded"`

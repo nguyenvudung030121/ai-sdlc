@@ -35,5 +35,29 @@ if [ -n "$p" ]; then
   [ -d "$p" ] && retarget "$(cd "$p" && pwd)"
 fi
 [ "$SDLC_ACTIVE" = 1 ] || exit 0
-(cd "$ROOT" && bash "$CORE/bin/sdlc" review mark "$v") >/dev/null 2>&1
+mark_args=("$v")
+if [ "$v" = PASS ]; then
+  pre_line="$(printf '%s\n' "$msg" | sed -nE 's/.*Machine gate:[[:space:]]*RED[[:space:]]*(—|--|-)[[:space:]]*pre-existing:[[:space:]]*(.*)/\2/p' | tail -1)"
+  [ -n "$pre_line" ] && { mark_args[${#mark_args[@]}]="--pre-existing"; mark_args[${#mark_args[@]}]="$pre_line"; }
+elif [ "$v" = BLOCK ] && [ -n "${PY_BIN:-}" ]; then
+  while IFS= read -r ev; do
+    [ -n "$ev" ] || continue
+    mark_args[${#mark_args[@]}]="--evidence"
+    mark_args[${#mark_args[@]}]="$ev"
+  done <<< "$("$PY_BIN" - "$msg" <<'PY' 2>/dev/null
+import re, sys
+text = sys.argv[1]
+seen = set()
+for line in text.splitlines():
+    if "must-fix" not in line.lower():
+        continue
+    for m in re.finditer(r"(?<![A-Za-z0-9_./:-])([A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)+\.[A-Za-z0-9_+-]+:[0-9]+(?:-[0-9]+)?|[A-Za-z0-9_.-]+\.[A-Za-z0-9_+-]+:[0-9]+(?:-[0-9]+)?)", line):
+        ref = m.group(1)
+        if ref not in seen:
+            seen.add(ref)
+            print(ref)
+PY
+)"
+fi
+(cd "$ROOT" && bash "$CORE/bin/sdlc" review mark "${mark_args[@]}") >/dev/null 2>&1
 exit 0

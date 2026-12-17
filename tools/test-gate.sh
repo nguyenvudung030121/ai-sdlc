@@ -399,6 +399,8 @@ grep -v SDLC_SELF_REVIEW ai-sdlc/sdlc.config.sh > ai-sdlc/c.tmp && mv ai-sdlc/c.
 for i in $(seq 1 60); do echo "export const w$i = $i"; done > src/big.js
 out="$(bash "$CORE/bin/sdlc" review tier 2>&1)"; ec=$?
 check "review tier: a 60-line diff goes to the gatekeeper" 3 '^gatekeeper — [0-9]+ changed source lines > 40' "$ec" "$out"
+bash "$CORE/bin/sdlc" gate --full --quiet >/dev/null 2>&1
+bash "$CORE/bin/sdlc" diff --stat >/dev/null 2>&1
 bash "$CORE/bin/sdlc" review mark PASS >/dev/null 2>&1
 echo "export const w61 = 61" >> src/big.js
 out="$(bash "$CORE/bin/sdlc" review tier 2>&1)"; ec=$?
@@ -412,6 +414,7 @@ check "review tier: a risky path since the PASS goes to the gatekeeper" 3 'risky
 rm -r src/auth; for i in $(seq 62 110); do echo "export const w$i = $i"; done >> src/big.js
 out="$(bash "$CORE/bin/sdlc" review tier 2>&1)"; ec=$?
 check "review tier: the changes since the PASS add up (50 lines > 40)" 3 "^gatekeeper — 50 changed lines since the gatekeeper's PASS > 40" "$ec" "$out"
+bash "$CORE/bin/sdlc" diff --stat >/dev/null 2>&1
 bash "$CORE/bin/sdlc" review mark BLOCK >/dev/null 2>&1
 printf 'export const w1 = 1\n' > src/big.js
 out="$(bash "$CORE/bin/sdlc" review tier 2>&1)"; ec=$?
@@ -554,6 +557,7 @@ check "ready: says what is missing for the review" 1 'review: +none on this code
 bash "$CORE/bin/sdlc" gate --full --quiet >/dev/null 2>&1
 sdlc ready
 check "ready: a green gate without a review is not ready" 1 'tests: +green gate --full on this code .*whole suites' "$ec" "$out"
+bash "$CORE/bin/sdlc" diff --stat >/dev/null 2>&1
 sdlc review mark BLOCK
 check "review mark BLOCK counts the round" 0 'round 1 of 3' "$ec" "$out"
 bash "$CORE/bin/sdlc" review mark BLOCK >/dev/null 2>&1   # the SubagentStop hook records the same review again
@@ -574,7 +578,7 @@ bash "$CORE/bin/sdlc" gate --full --quiet --no-cache >/dev/null 2>&1
 sdlc ready
 check "ready: a FULL task with related tests only is not ready" 1 'related tests only — a FULL task needs whole suites' "$ec" "$out"
 rm -r ai-sdlc/tasks
-for i in 2 3; do echo "export const r$i = $i" >> src/one.js; sdlc review mark BLOCK; done
+for i in 2 3; do echo "export const r$i = $i" >> src/one.js; bash "$CORE/bin/sdlc" diff --stat >/dev/null 2>&1; sdlc review mark BLOCK; done
 check "review mark: the third BLOCK on a branch hits the limit" 0 'review limit: 3 BLOCK rounds .*NEEDS_HUMAN review-limit' "$ec" "$out"
 sdlc review status
 check "review status shows the rounds" 0 'gatekeeper BLOCK rounds on this branch: 3 of 3' "$ec" "$out"
@@ -1709,6 +1713,7 @@ check "sdlc checkpoints --check exits 0 (none) when no checkpoint matches" 0 '^n
 printf '# cp touch\n' >> src/parser.py
 out="$(bash "$CORE/gate/sdlc-gate.sh" --full --no-cache 2>&1)"; ec=$?
 check "gate --full prints non-blocking CHECKPOINTS NOTE when diff matches SDLC_CHECKPOINTS" 0 '\[ NOTE \] vhir SIFT smoke test \(ai-sdlc/checkpoints/vhir-smoke\.md\)' "$ec" "$out"
+bash "$CORE/bin/sdlc" diff --stat >/dev/null 2>&1
 SDLC_CALLER=gatekeeper bash "$CORE/bin/sdlc" review mark PASS >/dev/null 2>&1
 out="$(bash "$CORE/bin/sdlc" ready 2>&1)"; ec=$?
 check "sdlc ready surfaces matching external checkpoints" 0 'checks:  external checkpoint\(s\) apply: vhir SIFT smoke test' "$ec" "$out"
@@ -1893,9 +1898,37 @@ case "$imp_off" in *test_alpha_consumer.py*) echo "FAIL  SDLC_PYTHON_TEST_IMPORT
 # 2. sdlc review context bundles gate, review status, diff --stat, checklists, rules, specs, and e2e in one command
 out="$(IMP_ARGS_FILE="$T/imp-args.txt" bash "$CORE/bin/sdlc" review context 2>&1)"; ec=$?
 check "sdlc review context exits 0 and prints gate + review status + diff + checklists + rules + specs + e2e" 0 '── gate ──.*gate exit: 0.*── review status ──.*── diff --stat ──.*src/parser\.py.*── checklists ──.*── rules ──.*── specs ──.*── e2e ──.*off \(SDLC_E2E=off\)' "$ec" "$(printf '%s' "$out" | tr '\n' ' ')"
+
+# ── Reviewer Provenance Gate (0.42.0): review-seen, green gate / --pre-existing, --evidence file:line ──
+rm -f ai-sdlc/.state/review-seen ai-sdlc/.state/reviewed-tree ai-sdlc/.state/review-log
+out="$(bash "$CORE/bin/sdlc" review mark PASS 2>&1)"; ec=$?
+check "review mark PASS refused when no review context/diff recorded on this tree" 3 'refused: no review context/diff recorded on this exact code' "$ec" "$out"
+out="$(bash "$CORE/bin/sdlc" review mark BLOCK 2>&1)"; ec=$?
+check "review mark BLOCK refused when no review context/diff recorded on this tree" 3 'refused: no review context/diff recorded on this exact code' "$ec" "$out"
+bash "$CORE/bin/sdlc" diff --stat >/dev/null 2>&1
+rm -f ai-sdlc/.state/last-green-tree
+out="$(bash "$CORE/bin/sdlc" review mark PASS 2>&1)"; ec=$?
+check "review mark PASS refused when no green gate --full exists on this tree" 3 'refused: no green gate --full on this code' "$ec" "$out"
+out="$(bash "$CORE/bin/sdlc" review mark PASS --pre-existing "base branch already fails test_legacy" 2>&1)"; ec=$?
+check "review mark PASS --pre-existing records verdict when base gate is pre-existing red" 0 'review recorded: PASS on feat/py-imp' "$ec" "$out"
+check "review mark PASS --pre-existing logs reason to decisions.log" 0 'gatekeeper PASS with pre-existing red gate.*base branch already fails test_legacy' 0 "$(cat ai-sdlc/decisions.log 2>/dev/null || true)"
+out="$(bash "$CORE/bin/sdlc" review status 2>&1)"; ec=$?
+check "review status stays unchanged immediately after PASS --pre-existing logs to decisions.log" 0 'unchanged since the last review \(PASS\)' "$ec" "$out"
+out="$(bash "$CORE/bin/sdlc" review mark BLOCK --evidence src/does_not_exist.py:1 2>&1)"; ec=$?
+check "review mark BLOCK refuses nonexistent --evidence file" 3 'refused: invalid --evidence:.*file does not exist' "$ec" "$out"
+out="$(bash "$CORE/bin/sdlc" review mark BLOCK --evidence src/parser.py:9999 2>&1)"; ec=$?
+check "review mark BLOCK refuses out-of-range --evidence line" 3 'refused: invalid --evidence:.*line out of range' "$ec" "$out"
+out="$(bash "$CORE/bin/sdlc" review mark BLOCK --evidence ../outside.py:1 2>&1)"; ec=$?
+check "review mark BLOCK refuses --evidence path escaping repository" 3 'refused: invalid --evidence:.*resolves outside the repository' "$ec" "$out"
+out="$(bash "$CORE/bin/sdlc" review mark BLOCK --evidence src/parser.py:1-2 2>&1)"; ec=$?
+check "review mark BLOCK accepts valid --evidence file:start-end" 0 'review recorded: BLOCK on feat/py-imp' "$ec" "$out"
+IMP_ARGS_FILE="$T/imp-args.txt" bash "$CORE/bin/sdlc" review context >/dev/null 2>&1
+out="$(bash "$CORE/bin/sdlc" review mark PASS 2>&1)"; ec=$?
+check "review mark PASS succeeds cleanly after review context + green gate" 0 'review recorded: PASS on feat/py-imp' "$ec" "$out"
+
 git checkout -- src/parser.py
 git checkout -q feat/py-pack && git branch -qD feat/py-imp
-rm -f "$T/imp-args.txt"
+rm -f "$T/imp-args.txt" ai-sdlc/decisions.log
 mv ai-sdlc/sdlc.config.impbak ai-sdlc/sdlc.config.sh
 
 exit $rc

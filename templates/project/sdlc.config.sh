@@ -129,6 +129,7 @@ SDLC_SELF_REVIEW_MAX_FILES=2     # changed source files a self-review may cover
                                  # biometric, secure storage, AndroidManifest.xml, Info.plist, *.entitlements, network_security_config.xml, deep/app/universal link,
                                  # webview, archive/ingest *.py, keys/ledger/controls/approve/reject/execute *.py) · off: none
 SDLC_REVIEW_MAX_ROUNDS=3         # gatekeeper BLOCKs on a branch before the agent stops and asks the user
+# SDLC_REVIEW_PROVENANCE="on"      # on (default): review mark requires review context/diff on this exact tree, green gate on PASS (or --pre-existing), and real file:line on --evidence · off: legacy unguarded mark
 
 # ── how much G5 tests: the gate times each whole suite; within the budget it runs whole at every gate --full, slower ⇒ related tests unless a signal ──
 SDLC_SUITE_BUDGET=300            # seconds under which G5 runs the whole suite by itself (never measured ⇒ whole once) — not a limit: --all-tests runs any suite whole

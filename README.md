@@ -212,7 +212,7 @@ and checks it sets up what its scenario needs. Rules that matter also get a *com
 the two sides of a pair in parallel, on the same project knowledge: `discount` is well specified; `stock` has traps a single pass tends to miss (all-or-nothing on a
 short line, the same SKU on two lines, ordering exactly what is left). Hidden acceptance tests are written only after both finish. It prints medians of time, cost,
 tokens, tool calls, test/gate/review runs, and hidden tests passed (≈ $0.3 per pair with Sonnet). Results so far: `evals/results.md`.
-CI (`.github/workflows/checks.yml`) runs the deterministic checks — lint-shell, test-gate, test-hooks, test-perf (fake k6), eval dry-run — on Linux and macOS (bash 3.2) for every push.
+CI (`.github/workflows/checks.yml`) runs the deterministic checks — lint-shell, test-gate, test-hooks, test-perf (fake k6), eval dry-run — on Linux and macOS (bash 3.2) for every PR and on `main`.
 
 ## Measure once, review once
 Run the full gate once, after your last edit: lint/typecheck/tests are remembered for the identical code (`cached`), so the gatekeeper and any later call are free. Only changed code is measured again.

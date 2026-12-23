@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.44.1 — 2026-12-23
+- CI: `checks` runs once per PR and once on `main`. Pushing a PR branch used to run every job twice on the same code, and a release tag ran them again; the extra macOS job sometimes got no runner for 15 minutes and was cancelled (0.41.0, 0.42.0, 0.43.0).
+  `CLAUDE.md` step 5 now asks for the pull_request run only. Nothing changes for projects that use the plugin.
+
 ## 0.44.0 — 2026-12-23
 - **Database design before the migration, at LIGHT and FULL:**
   - New step `skills/run/references/db-design.md` and template `templates/task/db-design.md`. It runs when a task adds a table or relation, or changes a column's type, nullability or uniqueness: queries first, then tables, the rules the

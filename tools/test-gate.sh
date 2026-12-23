@@ -2022,6 +2022,34 @@ printf 'CREATE INDEX "a" ON "Tag"("postId");\nCREATE INDEX "b" ON "Tag"("secondI
 out="$(bash "$CORE/gate/sdlc-gate.sh" --fast --no-cache 2>&1)"; ec=$?
 if printf '%s\n' "$out" | grep -q 'new foreign key'; then echo "FAIL  G8 still WARNs once the indexes exist"; rc=1
 else check "G8 is quiet once the indexes exist" 0 'G8 \(api\): schema change ships migration' "$ec" "$out"; fi
+
+# ── DB design (0.44.0): a new table is designed with the user first; G8 WARNs when the approved design does not name it ──
+g8() { bash "$CORE/gate/sdlc-gate.sh" --fast --no-cache 2>&1; }
+D=ai-sdlc/tasks/cloud/db-design.md
+printf '%s\n' '-- CREATE TABLE "Ghost" (' 'CREATE TABLE IF NOT EXISTS "public"."Vote" ("id" TEXT PRIMARY KEY);' 'CREATE TABLE "_PostToTag" ("A" TEXT, "B" TEXT);' >> "$M2"
+out="$(g8)"; ec=$?
+check "G8 WARNs on new tables without a DB design (comments and implicit join tables do not count)" 0 'WARN . G8 \(api\): new table without an approved DB design — Tag, Vote: no ai-sdlc/tasks/cloud/db-design\.md ⇒' "$ec" "$out"
+mkdir -p "$(dirname "$D")"; cp "$CORE/templates/task/db-design.md" "$D"
+out="$(g8)"; ec=$?; check "G8: the template as copied is a draft, not an approved design" 0 'Tag, Vote: .*db-design\.md is not approved yet' "$ec" "$out"
+printf 'Status: approved 2026-12-23\n\nOne row of `Tag` = a label on a post.\n' > "$D"
+out="$(g8)"; ec=$?; check "G8 names the table the approved design leaves out" 0 'approved DB design — Vote: not in ai-sdlc/tasks/cloud/db-design\.md' "$ec" "$out"
+printf 'One row of `Vote` = one vote.\n' >> "$D"
+out="$(g8)"
+if printf '%s\n' "$out" | grep -q 'DB design'; then echo "FAIL  G8 still WARNs although the approved design names every table"; rc=1; else echo "PASS  G8 is quiet once the approved design names every table"; fi
+out="$(bash "$CORE/bin/sdlc" review context 2>&1)"; ec=$?
+check "review context points the gatekeeper to the DB design" 0 'ai-sdlc/tasks/cloud/db-design\.md · Status: approved 2026-12-23 — compare' "$ec" "$out"
+out="$(bash "$CORE/bin/sdlc" status 2>&1)"; ec=$?
+check "a folder with only db-design.md does not make the task FULL" 0 'task:    no task folder' "$ec" "$out"
+rm "$D"; echo 'SDLC_DB_DESIGN=off' >> ai-sdlc/sdlc.config.sh
+out="$(g8)"
+if printf '%s\n' "$out" | grep -q 'DB design'; then echo "FAIL  SDLC_DB_DESIGN=off still WARNs"; rc=1; else echo "PASS  SDLC_DB_DESIGN=off: no DB design WARN"; fi
+cp "$T/cloud.config.sh" ai-sdlc/sdlc.config.sh
+
+# evals/run.py: `run` costs money, so an unknown option or no name must not mean "every scenario"
+for a in "--help" "run --help" "run" "run nope"; do
+  # shellcheck disable=SC2086
+  out="$(PATH="$T/none:/usr/bin:/bin" python3 "$CORE/evals/run.py" $a 2>&1)"; check "evals/run.py $a prints the usage and runs nothing" 0 'runs Claude: costs money' 0 "$out"
+done
 cd "$T" || exit 1
 
 exit $rc

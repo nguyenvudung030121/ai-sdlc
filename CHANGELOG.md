@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.44.0 — 2026-12-23
+- **Database design before the migration, at LIGHT and FULL:**
+  - New step `skills/run/references/db-design.md` and template `templates/task/db-design.md`. It runs when a task adds a table or relation, or changes a column's type, nullability or uniqueness: queries first, then tables, the rules the
+    database enforces, a delete rule per relation, indexes per query, rows two requests change at once, and the migration. The user sees at most 25 lines and says ok before any migration is written. A nullable column nothing filters by skips it.
+  - `G8` WARNs when a new migration creates a table that the branch's approved `ai-sdlc/tasks/<branch>/db-design.md` does not name (`SDLC_DB_DESIGN=off`: never). It never fails the gate.
+  - `sdlc review context` prints the design's path and status, and `db-prisma` makes an unexplained difference between design and migration a must-fix. `/ai-sdlc:night` designs new tables while the user is still there.
+- `evals/run.py`: `--help`, an unknown option, an unknown scenario or `run` without a name print the usage; they used to start every scenario, which costs money. New scenarios `db_design` and `db_design_ok`.
+
 ## 0.43.0 — 2026-12-23
 - **Cloud and database review rules:**
   - New checklists `cloud-aws` (IAM, S3 and presigned URLs, SDK v3, SQS/Lambda/ECS, Terraform/CDK/CloudFormation), `cloud-gcp` (IAM, Cloud Storage, BigQuery, Pub/Sub, Cloud Run, Terraform) and `cloud-k8s` (manifests on any cluster).

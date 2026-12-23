@@ -5,6 +5,7 @@ ai-sdlc/tasks/<TASK-ID>-<shortname>/
   index.md      scope, source/data-state audit, impact, subtask table, human decisions
   PROGRESS.md   cursor + heartbeat + append-only event log (the resume point)
   S01-<surface>-<slug>.md, S02-…   one per surface
+  db-design.md  only when the database structure changes (references/db-design.md)
 ```
 
 - Templates: `../../../templates/task/` (under `$SDLC_CORE/templates/task/` or `${CLAUDE_SKILL_DIR}/../../templates/task/`: index.md, subtask.md, progress.md). Copy, then fill — every "REQUIRED" field must have a value; a business value you would have to guess ⇒ ask.

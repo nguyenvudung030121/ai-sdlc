@@ -1,4 +1,5 @@
-# Pack: prisma — generated client is fresh (G0), migrations are append-only and a new foreign key has an index (G8, WARN).
+# Pack: prisma — generated client is fresh (G0), migrations are append-only (G8); G8 WARNs on a new foreign key without an index and on a new table
+# that the branch's approved DB design does not name (SDLC_DB_DESIGN=off: never).
 # Config: PRISMA_SCHEMA (default <dir>/prisma/schema.prisma), PRISMA_MIGRATIONS (default <dir>/prisma/migrations)
 _prisma_schema() { printf '%s' "${PRISMA_SCHEMA:-$1/prisma/schema.prisma}"; }
 _prisma_migrations() { printf '%s' "${PRISMA_MIGRATIONS:-$1/prisma/migrations}"; }
@@ -70,8 +71,21 @@ if miss: print(", ".join(miss[:8]) + (f" (+{len(miss) - 8} more)" if len(miss) >
 PY
 }
 
+_prisma_undesigned() { # <added migration.sql…> → why the new tables lack an approved design ("" = none new, or all in it); implicit many-to-many tables (_AToB) do not count
+  local tables t miss="" slug f
+  tables="$(sed 's/--.*//' "$@" 2>/dev/null | grep -oiE 'CREATE TABLE[[:space:]]+(IF NOT EXISTS[[:space:]]+)?("?[A-Za-z0-9_]+"?\.)?"?[A-Za-z0-9_]+"?' \
+    | sed -E 's/"//g; s/.*[[:space:].]//' | grep -vE '^(_|new_)' | sort -u)"
+  [ -n "$tables" ] || return 0
+  slug="${BRANCH:-$(git rev-parse --abbrev-ref HEAD 2>/dev/null)}"; f="ai-sdlc/tasks/${slug#"${SDLC_BRANCH_PREFIX:-feat/}"}/db-design.md"
+  if [ ! -f "$f" ]; then printf '%s: no %s' "$(printf '%s\n' $tables | paste -sd, - | sed 's/,/, /g')" "$f"; return 0; fi
+  grep -qiE '^Status:[[:space:]]*approved' "$f" || { printf '%s: %s is not approved yet' "$(printf '%s\n' $tables | paste -sd, - | sed 's/,/, /g')" "$f"; return 0; }
+  for t in $tables; do grep -qwF -- "$t" "$f" || miss="$miss${miss:+, }$t"; done
+  [ -n "$miss" ] && printf '%s: not in %s' "$miss" "$f"
+  return 0
+}
+
 pack_prisma_migration() { # <app> <dir>
-  local app="$1" dir="$2" schema mig changed added edited nofk
+  local app="$1" dir="$2" schema mig changed added edited nofk nodes
   schema="$(_prisma_schema "$dir")"; mig="$(_prisma_migrations "$dir")"
   [ -f "$schema" ] || return 0
   changed="$(printf '%s\n' "$FILES" | grep -qxF "$schema" && echo 1 || echo 0)"
@@ -84,8 +98,12 @@ pack_prisma_migration() { # <app> <dir>
   elif [ "$changed" = 1 ] && [ -z "$added" ]; then bad "G8 ($app): schema.prisma changed without a new migration ⇒ cd $dir && npx prisma migrate dev --create-only --name <change>"
   elif [ "$changed" = 1 ]; then ok "G8 ($app): schema change ships migration(s):$added"
   else ok "G8 ($app): schema untouched"; fi
+  [ -n "$added" ] || return 0
+  # shellcheck disable=SC2086
+  [ "${SDLC_DB_DESIGN:-on}" = off ] || nodes="$(_prisma_undesigned $added)"
+  [ -n "${nodes:-}" ] && warn "G8 ($app): new table without an approved DB design — $nodes ⇒ skills/run/references/db-design.md: design it with the user, or say in the hand-off why it needs none"
   # Postgres (unlike MySQL) does not index a foreign key: joins on it, and every delete of the parent row, scan the child table
-  [ -n "$added" ] && ! grep -qE '^[[:space:]]*provider[[:space:]]*=[[:space:]]*"mysql"' "$schema" || return 0
+  ! grep -qE '^[[:space:]]*provider[[:space:]]*=[[:space:]]*"mysql"' "$schema" || return 0
   # shellcheck disable=SC2086
   nofk="$(_prisma_fk_noindex "$mig" $added 2>/dev/null)"
   [ -n "$nofk" ] && warn "G8 ($app): new foreign key without an index that starts with it: $nofk ⇒ add @@index([<column>]) to the model, or say in the hand-off why the table stays small"

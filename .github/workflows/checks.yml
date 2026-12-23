@@ -2,8 +2,10 @@
 # macOS matters: it runs bash 3.2 and BSD tools (stat, date, sed, grep), which is what most users' shells are.
 name: checks
 
+# Once per PR (on its merge with main) and once on main. A push to a branch used to run the same code a second time, and macOS runners are scarce.
 on:
   push:
+    branches: [main]
   pull_request:
 
 permissions:

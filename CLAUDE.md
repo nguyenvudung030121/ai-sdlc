@@ -10,7 +10,7 @@ This repo is the plugin itself (core scripts + skills, agents, hooks). Projects 
 3. **Run every check locally** before pushing: `tools/lint-shell.sh`, `test-gate.sh`, `test-hooks.sh`, `test-perf.sh`, `test-testdb.sh`, `test-night.sh`,
    `test-release.sh`, `python3 tools/test-report.py`, `bash tools/check-version.sh`, `python3 evals/run.py dry-run all`.
 4. **Open a PR** with `gh pr create --base main` (summary + test plan).
-5. **Wait for CI**: `core (ubuntu-latest)`, `core (macos-latest)` and `version` must all pass, on the push run and the pull_request run.
+5. **Wait for CI**: `core (ubuntu-latest)`, `core (macos-latest)` and `version` must all pass on the pull_request run (a push to a branch without a PR runs nothing).
    Red ⇒ fix on the same branch and push again. Never merge red, never skip a check.
 6. **Merge** with `gh pr merge <n> --rebase --delete-branch` (linear history).
 7. **Confirm the release**: the `version-branch` run on `main` created `version/<x.y.z>` and the release `v<x.y.z>`; `checks` on `main` is green.

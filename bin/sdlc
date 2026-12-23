@@ -135,8 +135,8 @@ is_infra() { # <repo path> → 0 when it is infrastructure as code: Terraform by
   esac
 }
 # which cloud a changed file uses (checklists-for-diff). Libraries, IaC and CLI calls, not bare hosts: googleapis.com is also fonts and mail images
-AWS_RE='@aws-sdk/|aws-sdk|awssdk|boto3|botocore|amazonaws|arn:aws|aws-cdk-lib|AWS::[A-Z]|AWSTemplateFormatVersion|provider "aws"|(resource|data) "aws_|aws-actions/|aws (s3|s3api|ecr|ecs|eks|lambda|iam|rds|ssm|sqs|sns|cloudformation|secretsmanager) '
-GCP_RE='@google-cloud/|google[.]cloud[. ]|cloud[.]google[.]com/go|provider "google|(resource|data) "google_|google-github-actions/|gcloud |gs://|gserviceaccount[.]com'
+AWS_RE='@aws-sdk/|aws-sdk|awssdk|boto3|botocore|amazonaws|arn:aws|aws-cdk-lib|AWS::[A-Z]|AWSTemplateFormatVersion|provider "aws"|(resource|data) "aws_|aws-actions/|(^|[^A-Za-z0-9_-])aws (s3|s3api|ecr|ecs|eks|lambda|iam|rds|ssm|sqs|sns|cloudformation|secretsmanager) '
+GCP_RE='@google-cloud/|google[.]cloud[. ]|cloud[.]google[.]com/go|provider "google|(resource|data) "google_|google-github-actions/|(^|[^A-Za-z0-9_-])(gcloud |gs://)|gserviceaccount[.]com'
 cloud_checklists() { # <paths> → cloud-aws / cloud-gcp / cloud-k8s for the clouds these files use; a deleted file is read from the merge base (SDLC_CLOUD_CHECKLISTS=off: none)
   local fs f base hits
   [ "${SDLC_CLOUD_CHECKLISTS:-on}" = off ] && return 0

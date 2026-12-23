@@ -1959,6 +1959,10 @@ cfd() { bash "$CORE/bin/sdlc" checklists-for-diff 2>&1; }
 printf 'export const b = "https://fonts.googleapis.com/css";\n' > api/src/a.ts
 check "a font URL loads no cloud checklist" 0 '^core $' 0 "$(cfd)"
 git checkout -q -- api/src/a.ts
+printf 'terraform {\n  required_providers {\n    vngcloud = { source = "vngcloud/vngcloud" }\n  }\n}\n' > infra/vng.tf
+check "another provider whose name ends in gcloud is not Google Cloud" 0 '^core $' 0 "$(cfd)"
+printf 'gcloud run deploy api\n' > infra/deploy.txt
+check "a gcloud command loads cloud-gcp" 0 '^cloud-gcp core $' 0 "$(cfd)"; rm infra/vng.tf infra/deploy.txt
 printf '{ "dependencies": { "@aws-sdk/client-s3": "3" } }\n' > api/package.json; printf 'Use boto3 and gcloud here\n' > notes.md
 check "package.json and docs load no cloud checklist" 0 '^core $' 0 "$(cfd)"; rm api/package.json notes.md
 printf 'import { S3Client } from "@aws-sdk/client-s3";\n' > api/src/a.ts

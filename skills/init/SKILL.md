@@ -27,6 +27,7 @@ every step below run inside it (`cd <repo> && …`) — each gets its own `ai-sd
      (e.g. `^backend/|backend-nestjs security silent-failure`, `prisma/|db-prisma`, `^frontend/.*\.tsx$|web-react-next i18n a11y`,
      `\.py$|silent-failure python-data-io`, `(opensearch|elastic|ecs|mapping|search|ingest).*\.py$|opensearch-ecs`,
      `\.dart$|mobile-flutter`, `\.kt$|mobile-android`, `\.swift$|mobile-ios`, AI feature paths `|ai-features`).
+     `cloud-aws`, `cloud-gcp` and `cloud-k8s` need no line: they load by themselves when a changed file uses that cloud.
    - `ai-sdlc/project.md` (fill Context + Conventions from evidence; leave Decisions with SD-1 only; never invent guardrails —
      add a guardrail only with a file path proving it), `ai-sdlc/queue.md`, `ai-sdlc/data-state.md` if data-state is on.
    - `ai-sdlc/bin/sdlc` from `sdlc-shim` (chmod +x), `ai-sdlc/.gitignore` containing `.state/`.

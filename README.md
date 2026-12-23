@@ -317,7 +317,7 @@ the unfinished work it found. The gatekeeper's verdict is read from its last mes
 
 ## Gates
 G0 env (red ⇒ the gate stops: errors on a broken environment are not the code's) · G1 tests (a focused `.only` fails, a skip added to a declared test WARNs; the trace tag only with `SDLC_TRACE_TAG=warn|fail`) · G2 secrets · G3 lint (changed files) · G4 typecheck (new errors only) · G5 tests (whole suite within `SDLC_SUITE_BUDGET`, else related to the change; new failures only; the branch's new and changed tests run against the merge-base code too — passing there WARNs: they cannot catch the change) ·
-G6 protected branch · G7 data-state drift · G8 migrations · G9 golden files/spec paths still exist · G10 e2e fresh (FLAKY and KNOWNRED WARN) · G11 integration (boundary change without a spec WARNs; suite runs at `--full`, new failures only) · G12 test speed (changed test files within `APP_<id>_TEST_SLOW_MS` per test). Modes: `--fast` (pre-commit) · `--prepush` · `--full` (`--all-tests` for whole suites).
+G6 protected branch · G7 data-state drift · G8 migrations (a new foreign key without an index WARNs) · G9 golden files/spec paths still exist · G10 e2e fresh (FLAKY and KNOWNRED WARN) · G11 integration (boundary change without a spec WARNs; suite runs at `--full`, new failures only) · G12 test speed (changed test files within `APP_<id>_TEST_SLOW_MS` per test). Modes: `--fast` (pre-commit) · `--prepush` · `--full` (`--all-tests` for whole suites).
 Exit 2 = blind gate (nothing verified).
 
 ## Adding a stack
@@ -332,3 +332,5 @@ the "tried and failed" log (`save-session`), and competing-prompt evals (`skill-
 Ideas from [Ponytail](https://github.com/DietrichGebert/ponytail) (MIT License, © 2026 DietrichGebert), rewritten for this workflow: the order in which GREEN picks a
 solution and the list of places a change must reach (`skills/run/references/tdd-loop.md`), a bug fixed once in the shared code, the gatekeeper's checks of
 callers outside the diff, real load and unneeded code, the status card's `Not checked:` line, `shortcut:` comments with `sdlc debt`, and `/ai-sdlc:audit`. See `BACKLOG.md` for what was looked at and left out.
+The `cloud-*` checklists and the lock-order, index and search lines of `db-prisma` draw on [aws/agent-toolkit-for-aws](https://github.com/aws/agent-toolkit-for-aws) and
+[google/skills](https://github.com/google/skills) (both Apache-2.0) and [supabase/agent-skills](https://github.com/supabase/agent-skills) (MIT), rewritten as review rules.

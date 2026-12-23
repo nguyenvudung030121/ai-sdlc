@@ -128,6 +128,7 @@ SDLC_SELF_REVIEW_MAX_FILES=2     # changed source files a self-review may cover
                                  # role, guard, policy, secret, token, crypt, password, passphrase, credential, signing, sandbox, session, keychain/keystore,
                                  # biometric, secure storage, AndroidManifest.xml, Info.plist, *.entitlements, network_security_config.xml, deep/app/universal link,
                                  # webview, archive/ingest *.py, keys/ledger/controls/approve/reject/execute *.py) · off: none
+# SDLC_DB_DESIGN=on                # G8 WARNs when a new table is not in the branch's approved db-design.md (prisma pack) · off: never
 # SDLC_INFRA_REVIEW=on             # Terraform (*.tf), Kubernetes manifests and CloudFormation/SAM templates count as code: they need a green gate and the gatekeeper · off: treated as docs
 SDLC_REVIEW_MAX_ROUNDS=3         # gatekeeper BLOCKs on a branch before the agent stops and asks the user
 # SDLC_REVIEW_PROVENANCE="on"      # on (default): review mark requires review context/diff on this exact tree, green gate on PASS (or --pre-existing), and real file:line on --evidence · off: legacy unguarded mark

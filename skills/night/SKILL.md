@@ -26,6 +26,7 @@ the night: a plan good enough that the agent never needs the user.
 4. Say which parts **cannot happen at night**, because the hooks deny them with nobody to click: a new dependency, a looser baseline,
    skipping e2e, wiping a database, confirming rules or specs. The user either does it now, or the task is planned without it (the agent
    will leave that part out and log it). e2e needs running servers: unless `SDLC_E2E_START=agent`, say what the user must start before sleeping.
+   A task that adds a table or relation: design it now (`../run/references/db-design.md`) and put the design in its plan section — approving the plan approves it.
 5. A task the night is wrong for (no recommended option for its main decision, a result judged by eye, a risky migration): say so and leave
    it out of the plan.
 6. **Pick model, CLI, and memory cap per task** so overnight runs do not exhaust tokens or OOM the VM (applies across Claude Code, Gemini CLI, and Antigravity planning):

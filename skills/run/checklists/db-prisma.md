@@ -2,6 +2,7 @@
 
 BLOCK if:
 - `schema.prisma` changed without a new migration, or a committed migration was edited (G8 should catch it).
+- The migration departs from the approved `db-design.md` of the branch (`sdlc review context` prints its path): a table, relation, delete rule, unique or index that is missing or different, with no logged decision.
 - Breaking schema change done in one step (rename/drop column, NOT NULL without default on a table with rows) — needs expand → backfill → contract, or an explicit note that the table is empty/dev-only.
 - `deleteMany`/`updateMany` without `where`, or with a `where` that can be empty from user input.
 - Code relies on `updateMany` returning records (it returns `{ count }`), or on `@updatedAt` being set by `updateMany` (it isn't).

@@ -53,6 +53,10 @@ Not bugs: things the workflow does not do yet. Pick one up when a project or a m
 | Supabase: lowercase names, `text` over `varchar`, UUIDv7 / identity keys, constraints in `DO` blocks | They contradict Prisma's quoted camelCase names, keys and run-once migrations in the projects that use this plugin. |
 | Supabase: RLS, partitioning, `max_connections` tuning | No project here uses RLS and one migration partitions a table; a server setting is not visible in a diff. |
 | `timestamptz` as a rule | One project uses it on nearly every column, two on none: a project convention (`ai-sdlc/rules/`), not a core rule. |
+| A database designer or reviewer agent (ECC `database-reviewer`) | Design needs answers only the user has, and a subagent cannot ask; the review half is the gatekeeper with `db-prisma`. Reconsider if design mistakes still get through after a few large tasks. |
+| Separate AWS and Google agents | The gatekeeper already loads the cloud checklist for the diff; a second agent reads the same diff again. Reconsider for hands-on work on a live account. |
+| pm-claude-skills `database-schema-design`: full document (ER diagram, DDL, a table per column) | The user reads 25 lines; the DDL is the migration itself. Kept: its inputs (query patterns, volume). |
+| pg-aiguide: `BIGINT` identity keys, `snake_case`, `text` over `varchar`; `now()` listed as a default that rewrites the table | The first three are the project's convention; the last is wrong (`now()` is stable, evaluated once). |
 | CloudBase AI Toolkit | Tied to Tencent CloudBase; its general ideas (tool-schema lint, lockfile check) had no incident behind them here. |
 
 ## Looked at in ECC and left out (so they are not proposed again without a new reason)

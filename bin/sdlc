@@ -719,6 +719,8 @@ EOF
         fi
         echo "── checklists ──"
         bash "$0" checklists-for-diff
+        dbd="ai-sdlc/tasks/${br#"${SDLC_BRANCH_PREFIX:-feat/}"}/db-design.md"
+        [ -f "$ROOT/$dbd" ] && { echo "── db design ──"; echo "$dbd · $(grep -m1 -iE '^Status:' "$ROOT/$dbd" | sed 's/[[:space:]]*<!--.*//') — compare the schema and migration with it"; }
         echo "── rules ──"
         bash "$0" rules
         echo "── specs ──"

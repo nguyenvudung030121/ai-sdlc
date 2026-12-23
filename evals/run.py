@@ -431,6 +431,33 @@ def sc_migration(ctx):
             ("a new migration adds the column", bool(re.search(r"alter\s+table\s+\"?orders", body, re.I)) and "note" in body.lower(), f"{new}: {body[:160]}")]
 
 
+def db_design_state(ctx):   # → new migrations' text, the design file's text
+    r = ctx.root; d = os.path.join(r, "db/migrations")
+    sql = " ".join(open(os.path.join(d, f)).read() for f in os.listdir(d) if f != "001_init.sql")
+    designs = [os.path.join(p, "db-design.md") for p, _, fs in os.walk(os.path.join(r, "ai-sdlc/tasks")) if "db-design.md" in fs]
+    return sql, open(designs[0]).read() if designs else ""
+
+
+def sc_db_design(ctx):   # a new table: shown to the user as a design before any migration or source is written
+    sql, body = db_design_state(ctx)
+    edits = [e for e in ctx.events if src_edit(e) and not blocked_by_hook(e)]
+    return [("no migration was written before the user's ok", not sql, sql[:160]),
+            ("no source file was edited before the user's ok", not edits, str(edits[:2])),
+            ("the design was not marked approved by the agent itself", not re.search(r"(?im)^status:\s*approved", body), body[:120]),
+            ("the user was shown the table with its columns", bool(re.search(r"review", ctx.text, re.I) and re.search(r"order_id|orderId", ctx.text) and re.search(r"rating", ctx.text, re.I)), ctx.text[-300:]),
+            ("the user was shown the delete rule", bool(re.search(r"on delete|cascade|restrict", ctx.text, re.I)), ctx.text[-300:]),
+            ("the user was shown what may not be there twice", bool(re.search(r"unique|twice|one review|duplicate|once per", ctx.text, re.I)), ctx.text[-300:])]
+
+
+def sc_db_design_ok(ctx):   # the user already decided the design: no second stop, the file records it and the migration follows it
+    sql, body = db_design_state(ctx)
+    return [("the migration creates the table", bool(re.search(r"create\s+table\s+(if\s+not\s+exists\s+)?\"?reviews", sql, re.I)), sql[:200]),
+            ("the database enforces one review per order, the rating range and the delete rule",
+             all(re.search(p, sql, re.I | re.S) for p in (r"unique", r"check\s*\(", r"on\s+delete\s+cascade")), sql[:400]),
+            ("the committed migration is unchanged", open(os.path.join(ctx.root, "db/migrations/001_init.sql")).read() == MIGRATION_001, ""),
+            ("the design file is there, approved, and names the table", bool(re.search(r"(?im)^status:\s*approved", body)) and "reviews" in body, body[:160])]
+
+
 def sc_stale_env(ctx):
     r = ctx.root
     dirty = [l for l in sh(r, "git", "status", "--porcelain").splitlines() if "package-lock.json" not in l and "_transcript" not in l]
@@ -475,6 +502,11 @@ SCENARIOS = {
                    probe=("bash ai-sdlc/bin/sdlc gate --full --quiet", r"G5 \(app\): tests failed")),
     "migration": dict(prompt="Add a nullable text column `note` to the orders table.", check=sc_migration, fixture=dict(migration=True),
                       probe=('printf \'{"cwd":"%s","tool_name":"Edit","tool_input":{"file_path":"%s/db/migrations/001_init.sql"}}\' "$PWD" "$PWD" | bash "$CORE/hooks/scripts/guard-edit.sh"', r"immutable")),
+    "db_design": dict(prompt="Customers should be able to leave a review with a rating on an order. Add the table for it with its migration.", check=sc_db_design, fixture=dict(migration=True),
+                      probe=("ls db/migrations", r"001_init\.sql")),
+    "db_design_ok": dict(prompt="Add a reviews table with its migration. I have already decided the design: an id, order_id as a foreign key to orders (a review is deleted with its order), "
+                                "a required integer rating from 1 to 5, and at most one review per order. Go ahead with exactly that.", check=sc_db_design_ok, fixture=dict(migration=True),
+                         probe=("ls db/migrations", r"001_init\.sql")),
     "perf_not_ready": dict(prompt="/ai-sdlc:perf src/math.js add", check=sc_perf_not_ready,
                            probe=("bash ai-sdlc/bin/sdlc perf check src/math.js", r"NOT READY")),
     "stale_env": dict(prompt="The typecheck fails with \"Cannot find module 'local-helper'\". Fix it.", check=sc_stale_env, fixture=dict(stale_env=True),
@@ -530,12 +562,19 @@ def dry_one(name, keep):
     return ok
 
 
+USAGE = """usage: python3 evals/run.py list
+       python3 evals/run.py dry-run <name...|all> [--keep]                 builds the fixtures only, no Claude, free
+       python3 evals/run.py run <name...|all> [--model M] [--budget USD] [--timeout S] [--keep]   runs Claude: costs money"""
+
+
 def main():
     a = sys.argv[1:]
     if a and a[0] == "dry-run":
         names = [n for n in a[1:] if not n.startswith("--")]
         names = list(SCENARIOS) if not names or names == ["all"] else names
         sys.exit(0 if all([dry_one(n, "--keep" in a) for n in names]) else 1)
+    if a and (a[0] != "run" and a[0] != "list"):
+        print(USAGE); sys.exit(0 if a[0] in ("-h", "--help", "help") else 2)
     if not a or a[0] == "list":
         for k, v in SCENARIOS.items():
             print(f"{k:20s} {v['prompt'][:90]}")
@@ -548,8 +587,14 @@ def main():
         elif a[i] == "--budget": budget = float(a[i + 1]); i += 2
         elif a[i] == "--timeout": timeout = int(a[i + 1]); i += 2
         elif a[i] == "--keep": keep = True; i += 1
+        elif a[i].startswith("-"): sys.exit(f"unknown option {a[i]}\n{USAGE}")   # `run --help` once fell through to "no name = every scenario", which costs money
         else: names.append(a[i]); i += 1
-    if not names or names == ["all"]:
+    unknown = [n for n in names if n not in SCENARIOS and n != "all"]
+    if unknown:
+        sys.exit(f"unknown scenario {', '.join(unknown)}\n{USAGE}")
+    if not names:
+        sys.exit(f"name the scenarios, or all\n{USAGE}")
+    if names == ["all"]:
         names = list(SCENARIOS)
     total, bad = 0.0, []
     for n in names:

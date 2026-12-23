@@ -44,6 +44,17 @@ Not bugs: things the workflow does not do yet. Pick one up when a project or a m
 | `/ponytail-gain` (the benchmark scoreboard) | Numbers measured on Ponytail's tasks say nothing about a project here; `evals/` measures this workflow. |
 | One test or assert for every piece of non-trivial logic | Test-first already asks for a test per AC and per business branch (`tdd-loop.md` RED and EDGE). |
 
+## Looked at in the Supabase, AWS and Google Cloud skills and left out (so they are not proposed again without a new reason)
+| Piece | Why not |
+|---|---|
+| Installing the skill packs inside this plugin (AWS 236 skills, Google 251) | Every project would carry skills for clouds it does not use. The review rules are here (`cloud-*` checklists, loaded per diff); the full packs are installed per project (`docs/cloud.vi.md`). |
+| Their hooks and MCP servers | `aws-context` hooks every prompt; the MCP servers reach a live account. A project decides that, not this plugin. |
+| Google's usage attribution (a tag on every `gcloud` call and User-Agent) | It reports to Google which skill ran; nothing here needs it. |
+| Supabase: lowercase names, `text` over `varchar`, UUIDv7 / identity keys, constraints in `DO` blocks | They contradict Prisma's quoted camelCase names, keys and run-once migrations in the projects that use this plugin. |
+| Supabase: RLS, partitioning, `max_connections` tuning | No project here uses RLS and one migration partitions a table; a server setting is not visible in a diff. |
+| `timestamptz` as a rule | One project uses it on nearly every column, two on none: a project convention (`ai-sdlc/rules/`), not a core rule. |
+| CloudBase AI Toolkit | Tied to Tencent CloudBase; its general ideas (tool-schema lint, lockfile check) had no incident behind them here. |
+
 ## Looked at in ECC and left out (so they are not proposed again without a new reason)
 | ECC piece | Why not |
 |---|---|

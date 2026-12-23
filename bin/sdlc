@@ -5,7 +5,7 @@
 #   bb <check|create-pr|get|comments|comment|merge> ...      Bitbucket (PR stage)
 #   checklist <name>          print one review checklist
 #   checklists                list checklist names
-#   checklists-for-diff       checklist names relevant to the current diff (SDLC_CHECKLIST_MAP, SDLC_SECURITY_RE, a FULL task's risk)
+#   checklists-for-diff       checklist names relevant to the current diff (SDLC_CHECKLIST_MAP, SDLC_SECURITY_RE, the clouds it uses, a FULL task's risk)
 #   checkpoints [--stage ...] [--brief] [--check] [<paths...>]  external/manual hand-off checkpoints matching the diff (SDLC_CHECKPOINTS)
 #   checkpoints new <name>    scaffold ai-sdlc/checkpoints/<name>.md from template
 #   report [session|--list|--compare A B|--since T --until T]   measure a real session: time, tokens, redundant test/gate runs
@@ -126,6 +126,34 @@ RISK_RE_DEFAULT='(payment|billing|invoice|migration|schema\.prisma|\.sql$|(^|/)(
 # security paths: they go to the gatekeeper whatever their size, and add the security checklist at every level (SDLC_SECURITY_RE=off: none)
 SECURITY_RE_DEFAULT='(auth|login|permission|rbac|role|guard|polic|secret|token|crypt|password|passphrase|credential|signing|sandbox|session|keychain|keystore|biometric|secure_?storage|(^|/)AndroidManifest\.xml$|(^|/)Info\.plist$|\.entitlements$|network_security_config\.xml$|deep_?link|app_?link|universal_?link|web_?view|(^|/)((safe_)?extract|archive|unpack|untar|unzip|ingest|untrusted)[^/]*\.py$|(^|/)(keys?|ledger(_verify)?|controls|approv(e|al[^/]*)|reject|execute)\.py$|(^|/)(setup-client-|install|setup|bootstrap|entrypoint)[^/]*\.(sh|bash|ps1)$)'
 SCRIPT_CODE_RE='\.(sh|bash|ps1|psm1)$'
+is_infra() { # <repo path> → 0 when it is infrastructure as code: Terraform by name; a Kubernetes manifest or CloudFormation/SAM template by content (SDLC_INFRA_REVIEW=off: none)
+  [ "${SDLC_INFRA_REVIEW:-on}" = off ] && return 1
+  case "$1" in
+    *.tf|*.tofu) return 0 ;;
+    *.yaml|*.yml) grep -qsE '^(apiVersion:[[:space:]]|AWSTemplateFormatVersion|Transform:.*AWS::)' "$ROOT/$1" ;;
+    *) return 1 ;;
+  esac
+}
+# which cloud a changed file uses (checklists-for-diff). Libraries, IaC and CLI calls, not bare hosts: googleapis.com is also fonts and mail images
+AWS_RE='@aws-sdk/|aws-sdk|awssdk|boto3|botocore|amazonaws|arn:aws|aws-cdk-lib|AWS::[A-Z]|AWSTemplateFormatVersion|provider "aws"|(resource|data) "aws_|aws-actions/|aws (s3|s3api|ecr|ecs|eks|lambda|iam|rds|ssm|sqs|sns|cloudformation|secretsmanager) '
+GCP_RE='@google-cloud/|google[.]cloud[. ]|cloud[.]google[.]com/go|provider "google|(resource|data) "google_|google-github-actions/|gcloud |gs://|gserviceaccount[.]com'
+cloud_checklists() { # <paths> → cloud-aws / cloud-gcp / cloud-k8s for the clouds these files use; a deleted file is read from the merge base (SDLC_CLOUD_CHECKLISTS=off: none)
+  local fs f base hits
+  [ "${SDLC_CLOUD_CHECKLISTS:-on}" = off ] && return 0
+  fs="$(printf '%s\n' "$1" | grep -vE '^ai-sdlc/|\.(md|mdx|svg|arb|lock)$|(^|/)(package|package-lock|npm-shrinkwrap)\.json$|(^|/)pnpm-lock\.yaml$')"
+  [ -n "$fs" ] || return 0
+  base="$(git -C "$ROOT" merge-base HEAD "${SDLC_BASE_BRANCH:-main}" 2>/dev/null || true)"
+  hits="$( { printf '%s\n' "$fs" | tr '\n' '\0' | (cd "$ROOT" && LC_ALL=C xargs -0 grep -ahsoE -e "$AWS_RE|$GCP_RE" -- /dev/null)
+    [ -n "$base" ] && printf '%s\n' "$fs" | while IFS= read -r f; do
+      [ -e "$ROOT/$f" ] || git -C "$ROOT" show "$base:$f" 2>/dev/null | LC_ALL=C grep -aoE "$AWS_RE|$GCP_RE"
+    done; } | sort -u)"
+  printf '%s\n' "$hits" | grep -qE "$AWS_RE" && echo cloud-aws
+  printf '%s\n' "$hits" | grep -qE "$GCP_RE" && echo cloud-gcp
+  printf '%s\n' "$fs" | while IFS= read -r f; do
+    case "$f" in *.yaml|*.yml) grep -qsE '^apiVersion:[[:space:]]' "$ROOT/$f" && { echo cloud-k8s; break; } ;; esac
+  done
+  return 0
+}
 security_paths() { # <paths> → those matching SDLC_SECURITY_RE (case-insensitive)
   [ "${SDLC_SECURITY_RE:-}" = off ] && return 0
   printf '%s\n' "$1" | grep -iE "${SDLC_SECURITY_RE:-$SECURITY_RE_DEFAULT}" || true
@@ -138,7 +166,7 @@ is_test_file() { # <repo path> → 0 when it matches any app's TEST_RE
     [ -n "$tre" ] && printf '%s\n' "$f" | grep -qE "$tre" && return 0
   done; return 1
 }
-is_src() { # <repo path> → 0 when it is an app's source file (or executable shell/PowerShell script) and not a test file
+is_src() { # <repo path> → 0 when it is an app's source file (or executable shell/PowerShell script, or infrastructure as code) and not a test file
   local f="$1" app d re tre
   for app in ${SDLC_APPS:-}; do
     d="$(app_dir "$app")"; eval "re=\${APP_${app}_SRC_RE:-}; tre=\${APP_${app}_TEST_RE:-}"
@@ -148,7 +176,7 @@ is_src() { # <repo path> → 0 when it is an app's source file (or executable sh
     return 0
   done
   if printf '%s\n' "$f" | grep -qiE "$SCRIPT_CODE_RE" && ! is_test_file "$f"; then return 0; fi
-  return 1
+  is_infra "$f"
 }
 review_size() { # → "<changed source lines> <changed source files>" against the merge base (tests excluded; new untracked files counted whole)
   local base f n lines=0 files=0
@@ -163,7 +191,7 @@ review_size() { # → "<changed source lines> <changed source files>" against th
   done
   printf '%s %s' "$lines" "$files"
 }
-is_code() { # <repo path> → 0 when it matches an app's SRC_RE (test files included) or is an executable shell/PowerShell script
+is_code() { # <repo path> → 0 when it matches an app's SRC_RE (test files included), is an executable shell/PowerShell script or infrastructure as code
   local f="$1" app d re
   for app in ${SDLC_APPS:-}; do
     d="$(app_dir "$app")"; eval "re=\${APP_${app}_SRC_RE:-}"
@@ -171,7 +199,7 @@ is_code() { # <repo path> → 0 when it matches an app's SRC_RE (test files incl
     [ -n "$re" ] && printf '%s\n' "$f" | grep -qE "$re" && return 0
   done
   printf '%s\n' "$f" | grep -qiE "$SCRIPT_CODE_RE" && return 0
-  return 1
+  is_infra "$f"
 }
 pass_delta() { # → "<changed code lines> <changed source files>", then the changed paths, since this branch's last gatekeeper verdict when it is a PASS;
   # 1 = none (no PASS, a BLOCK after it, nothing changed, or its tree is no longer in git). Code lines count test files too: after a PASS a rewritten test is news.
@@ -197,6 +225,9 @@ tier_risk() { # <paths> → why these paths need the gatekeeper whatever their s
   [ -n "$risky" ] && { printf 'risky path: %s (SDLC_SECURITY_RE)' "$risky"; return; }
   risky="$(printf '%s\n' "$1" | grep -iE "${SDLC_REVIEW_RISK_RE:-$RISK_RE_DEFAULT}" | head -1)"
   [ -n "$risky" ] && { printf 'risky path: %s (SDLC_REVIEW_RISK_RE)' "$risky"; return; }
+  # no test in the gate runs infrastructure code: a second reader sees it whatever its size
+  risky="$(printf '%s\n' "$1" | while IFS= read -r f; do is_infra "$f" && { printf '%s' "$f"; break; }; done)"
+  [ -n "$risky" ] && { printf 'infrastructure file: %s (SDLC_INFRA_REVIEW)' "$risky"; return; }
   # captured, not piped into grep -q: with pipefail, grep quitting early SIGPIPEs the writer and the match reads as a miss
   # shellcheck disable=SC2086
   case "$(bash "$0" specs $(printf '%s\n' "$1" | tr '\n' ' ') 2>/dev/null)" in *'[confirmed]'*) printf 'a confirmed spec covers the change' ;; esac
@@ -748,6 +779,8 @@ EOF
     done
     # a security path (SDLC_SECURITY_RE) adds the security checklist at every level, not only for a FULL task's risk class
     [ -n "$(security_paths "$(printf '%s\n' "$files" | grep -v '^ai-sdlc/')")" ] && out="$out security"
+    # a changed file that uses AWS, Google Cloud or is a Kubernetes manifest adds that cloud's checklist, without a line in the project's config
+    out="$out $(cloud_checklists "$files" | tr '\n' ' ')"
     # FULL tasks: the task's risk class adds its checklists (the task folder is named like the branch without its prefix)
     br="$(git rev-parse --abbrev-ref HEAD 2>/dev/null)"; tf="ai-sdlc/tasks/${br#"${SDLC_BRANCH_PREFIX:-feat/}"}/index.md"
     if [ -f "$tf" ]; then

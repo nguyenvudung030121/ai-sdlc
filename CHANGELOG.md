@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.43.0 — 2026-12-23
+- **Cloud and database review rules:**
+  - New checklists `cloud-aws` (IAM, S3 and presigned URLs, SDK v3, SQS/Lambda/ECS, Terraform/CDK/CloudFormation), `cloud-gcp` (IAM, Cloud Storage, BigQuery, Pub/Sub, Cloud Run, Terraform) and `cloud-k8s` (manifests on any cluster).
+    `sdlc checklists-for-diff` adds them by itself when a changed file uses that cloud (its SDK, IaC or CLI), so a project that starts on AWS later needs no config line and other diffs load nothing. `SDLC_CLOUD_CHECKLISTS=off` turns it off.
+  - **Infrastructure as code now counts as code:** a diff of only `*.tf`, Kubernetes manifests or CloudFormation/SAM templates used to be "no source file changed" and reached a push without review. It now needs a green
+    `gate --full` and always goes to the gatekeeper. `SDLC_INFRA_REVIEW=off` restores the old behaviour (project config only, not a command's env).
+  - `db-prisma`: lock order and deadlocks (`40P01` / `P2034`), queries after a caught error in the same transaction (`25P02`), searches a plain index cannot serve (`contains`, functions around a column), `CREATE INDEX CONCURRENTLY`.
+  - `G8` WARNs when a new migration adds a foreign key that no index, key or unique starts with (columns such as `createdById` left out; MySQL indexes them itself). It never fails the gate.
+- `docs/cloud.vi.md`: what loads when, and how to install the vendors' full skill packs in a project that works on that cloud.
+
 ## 0.42.0 — 2026-12-17
 - **Reviewer Provenance Gate & Skeptic / Falsification Discipline (universal across all stacks):**
   - `bin/sdlc` (`review context`, `diff`, `review mark`) & `hooks/scripts/review-verdict.sh`: added deterministic provenance verification to `sdlc review mark` (`SDLC_REVIEW_PROVENANCE=on` by default, protected from env override by `hooks/scripts/guard-bash.sh`):

@@ -1931,4 +1931,93 @@ git checkout -q feat/py-pack && git branch -qD feat/py-imp
 rm -f "$T/imp-args.txt" ai-sdlc/decisions.log
 mv ai-sdlc/sdlc.config.impbak ai-sdlc/sdlc.config.sh
 
+# ── Cloud checklists, infrastructure as code, foreign keys without an index (0.43.0) ──
+CL="$T/cloud"; mkdir -p "$CL/ai-sdlc" "$CL/api/src" "$CL/api/prisma/migrations/001_init" "$CL/infra" && cd "$CL" && git init -q -b main . && git config user.email t@t && git config user.name t
+cat > ai-sdlc/sdlc.config.sh <<'EOF'
+SDLC_APPS="api"
+SDLC_BASE_BRANCH=main
+SDLC_PROTECTED_BRANCHES="main"
+SDLC_E2E=off
+APP_api_DIR=api
+APP_api_SRC_RE='\.ts$'
+APP_api_PACKS=prisma
+PRISMA_CLIENT_STAMP=api/client.stamp
+EOF
+cp ai-sdlc/sdlc.config.sh "$T/cloud.config.sh"
+printf 'ai-sdlc/\napi/client.stamp\n' > .gitignore
+printf 'datasource db {\n  provider = "postgresql"\n}\n' > api/prisma/schema.prisma
+cat > api/prisma/migrations/001_init/migration.sql <<'EOF'
+CREATE TABLE "User" ("id" TEXT NOT NULL, CONSTRAINT "User_pkey" PRIMARY KEY ("id"));
+CREATE TABLE "Post" ("id" TEXT NOT NULL, "ownerId" TEXT, CONSTRAINT "Post_pkey" PRIMARY KEY ("id"));
+ALTER TABLE "Post" ADD CONSTRAINT "Post_ownerId_fkey" FOREIGN KEY ("ownerId") REFERENCES "User"("id");
+EOF
+printf 'export const a = 1;\n' > api/src/a.ts
+printf 'resource "aws_db_instance" "main" {}\n' > infra/old.tf
+git add -A && git commit -qm base && git checkout -qb feat/cloud; touch api/client.stamp
+cfd() { bash "$CORE/bin/sdlc" checklists-for-diff 2>&1; }
+
+printf 'export const b = "https://fonts.googleapis.com/css";\n' > api/src/a.ts
+check "a font URL loads no cloud checklist" 0 '^core $' 0 "$(cfd)"
+git checkout -q -- api/src/a.ts
+printf '{ "dependencies": { "@aws-sdk/client-s3": "3" } }\n' > api/package.json; printf 'Use boto3 and gcloud here\n' > notes.md
+check "package.json and docs load no cloud checklist" 0 '^core $' 0 "$(cfd)"; rm api/package.json notes.md
+printf 'import { S3Client } from "@aws-sdk/client-s3";\n' > api/src/a.ts
+check "an AWS SDK import loads cloud-aws without a config line" 0 '^cloud-aws core $' 0 "$(cfd)"
+printf 'import { BigQuery } from "@google-cloud/bigquery";\n' > "api/src/big query.ts"
+check "a Google Cloud import loads cloud-gcp too (file name with a space)" 0 '^cloud-aws cloud-gcp core $' 0 "$(cfd)"
+echo 'SDLC_CLOUD_CHECKLISTS=off' >> ai-sdlc/sdlc.config.sh
+check "SDLC_CLOUD_CHECKLISTS=off loads none" 0 '^core $' 0 "$(cfd)"; cp "$T/cloud.config.sh" ai-sdlc/sdlc.config.sh
+rm "api/src/big query.ts"; git checkout -q -- api/src/a.ts
+git rm -q infra/old.tf
+check "a deleted Terraform file still loads its cloud's checklist" 0 '^cloud-aws core $' 0 "$(cfd)"
+git reset -q --hard; mkdir -p infra
+for c in cloud-aws cloud-gcp cloud-k8s; do out="$(bash "$CORE/bin/sdlc" checklist "$c" 2>&1)"; ec=$?; check "checklist $c loads" 0 '^BLOCK if:' "$ec" "$out"; done
+
+printf 'services:\n  db:\n    image: postgres\n' > infra/compose.yaml
+out="$(bash "$CORE/bin/sdlc" ready 2>&1)"; ec=$?
+check "a plain YAML file is still no source file" 0 'no source file changed' "$ec" "$out"; rm infra/compose.yaml
+printf 'apiVersion: apps/v1\nkind: Deployment\n' > infra/deployment.yaml
+check "a Kubernetes manifest loads cloud-k8s" 0 '^cloud-k8s core $' 0 "$(cfd)"
+out="$(bash "$CORE/bin/sdlc" ready 2>&1)"; ec=$?
+check "ready: a manifest-only branch needs a gate and a review" 1 'no green gate --full on this code' "$ec" "$out"
+out="$(bash "$CORE/bin/sdlc" review tier 2>&1)"; ec=$?
+check "review tier: a one-line manifest goes to the gatekeeper" 3 'infrastructure file: infra/deployment.yaml \(SDLC_INFRA_REVIEW\)' "$ec" "$out"
+rm infra/deployment.yaml; printf 'resource "google_storage_bucket" "b" {}\n' > infra/new.tf
+out="$(bash "$CORE/bin/sdlc" review needed 2>&1)"; ec=$?
+check "review needed: a Terraform-only change is code" 0 'no recorded review' "$ec" "$out"
+out="$(bash "$CORE/gate/sdlc-gate.sh" --full --no-cache 2>&1)"; ec=$?
+check "gate --full is green on a Terraform-only change" 0 'G2: no secrets found' "$ec" "$out"
+echo 'SDLC_INFRA_REVIEW=off' >> ai-sdlc/sdlc.config.sh
+out="$(bash "$CORE/bin/sdlc" ready 2>&1)"; ec=$?
+check "SDLC_INFRA_REVIEW=off: Terraform counts as before" 0 'no source file changed' "$ec" "$out"
+cp "$T/cloud.config.sh" ai-sdlc/sdlc.config.sh; rm infra/new.tf
+
+mkdir -p api/prisma/migrations/002_add; M2=api/prisma/migrations/002_add/migration.sql
+cat > "$M2" <<'EOF'
+-- FOREIGN KEY ("commentedOut") REFERENCES
+CREATE TABLE "Tag" ("id" TEXT PRIMARY KEY, "slug" TEXT UNIQUE, "postId" TEXT, "userId" TEXT, "secondId" TEXT, "ginId" TEXT, "createdById" TEXT);
+CREATE INDEX "Tag_userId_idx" ON "Tag"("userId", "secondId");
+CREATE INDEX "Tag_ginId_idx" ON "Tag" USING GIN ("ginId");
+ALTER TABLE "Tag" ADD CONSTRAINT "f1" FOREIGN KEY ("postId") REFERENCES "Post"("id");
+ALTER TABLE "Tag" ADD CONSTRAINT "f2" FOREIGN KEY ("userId") REFERENCES "User"("id");
+ALTER TABLE "Tag" ADD CONSTRAINT "f3" FOREIGN KEY ("secondId") REFERENCES "User"("id");
+ALTER TABLE "Tag" ADD CONSTRAINT "f4" FOREIGN KEY ("createdById") REFERENCES "User"("id");
+ALTER TABLE "Tag" ADD CONSTRAINT "f5" FOREIGN KEY ("slug") REFERENCES "User"("id");
+ALTER TABLE "Tag" ADD CONSTRAINT "f6" FOREIGN KEY ("ginId") REFERENCES "User"("id");
+ALTER TABLE "Post" DROP CONSTRAINT "Post_ownerId_fkey";
+ALTER TABLE "Post" ADD CONSTRAINT "Post_ownerId_fkey" FOREIGN KEY ("ownerId") REFERENCES "User"("id") ON DELETE CASCADE;
+EOF
+printf '// tag\n' >> api/prisma/schema.prisma; touch api/client.stamp
+out="$(bash "$CORE/gate/sdlc-gate.sh" --fast --quiet --no-cache 2>&1)"; ec=$?
+check "G8 WARNs on a new foreign key no index starts with, not on indexed, audit or existing ones" 0 'WARN . G8 \(api\): new foreign key without an index that starts with it: Tag\.postId, Tag\.secondId, Tag\.ginId ⇒' "$ec" "$out"
+sed 's/postgresql/mysql/' api/prisma/schema.prisma > s.t && mv s.t api/prisma/schema.prisma; touch api/client.stamp
+out="$(bash "$CORE/gate/sdlc-gate.sh" --fast --no-cache 2>&1)"
+if printf '%s\n' "$out" | grep -q 'new foreign key'; then echo "FAIL  G8 WARNs on MySQL, which indexes foreign keys itself"; rc=1; else echo "PASS  G8 says nothing about foreign keys on MySQL"; fi
+sed 's/mysql/postgresql/' api/prisma/schema.prisma > s.t && mv s.t api/prisma/schema.prisma; touch api/client.stamp
+printf 'CREATE INDEX "a" ON "Tag"("postId");\nCREATE INDEX "b" ON "Tag"("secondId");\nCREATE INDEX "c" ON "Tag"("ginId");\n' >> "$M2"
+out="$(bash "$CORE/gate/sdlc-gate.sh" --fast --no-cache 2>&1)"; ec=$?
+if printf '%s\n' "$out" | grep -q 'new foreign key'; then echo "FAIL  G8 still WARNs once the indexes exist"; rc=1
+else check "G8 is quiet once the indexes exist" 0 'G8 \(api\): schema change ships migration' "$ec" "$out"; fi
+cd "$T" || exit 1
+
 exit $rc
